@@ -1,0 +1,114 @@
+/**
+ * Timeline model (docs/DATA_MODEL.md). Positions and durations are integer Frames at the
+ * sequence rate; a clip's `sourceIn` is in source units — frames at the media's own rate, or
+ * samples for audio-only media (see `sourceRate` in src/shared/timeline/media-facts.ts).
+ */
+import { z } from 'zod';
+
+import { toFrames } from '../brand';
+import { RationalSchema } from '../time';
+
+/** Ten hours at 120 fps — far beyond any real edit, small enough to keep arithmetic exact. */
+export const MAX_TIMELINE_FRAMES = 10 * 3600 * 120;
+/** Source units can be audio samples (48 kHz × 24 h). */
+export const MAX_SOURCE_UNITS = 48_000 * 24 * 3600;
+
+/** A non-negative frame position or duration. */
+export const FramesSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(MAX_TIMELINE_FRAMES)
+  .transform((value) => toFrames(value));
+
+/** A signed frame offset (moves and trims). */
+export const FrameDeltaSchema = z
+  .number()
+  .int()
+  .min(-MAX_TIMELINE_FRAMES)
+  .max(MAX_TIMELINE_FRAMES)
+  .transform((value) => toFrames(value));
+
+export const SourceUnitsSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(MAX_SOURCE_UNITS)
+  .transform((value) => toFrames(value));
+
+export const TRACK_KINDS = ['video', 'audio'] as const;
+export const TrackKindSchema = z.enum(TRACK_KINDS);
+export type TrackKind = z.infer<typeof TrackKindSchema>;
+
+export const SequenceNameSchema = z.string().trim().min(1).max(200);
+export const TrackNameSchema = z.string().trim().min(1, 'Track names cannot be empty').max(100);
+
+export const SequenceSchema = z
+  .object({
+    id: z.uuid(),
+    name: SequenceNameSchema,
+    frameRate: RationalSchema,
+    width: z.number().int().positive().max(16_384),
+    height: z.number().int().positive().max(16_384),
+    sampleRate: z.literal(48_000),
+    createdAt: z.iso.datetime(),
+  })
+  .readonly();
+export type Sequence = z.infer<typeof SequenceSchema>;
+
+export const TrackSchema = z
+  .object({
+    id: z.uuid(),
+    sequenceId: z.uuid(),
+    kind: TrackKindSchema,
+    /** Order within its kind: 0 is V1 / A1. Contiguous from 0. */
+    index: z.number().int().min(0).max(999),
+    name: TrackNameSchema,
+    locked: z.boolean(),
+    /** Video tracks: not shown in preview/export. */
+    hidden: z.boolean(),
+    /** Audio tracks: not heard in preview/export. */
+    muted: z.boolean(),
+  })
+  .readonly();
+export type Track = z.infer<typeof TrackSchema>;
+
+export const ClipSchema = z
+  .object({
+    id: z.uuid(),
+    trackId: z.uuid(),
+    mediaId: z.uuid(),
+    /** Timeline position (sequence frames). */
+    start: FramesSchema,
+    /** Length on the timeline (sequence frames, ≥ 1). */
+    duration: FramesSchema.refine((value) => value >= 1, 'Clips must be at least one frame long'),
+    /** First source unit used (media frames, or samples for audio-only media). */
+    sourceIn: SourceUnitsSchema,
+    /** Clips sharing a link id move, trim, split and delete together (e.g. a clip's picture and sound). */
+    linkId: z.uuid().nullable(),
+  })
+  .readonly();
+export type Clip = z.infer<typeof ClipSchema>;
+
+export const SequenceTimelineSchema = z
+  .object({
+    sequence: SequenceSchema,
+    tracks: z.array(TrackSchema).readonly(),
+    clips: z.array(ClipSchema).readonly(),
+  })
+  .readonly();
+/** One sequence with everything on it — the unit timeline commands operate on. */
+export type SequenceTimeline = z.infer<typeof SequenceTimelineSchema>;
+
+export const TimelineSnapshotSchema = z
+  .object({ sequences: z.array(SequenceTimelineSchema).readonly() })
+  .readonly();
+export type TimelineSnapshot = z.infer<typeof TimelineSnapshotSchema>;
+
+/** Tracks every new sequence starts with. */
+export const DEFAULT_TRACKS: readonly { readonly kind: TrackKind; readonly name: string }[] = [
+  { kind: 'video', name: 'V1' },
+  { kind: 'video', name: 'V2' },
+  { kind: 'audio', name: 'A1' },
+  { kind: 'audio', name: 'A2' },
+];

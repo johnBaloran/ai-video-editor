@@ -9,6 +9,7 @@ import type { InvokeChannel, InvokeRequest, InvokeResponse } from '../../../shar
 import type { ImportReport, JobSummary } from '../../../shared/jobs';
 import type { LibrarySnapshot } from '../../../shared/model/media';
 import type { ProjectSnapshot } from '../../../shared/model/project';
+import type { TimelineSnapshot } from '../../../shared/model/timeline';
 import type { Result } from '../../../shared/result';
 import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
 import type { BrowserState } from '../features/media-browser/filter';
@@ -24,6 +25,8 @@ export interface AppState {
   readonly ready: boolean;
   readonly project: ProjectSnapshot | null;
   readonly library: LibrarySnapshot;
+  /** Read-only mirror of every sequence (main process is the source of truth). */
+  readonly timeline: TimelineSnapshot;
   readonly jobs: readonly JobSummary[];
   readonly notices: readonly Notice[];
   /** Selected media ids, in selection order. */
@@ -34,11 +37,13 @@ export interface AppState {
 }
 
 const EMPTY_LIBRARY: LibrarySnapshot = { media: [], collections: [] };
+const EMPTY_TIMELINE: TimelineSnapshot = { sequences: [] };
 
 let state: AppState = {
   ready: false,
   project: null,
   library: EMPTY_LIBRARY,
+  timeline: EMPTY_TIMELINE,
   jobs: [],
   notices: [],
   selection: [],
@@ -80,6 +85,7 @@ export function setProject(project: ProjectSnapshot | null): void {
       ...(switched
         ? {
             library: EMPTY_LIBRARY,
+            timeline: EMPTY_TIMELINE,
             selection: [],
             viewerMediaId: null,
             browser: DEFAULT_BROWSER_STATE,
@@ -102,6 +108,10 @@ export function setLibrary(library: LibrarySnapshot): void {
           : null,
     };
   });
+}
+
+export function setTimeline(timeline: TimelineSnapshot): void {
+  setState((previous) => ({ ...previous, timeline }));
 }
 
 export function setJobs(jobs: readonly JobSummary[]): void {
@@ -184,6 +194,7 @@ export function connectMirror(): () => void {
       setProject(project);
     }),
     window.api.on('library:changed', setLibrary),
+    window.api.on('timeline:changed', setTimeline),
     window.api.on('jobs:changed', setJobs),
     window.api.on('media:importFinished', (report) => {
       (report.failed.length > 0 ? pushNotice.bind(null, 'error') : inform)(describeImport(report));
@@ -195,6 +206,10 @@ export function connectMirror(): () => void {
       const library = await call('library:get', {});
       if (library.ok) {
         setLibrary(library.value);
+      }
+      const timeline = await call('timeline:get', {});
+      if (timeline.ok) {
+        setTimeline(timeline.value);
       }
     }
   });

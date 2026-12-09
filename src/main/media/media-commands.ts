@@ -8,6 +8,7 @@ import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import type { Db } from '../db/sqlite';
 import type { CommandHandler } from '../project/command-handler';
+import { mediaInUse } from '../timeline/timeline-repository';
 import {
   addToCollection,
   collectionMediaIds,
@@ -186,7 +187,21 @@ export const removeFromCollectionHandler: CommandHandler<'collection.removeMedia
 };
 
 export const removeMediaHandler: CommandHandler<'media.remove'> = {
-  validate: (db, command) => requireMedia(db, command.mediaIds),
+  validate: (db, command) => {
+    const exists = requireMedia(db, command.mediaIds);
+    if (!exists.ok) {
+      return exists;
+    }
+    const used = mediaInUse(db, command.mediaIds).length;
+    return used === 0
+      ? ok(undefined)
+      : err(
+          appError(
+            'VALIDATION',
+            `${String(used)} of these item(s) are used in the timeline. Delete their clips first.`,
+          ),
+        );
+  },
   isNoOp: () => false,
   invert: (db, command) => ({
     type: 'media.restore',

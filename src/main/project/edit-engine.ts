@@ -26,6 +26,7 @@ import {
   setFavouriteHandler,
   setTagsHandler,
 } from '../media/media-commands';
+import { timelineHandler } from '../timeline/timeline-handlers';
 import type { CommandHandler } from './command-handler';
 import {
   firstRedoable,
@@ -68,6 +69,16 @@ function handlersFor(target: EditTarget): HandlerTable {
     'collection.removeMedia': removeFromCollectionHandler,
     'media.remove': removeMediaHandler,
     'media.restore': restoreMediaHandler(() => target.dir),
+    'timeline.addClips': timelineHandler(),
+    'timeline.move': timelineHandler(),
+    'timeline.trim': timelineHandler(),
+    'timeline.split': timelineHandler(),
+    'timeline.delete': timelineHandler(),
+    'timeline.setLink': timelineHandler(),
+    'track.add': timelineHandler(),
+    'track.remove': timelineHandler(),
+    'track.update': timelineHandler(),
+    'timeline.restore': timelineHandler(),
   };
 }
 

@@ -81,6 +81,7 @@ void app.whenReady().then(() => {
   let media: MediaService | null = null;
   const projects = new ProjectService(appStore, (snapshot) => {
     broadcast('project:changed', snapshot);
+    broadcast('timeline:changed', projects.timeline());
     void media?.onProjectChanged();
   });
   media = new MediaService({

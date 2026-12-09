@@ -11,6 +11,7 @@ import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
 import { LibrarySnapshotSchema } from './model/media';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
+import { TimelineSnapshotSchema } from './model/timeline';
 import { AppSettingsSchema, AppSettingsUpdateSchema } from './settings';
 
 const Empty = z.object({}).strict().readonly();
@@ -69,6 +70,8 @@ export const INVOKE_CHANNELS = {
   'settings:update': channel(AppSettingsUpdateSchema, AppSettingsSchema),
 
   'library:get': channel(Empty, LibrarySnapshotSchema),
+  /** Every sequence of the open project (empty when none is open). */
+  'timeline:get': channel(Empty, TimelineSnapshotSchema),
   /** Shows a file or folder picker and starts an import job; null when cancelled. */
   'media:import': channel(
     z.object({ mode: z.enum(['files', 'folder']) }).readonly(),
@@ -136,6 +139,7 @@ export type MenuAction = z.infer<typeof MenuActionSchema>;
 export const EVENT_CHANNELS = {
   'project:changed': SnapshotOrNull,
   'library:changed': LibrarySnapshotSchema,
+  'timeline:changed': TimelineSnapshotSchema,
   'jobs:changed': z.array(JobSummarySchema).readonly(),
   'media:importFinished': ImportReportSchema,
   'menu:action': MenuActionSchema,

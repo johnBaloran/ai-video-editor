@@ -82,6 +82,42 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 3,
+    name: 'timeline',
+    sql: `
+      CREATE TABLE sequences (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        settings_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+
+      CREATE TABLE tracks (
+        id TEXT PRIMARY KEY,
+        sequence_id TEXT NOT NULL REFERENCES sequences (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('video', 'audio')),
+        idx INTEGER NOT NULL CHECK (idx >= 0),
+        name TEXT NOT NULL,
+        locked INTEGER NOT NULL CHECK (locked IN (0, 1)),
+        hidden INTEGER NOT NULL CHECK (hidden IN (0, 1)),
+        muted INTEGER NOT NULL CHECK (muted IN (0, 1))
+      ) STRICT;
+      CREATE INDEX tracks_sequence ON tracks (sequence_id);
+
+      CREATE TABLE clips (
+        id TEXT PRIMARY KEY,
+        track_id TEXT NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+        media_id TEXT NOT NULL REFERENCES media (id),
+        start INTEGER NOT NULL CHECK (start >= 0),
+        duration INTEGER NOT NULL CHECK (duration > 0),
+        source_in INTEGER NOT NULL CHECK (source_in >= 0),
+        link_id TEXT
+      ) STRICT;
+      CREATE INDEX clips_track ON clips (track_id, start);
+      CREATE INDEX clips_media ON clips (media_id);
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

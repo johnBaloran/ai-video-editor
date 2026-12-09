@@ -1,0 +1,173 @@
+/**
+ * Timeline edit commands (ADR-0004). Behaviour is implemented once, as pure functions, in
+ * src/shared/timeline/edit.ts. Commands that create clips or links carry a pool of fresh ids
+ * (`newIds`) and use them in a deterministic order, so redo rebuilds identical records.
+ */
+import { z } from 'zod';
+
+import {
+  FrameDeltaSchema,
+  FramesSchema,
+  SourceUnitsSchema,
+  TrackKindSchema,
+  TrackNameSchema,
+} from '../model/timeline';
+import { TimelinePatchSchema } from '../timeline/patch';
+
+const MAX_CLIPS = 10_000;
+const ClipIds = z.array(z.uuid()).min(1).max(MAX_CLIPS).readonly();
+const NewIds = z
+  .array(z.uuid())
+  .max(MAX_CLIPS * 4)
+  .readonly();
+const TrackOffset = z.number().int().min(-100).max(100);
+
+export const AddClipsCommandSchema = z
+  .object({
+    type: z.literal('timeline.addClips'),
+    sequenceId: z.uuid(),
+    /** insert pushes later clips along; overwrite replaces whatever is underneath. */
+    mode: z.enum(['insert', 'overwrite']),
+    at: FramesSchema,
+    /** Placed back to back from `at`. */
+    items: z
+      .array(
+        z
+          .object({
+            mediaId: z.uuid(),
+            sourceIn: SourceUnitsSchema,
+            /** Exclusive. */
+            sourceOut: SourceUnitsSchema,
+            /** Where the picture goes (null: leave it out). */
+            videoTrackId: z.uuid().nullable(),
+            /** Where the sound goes (null: leave it out). */
+            audioTrackId: z.uuid().nullable(),
+          })
+          .readonly(),
+      )
+      .min(1)
+      .max(500)
+      .readonly(),
+    newIds: NewIds,
+  })
+  .readonly();
+
+export const MoveClipsCommandSchema = z
+  .object({
+    type: z.literal('timeline.move'),
+    sequenceId: z.uuid(),
+    /** Linked clips come along automatically. */
+    clipIds: ClipIds,
+    delta: FrameDeltaSchema,
+    /** Tracks to move up (+) or down (−), per kind. Moved clips overwrite what's at the destination. */
+    trackOffset: z.object({ video: TrackOffset, audio: TrackOffset }).readonly(),
+    newIds: NewIds,
+  })
+  .readonly();
+
+export const TrimClipCommandSchema = z
+  .object({
+    type: z.literal('timeline.trim'),
+    sequenceId: z.uuid(),
+    /** Linked clips are trimmed by the same amount. */
+    clipId: z.uuid(),
+    edge: z.enum(['start', 'end']),
+    /** Positive moves the edge later; negative earlier. */
+    delta: FrameDeltaSchema,
+    /** Ripple: later clips shift to follow the change instead of leaving or closing a gap. */
+    ripple: z.boolean(),
+  })
+  .readonly();
+
+export const SplitClipsCommandSchema = z
+  .object({
+    type: z.literal('timeline.split'),
+    sequenceId: z.uuid(),
+    at: FramesSchema,
+    /** Each must span `at`. Linked clips that also span it are split too. */
+    clipIds: ClipIds,
+    newIds: NewIds,
+  })
+  .readonly();
+
+export const DeleteClipsCommandSchema = z
+  .object({
+    type: z.literal('timeline.delete'),
+    sequenceId: z.uuid(),
+    /** Linked clips are deleted too. */
+    clipIds: ClipIds,
+    /** Ripple: close the gap by pulling later clips back. */
+    ripple: z.boolean(),
+  })
+  .readonly();
+
+export const SetLinkCommandSchema = z
+  .object({
+    type: z.literal('timeline.setLink'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    /** A fresh id links the clips together; null unlinks them. */
+    linkId: z.uuid().nullable(),
+  })
+  .readonly();
+
+export const AddTrackCommandSchema = z
+  .object({
+    type: z.literal('track.add'),
+    sequenceId: z.uuid(),
+    trackId: z.uuid(),
+    kind: TrackKindSchema,
+    /** Position within its kind (0 = bottom video / top audio). */
+    index: z.number().int().min(0).max(999),
+    name: TrackNameSchema,
+  })
+  .readonly();
+
+export const RemoveTrackCommandSchema = z
+  .object({ type: z.literal('track.remove'), sequenceId: z.uuid(), trackId: z.uuid() })
+  .readonly();
+
+export const UpdateTrackCommandSchema = z
+  .object({
+    type: z.literal('track.update'),
+    sequenceId: z.uuid(),
+    trackId: z.uuid(),
+    name: TrackNameSchema.optional(),
+    locked: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+    muted: z.boolean().optional(),
+  })
+  .readonly();
+
+/** Internal inverse of every timeline command. Never accepted from the renderer. */
+export const RestoreTimelineCommandSchema = z
+  .object({
+    type: z.literal('timeline.restore'),
+    sequenceId: z.uuid(),
+    patch: TimelinePatchSchema,
+  })
+  .readonly();
+
+/** Timeline commands the renderer may send. */
+export const USER_TIMELINE_COMMAND_SCHEMAS = [
+  AddClipsCommandSchema,
+  MoveClipsCommandSchema,
+  TrimClipCommandSchema,
+  SplitClipsCommandSchema,
+  DeleteClipsCommandSchema,
+  SetLinkCommandSchema,
+  AddTrackCommandSchema,
+  RemoveTrackCommandSchema,
+  UpdateTrackCommandSchema,
+] as const;
+
+export const TimelineCommandSchema = z.discriminatedUnion('type', [
+  ...USER_TIMELINE_COMMAND_SCHEMAS,
+  RestoreTimelineCommandSchema,
+]);
+export type TimelineCommand = z.infer<typeof TimelineCommandSchema>;
+export type TimelineCommandType = TimelineCommand['type'];
+export type TimelineCommandOf<T extends TimelineCommandType> = Extract<
+  TimelineCommand,
+  { type: T }
+>;

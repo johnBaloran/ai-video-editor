@@ -184,6 +184,7 @@ export function createInvokeHandlers({
     'settings:update': (request) => Promise.resolve(ok(appStore.updateSettings(request))),
 
     'library:get': () => Promise.resolve(ok(media.library())),
+    'timeline:get': () => Promise.resolve(ok(projects.timeline())),
 
     'media:import': async (request, event) => {
       const paths = await showOpen(

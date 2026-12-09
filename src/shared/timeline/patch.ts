@@ -1,0 +1,104 @@
+/**
+ * Timeline patches: the exact difference between two states of one sequence. Every timeline
+ * command's inverse is the patch from its result back to the state before it, so undo restores
+ * clips and tracks record-for-record (ADR-0004).
+ */
+import { z } from 'zod';
+
+import { ClipSchema, TrackSchema } from '../model/timeline';
+import type { Clip, SequenceTimeline, Track } from '../model/timeline';
+
+const MAX_PATCH = 100_000;
+
+export const TimelinePatchSchema = z
+  .object({
+    tracks: z
+      .object({
+        upsert: z.array(TrackSchema).max(MAX_PATCH).readonly(),
+        remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
+      })
+      .readonly(),
+    clips: z
+      .object({
+        upsert: z.array(ClipSchema).max(MAX_PATCH).readonly(),
+        remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
+      })
+      .readonly(),
+  })
+  .readonly();
+export type TimelinePatch = z.infer<typeof TimelinePatchSchema>;
+
+function sameTrack(a: Track, b: Track): boolean {
+  return (
+    a.sequenceId === b.sequenceId &&
+    a.kind === b.kind &&
+    a.index === b.index &&
+    a.name === b.name &&
+    a.locked === b.locked &&
+    a.hidden === b.hidden &&
+    a.muted === b.muted
+  );
+}
+
+export function sameClip(a: Clip, b: Clip): boolean {
+  return (
+    a.trackId === b.trackId &&
+    a.mediaId === b.mediaId &&
+    a.start === b.start &&
+    a.duration === b.duration &&
+    a.sourceIn === b.sourceIn &&
+    a.linkId === b.linkId
+  );
+}
+
+function diffRecords<T extends { readonly id: string }>(
+  from: readonly T[],
+  to: readonly T[],
+  same: (a: T, b: T) => boolean,
+): { upsert: T[]; remove: string[] } {
+  const before = new Map(from.map((record) => [record.id, record]));
+  const after = new Set(to.map((record) => record.id));
+  const upsert = to.filter((record) => {
+    const previous = before.get(record.id);
+    return previous === undefined || !same(previous, record);
+  });
+  const remove = from.filter((record) => !after.has(record.id)).map((record) => record.id);
+  return { upsert, remove };
+}
+
+/** The patch that turns `from` into `to` (same sequence). */
+export function diffTimeline(from: SequenceTimeline, to: SequenceTimeline): TimelinePatch {
+  return {
+    tracks: diffRecords(from.tracks, to.tracks, sameTrack),
+    clips: diffRecords(from.clips, to.clips, sameClip),
+  };
+}
+
+export function isEmptyPatch(patch: TimelinePatch): boolean {
+  return (
+    patch.tracks.upsert.length === 0 &&
+    patch.tracks.remove.length === 0 &&
+    patch.clips.upsert.length === 0 &&
+    patch.clips.remove.length === 0
+  );
+}
+
+function applyRecords<T extends { readonly id: string }>(
+  records: readonly T[],
+  change: { readonly upsert: readonly T[]; readonly remove: readonly string[] },
+): T[] {
+  const removed = new Set(change.remove);
+  const byId = new Map(records.filter((r) => !removed.has(r.id)).map((r) => [r.id, r]));
+  for (const record of change.upsert) {
+    byId.set(record.id, record);
+  }
+  return [...byId.values()];
+}
+
+export function applyPatch(state: SequenceTimeline, patch: TimelinePatch): SequenceTimeline {
+  return {
+    sequence: state.sequence,
+    tracks: applyRecords(state.tracks, patch.tracks),
+    clips: applyRecords(state.clips, patch.clips),
+  };
+}

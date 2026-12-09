@@ -11,6 +11,7 @@ import type { EditOrigin } from '../../shared/commands/edit-command';
 import { appError, toAppError } from '../../shared/errors';
 import { DEFAULT_PROJECT_SETTINGS, ProjectNameSchema } from '../../shared/model/project';
 import type { ProjectSnapshot } from '../../shared/model/project';
+import type { TimelineSnapshot } from '../../shared/model/timeline';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import type { AppStore } from '../app-store';
@@ -30,6 +31,7 @@ import {
   projectDbPath,
   resolveProjectDir,
 } from './project-files';
+import { ensureDefaultSequence, timelineSnapshot } from '../timeline/timeline-repository';
 import { insertProject, readHistoryState, readProject } from './project-repository';
 
 interface OpenProject {
@@ -73,6 +75,11 @@ export class ProjectService {
       settings: record.settings,
       history: readHistoryState(db),
     };
+  }
+
+  /** Every sequence of the open project (the renderer's read-only timeline mirror). */
+  timeline(): TimelineSnapshot {
+    return this.current === null ? { sequences: [] } : timelineSnapshot(this.current.db);
   }
 
   currentDir(): string | null {
@@ -122,6 +129,7 @@ export class ProjectService {
         createdAt: now.toISOString(),
         settings: DEFAULT_PROJECT_SETTINGS,
       });
+      ensureDefaultSequence(db, DEFAULT_PROJECT_SETTINGS, now);
       return Promise.resolve(ok(this.activate(dir, db)));
     });
   }
@@ -153,7 +161,8 @@ export class ProjectService {
           db.close();
           return migrated;
         }
-        readProject(db); // validate before switching projects
+        // Validates the project record before switching; projects from before Phase 3 get a sequence.
+        ensureDefaultSequence(db, readProject(db).settings);
       } catch (caught) {
         db.close();
         throw caught;
