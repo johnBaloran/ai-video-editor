@@ -24,6 +24,8 @@ tests/fixtures/generated/
 *.m4v
 *.mkv
 *.mts
+# …but not TypeScript ESM config files that share the extension
+!*.config.mts
 *.avi
 *.wav
 *.mp3
