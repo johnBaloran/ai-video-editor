@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import type { RecentProject } from '../shared/model/project';
+import { DEFAULT_APP_SETTINGS, ProxyHeightSchema } from '../shared/settings';
+import type { AppSettings, AppSettingsUpdate } from '../shared/settings';
 import { APP_MIGRATIONS } from './db/migrations';
 import { migrate } from './db/migrate';
 import { openDatabase, parseJsonColumn, parseRow } from './db/sqlite';
@@ -24,9 +26,13 @@ const PreferenceRow = z.object({ value_json: z.string() });
 /** Known preference keys and their value schemas. */
 const PREFERENCE_SCHEMAS = {
   ffmpegDir: z.string().min(1).nullable(),
+  proxyHeight: ProxyHeightSchema,
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;
+/** Mapped-type view so generic lookups keep each key's value type (see shared/ipc.ts). */
+const PREFERENCES: { readonly [K in PreferenceKey]: z.ZodType<PreferenceValue<K>> } =
+  PREFERENCE_SCHEMAS;
 
 export class AppStore {
   private constructor(private readonly db: Db) {}
@@ -92,7 +98,18 @@ export class AppStore {
       return undefined;
     }
     const row = parseRow(PreferenceRow, raw, 'preference');
-    return parseJsonColumn(PREFERENCE_SCHEMAS[key], row.value_json, `preference "${key}"`);
+    return parseJsonColumn(PREFERENCES[key], row.value_json, `preference "${key}"`);
+  }
+
+  settings(): AppSettings {
+    return { proxyHeight: this.getPreference('proxyHeight') ?? DEFAULT_APP_SETTINGS.proxyHeight };
+  }
+
+  updateSettings(update: AppSettingsUpdate): AppSettings {
+    if (update.proxyHeight !== undefined) {
+      this.setPreference('proxyHeight', update.proxyHeight);
+    }
+    return this.settings();
   }
 
   setPreference<K extends PreferenceKey>(key: K, value: PreferenceValue<K>): void {
@@ -101,6 +118,6 @@ export class AppStore {
         `INSERT INTO preferences (key, value_json) VALUES (?, ?)
          ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`,
       )
-      .run(key, JSON.stringify(PREFERENCE_SCHEMAS[key].parse(value)));
+      .run(key, JSON.stringify(PREFERENCES[key].parse(value)));
   }
 }

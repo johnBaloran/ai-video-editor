@@ -26,6 +26,16 @@ export async function stubSaveDialog(app: ElectronApplication, path: string): Pr
   }, path);
 }
 
+/** Makes the next native open dialog "choose" `paths`. */
+export async function stubOpenDialog(
+  app: ElectronApplication,
+  paths: readonly string[],
+): Promise<void> {
+  await app.evaluate(({ dialog }, filePaths) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [...filePaths] });
+  }, paths);
+}
+
 /**
  * Simulates choosing a menu item. Native accelerators can't be triggered from Playwright, so this
  * sends the same event the menu item's click handler sends.

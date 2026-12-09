@@ -6,8 +6,12 @@ import type { IpcMainInvokeEvent } from 'electron';
 import { APP_NAME } from '../shared/app-info';
 import type { EventChannel, EventPayload } from '../shared/ipc';
 import { AppStore } from './app-store';
+import { FfmpegTools } from './ffmpeg/tools';
 import { createInvokeHandlers } from './ipc/handlers';
 import { registerInvokeHandlers } from './ipc/register';
+import { JobQueue } from './jobs/job-queue';
+import { handleMediaScheme, registerMediaScheme } from './media/media-protocol';
+import { MediaService } from './media/media-service';
 import { installApplicationMenu } from './menu';
 import { ProjectService } from './project/project-service';
 import { hardenWebContents, isAppUrl, SECURE_WEB_PREFERENCES } from './security';
@@ -21,6 +25,7 @@ if (userDataOverride !== undefined && userDataOverride !== '') {
 }
 
 app.setName(APP_NAME);
+registerMediaScheme();
 
 function broadcast<C extends EventChannel>(channel: C, payload: EventPayload<C>): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -67,11 +72,36 @@ app.on('web-contents-created', (_event, contents) => {
 
 void app.whenReady().then(() => {
   const appStore = AppStore.open(join(app.getPath('userData'), 'app.sqlite'));
-  const projects = new ProjectService(appStore, (snapshot) => {
-    broadcast('project:changed', snapshot);
+  const ffmpeg = new FfmpegTools(() => appStore.getPreference('ffmpegDir') ?? null);
+  const jobs = new JobQueue((summaries) => {
+    broadcast('jobs:changed', summaries);
   });
 
-  registerInvokeHandlers(createInvokeHandlers({ appStore, projects }), isTrustedSender);
+  // ProjectService and MediaService reference each other through these callbacks.
+  let media: MediaService | null = null;
+  const projects = new ProjectService(appStore, (snapshot) => {
+    broadcast('project:changed', snapshot);
+    void media?.onProjectChanged();
+  });
+  media = new MediaService({
+    projects,
+    jobs,
+    tools: () => ffmpeg.tools(),
+    settings: () => appStore.settings(),
+    onLibraryChanged: () => {
+      broadcast('library:changed', media?.library() ?? { media: [], collections: [] });
+    },
+    onImportFinished: (report) => {
+      broadcast('media:importFinished', report);
+    },
+  });
+  const mediaService = media;
+
+  handleMediaScheme((request) => mediaService.resolveAsset(request.asset, request.mediaId));
+  registerInvokeHandlers(
+    createInvokeHandlers({ appStore, projects, media: mediaService, jobs, ffmpeg }),
+    isTrustedSender,
+  );
 
   installApplicationMenu((action) => {
     const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -87,6 +117,7 @@ void app.whenReady().then(() => {
   });
 
   app.on('will-quit', () => {
+    jobs.cancelAll();
     projects.shutdown();
     appStore.close();
   });

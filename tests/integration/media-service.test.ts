@@ -1,0 +1,332 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { AppStore } from '../../src/main/app-store';
+import { JobQueue } from '../../src/main/jobs/job-queue';
+import { MediaService } from '../../src/main/media/media-service';
+import type { MediaTools } from '../../src/main/media/media-service';
+import { ProjectService } from '../../src/main/project/project-service';
+import type { ImportReport } from '../../src/shared/jobs';
+import type { MediaItem } from '../../src/shared/model/media';
+import type { Result } from '../../src/shared/result';
+import { ok } from '../../src/shared/result';
+import { makeFixtures, requireTools } from '../support/media-fixtures';
+import type { Fixtures } from '../support/media-fixtures';
+
+let temp: string;
+let tools: MediaTools;
+let fixtures: Fixtures;
+let store: AppStore;
+let jobs: JobQueue;
+let projects: ProjectService;
+let media: MediaService;
+let projectDir: string;
+const reports: ImportReport[] = [];
+const sourceHashes = new Map<string, string>();
+
+function sha(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function unwrap<T>(result: Result<T>): T {
+  if (!result.ok) {
+    throw new Error(`${result.error.code}: ${result.error.message}`);
+  }
+  return result.value;
+}
+
+function item(fileName: string): MediaItem {
+  const found = media.library().media.find((candidate) => candidate.fileName === fileName);
+  if (found === undefined) {
+    throw new Error(`${fileName} not in library`);
+  }
+  return found;
+}
+
+/** The 640×360 clip — imported under either of its two identical names (whichever won). */
+function cardClip(): MediaItem {
+  const found = media.library().media.find((candidate) => candidate.fileName.includes('0001'));
+  if (found === undefined) {
+    throw new Error('DJI_0001 clip not in library');
+  }
+  return found;
+}
+
+async function settle(): Promise<void> {
+  await jobs.whenIdle();
+}
+
+beforeAll(async () => {
+  temp = mkdtempSync(join(tmpdir(), 'ave-media-'));
+  tools = await requireTools();
+  fixtures = makeFixtures(tools, join(temp, 'card'));
+  for (const path of [
+    fixtures.h264,
+    fixtures.h264Copy,
+    fixtures.hevcRotated,
+    fixtures.wav,
+    fixtures.nested,
+  ]) {
+    sourceHashes.set(path, sha(path));
+  }
+
+  store = AppStore.open(join(temp, 'app.sqlite'));
+  jobs = new JobQueue(() => undefined);
+  let service: MediaService | null = null;
+  projects = new ProjectService(store, () => {
+    void service?.onProjectChanged();
+  });
+  media = new MediaService({
+    projects,
+    jobs,
+    tools: () => Promise.resolve(ok(tools)),
+    settings: () => ({ proxyHeight: 540 }),
+    onLibraryChanged: () => undefined,
+    onImportFinished: (report) => reports.push(report),
+  });
+  service = media;
+  projectDir = join(temp, 'Lisbon');
+  unwrap(await projects.create(projectDir));
+}, 60_000);
+
+afterAll(() => {
+  jobs.cancelAll();
+  projects.shutdown();
+  store.close();
+  rmSync(temp, { recursive: true, force: true });
+});
+
+describe('import', () => {
+  it('imports a folder recursively, skipping duplicates and unsupported files', async () => {
+    unwrap(media.startImport([fixtures.root]));
+    await settle();
+
+    const report = reports.at(-1);
+    expect(report?.imported).toBe(4);
+    expect(report?.duplicates).toHaveLength(1);
+    expect(report?.unsupported).toEqual([fixtures.text]);
+    expect(report?.failed).toEqual([]);
+    expect(media.library().media).toHaveLength(4);
+  }, 60_000);
+
+  it('reads real metadata for each file', () => {
+    const fromCard = cardClip();
+    expect(fromCard.info.video).toMatchObject({
+      codec: 'h264',
+      width: 640,
+      height: 360,
+      frameRate: { num: 30000, den: 1001 },
+    });
+    expect(fromCard.info.audio).toMatchObject({ codec: 'aac', sampleRate: 48000 });
+    expect(fromCard.recordedAt).toBe('2026-06-01T18:30:00.000Z');
+
+    expect(item('DJI_0002.MP4').info.video).toMatchObject({
+      codec: 'hevc',
+      bitDepth: 10,
+      rotation: 90,
+    });
+    expect(item('ambience.wav')).toMatchObject({ kind: 'audio', info: { video: null } });
+    expect(item('DJI_0003.MP4')).toMatchObject({
+      folder: join(fixtures.root, 'day2'),
+      info: { audio: null, video: { frameRate: { num: 25, den: 1 } } },
+    });
+  });
+
+  it('generates thumbnails, filmstrips and waveforms in the project cache', () => {
+    const clip = item('DJI_0003.MP4');
+    expect(clip.derived.thumbnail?.status).toBe('ready');
+    expect(clip.derived.filmstrip?.status).toBe('ready');
+    expect(clip.derived.waveform).toBeUndefined(); // no audio stream
+
+    const wav = item('ambience.wav');
+    expect(wav.derived.waveform?.status).toBe('ready');
+    const peaks = readFileSync(join(projectDir, `cache/waveforms/${wav.id}.bin`));
+    expect(peaks.length).toBeGreaterThanOrEqual(199); // 2 s at 100 peaks/s
+    // FFmpeg's sine source is 1/8 full scale: 0.125 × 255 ≈ 32
+    expect(Math.max(...peaks)).toBeGreaterThanOrEqual(31);
+    expect(Math.max(...peaks)).toBeLessThanOrEqual(33);
+
+    const thumb = media.resolveAsset('thumbnail', clip.id);
+    expect(thumb?.contentType).toBe('image/jpeg');
+    expect(thumb === null ? false : existsSync(thumb.path)).toBe(true);
+    expect(
+      readdirSync(join(projectDir, 'cache/thumbnails')).some((f) => f.includes('.partial')),
+    ).toBe(false);
+  });
+
+  it('treats a re-import of the same folder as all duplicates', async () => {
+    unwrap(media.startImport([fixtures.root]));
+    await settle();
+    expect(reports.at(-1)).toMatchObject({ imported: 0 });
+    expect(reports.at(-1)?.duplicates).toHaveLength(5);
+  }, 60_000);
+
+  it('serves sources by id only, and never files outside the library', () => {
+    const clip = item('DJI_0003.MP4');
+    expect(media.resolveAsset('source', clip.id)?.path).toBe(fixtures.nested);
+    expect(media.resolveAsset('source', '00000000-0000-4000-8000-000000000000')).toBeNull();
+    expect(media.resolveAsset('proxy', clip.id)).toBeNull(); // no proxy yet
+  });
+});
+
+describe('organising (undoable edits)', () => {
+  it('favourites, tags and collections, with undo', async () => {
+    const clip = item('DJI_0003.MP4');
+    unwrap(
+      await projects.applyEdit(
+        { type: 'media.setFavourite', changes: [{ mediaId: clip.id, favourite: true }] },
+        'user',
+      ),
+    );
+    unwrap(
+      await projects.applyEdit(
+        {
+          type: 'media.setTags',
+          changes: [{ mediaId: clip.id, tags: ['sunset', ' Sunset ', 'beach'] }],
+        },
+        'user',
+      ),
+    );
+    const collectionId = '22222222-2222-4222-8222-222222222222';
+    unwrap(
+      await projects.applyEdit(
+        { type: 'collection.create', collectionId, name: 'Opening', mediaIds: [clip.id] },
+        'user',
+      ),
+    );
+
+    expect(item('DJI_0003.MP4')).toMatchObject({ favourite: true, tags: ['beach', 'sunset'] });
+    expect(media.library().collections).toEqual([
+      { id: collectionId, name: 'Opening', mediaIds: [clip.id] },
+    ]);
+
+    const duplicate = await projects.applyEdit(
+      {
+        type: 'collection.create',
+        collectionId: '33333333-3333-4333-8333-333333333333',
+        name: 'opening',
+        mediaIds: [],
+      },
+      'user',
+    );
+    expect(duplicate.ok).toBe(false);
+
+    unwrap(await projects.undo()); // collection
+    unwrap(await projects.undo()); // tags
+    expect(media.library().collections).toEqual([]);
+    expect(item('DJI_0003.MP4')).toMatchObject({ favourite: true, tags: [] });
+    unwrap(await projects.redo());
+    expect(item('DJI_0003.MP4').tags).toEqual(['beach', 'sunset']);
+  });
+
+  it('removes media without touching files, and undo restores it exactly', async () => {
+    const clip = item('DJI_0003.MP4');
+    unwrap(await projects.applyEdit({ type: 'media.remove', mediaIds: [clip.id] }, 'user'));
+    expect(media.library().media.some((m) => m.id === clip.id)).toBe(false);
+    expect(existsSync(fixtures.nested)).toBe(true);
+
+    unwrap(await projects.undo());
+    const restored = item('DJI_0003.MP4');
+    expect(restored.id).toBe(clip.id);
+    expect(restored.tags).toEqual(['beach', 'sunset']);
+    expect(restored.derived.thumbnail?.status).toBe('ready'); // cache survived
+  });
+});
+
+describe('missing media and relinking', () => {
+  it('detects moved files, refuses the wrong file, and relinks siblings together', async () => {
+    const moved = join(temp, 'moved');
+    mkdirSync(moved);
+    const wavTarget = join(moved, 'ambience.wav');
+    const nestedTarget = join(moved, 'DJI_0003.MP4');
+    renameSync(fixtures.wav, wavTarget);
+    renameSync(fixtures.nested, nestedTarget);
+
+    const library = await media.checkMissing();
+    expect(
+      library.media
+        .filter((m) => m.status === 'missing')
+        .map((m) => m.fileName)
+        .sort(),
+    ).toEqual(['DJI_0003.MP4', 'ambience.wav']);
+    expect(media.resolveAsset('source', item('ambience.wav').id)).toBeNull();
+
+    const wrong = await media.relink(item('ambience.wav').id, nestedTarget);
+    expect(wrong.ok).toBe(false);
+
+    expect(unwrap(await media.relink(item('ambience.wav').id, wavTarget))).toBe(2);
+    expect(item('ambience.wav')).toMatchObject({ status: 'online', path: wavTarget });
+    expect(item('DJI_0003.MP4')).toMatchObject({ status: 'online', path: nestedTarget });
+
+    // put them back for the source-integrity check
+    renameSync(wavTarget, fixtures.wav);
+    renameSync(nestedTarget, fixtures.nested);
+    await media.checkMissing();
+    unwrap(await media.relink(item('ambience.wav').id, fixtures.wav));
+    unwrap(await media.relink(item('DJI_0003.MP4').id, fixtures.nested));
+    expect(media.library().media.every((m) => m.status === 'online')).toBe(true);
+  }, 60_000);
+});
+
+describe('proxies', () => {
+  it('creates an upright H.264 proxy at the configured height', async () => {
+    const clip = item('DJI_0002.MP4'); // 320×180 rotated 90° → displays 180×320
+    unwrap(media.createProxies([clip.id]));
+    await settle();
+    expect(item('DJI_0002.MP4').derived.proxy?.status).toBe('ready');
+
+    const proxy = media.resolveAsset('proxy', clip.id);
+    expect(proxy).not.toBeNull();
+    const probe = execFileSync(tools.ffprobe, [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=codec_name,width,height',
+      '-of',
+      'csv=p=0',
+      proxy?.path ?? '',
+    ])
+      .toString()
+      .trim();
+    const [codec, width, height] = probe.split(',');
+    expect(codec).toBe('h264');
+    expect(Number(height)).toBe(320); // never upscaled beyond the source
+    expect(Number(width)).toBeLessThan(Number(height)); // rotation applied
+  }, 60_000);
+
+  it('cleans up when a job is cancelled', async () => {
+    const clip = cardClip();
+    unwrap(media.createProxies([clip.id]));
+    jobs.cancelAll();
+    await settle();
+    expect(
+      readdirSync(join(projectDir, 'cache/proxies')).filter((f) => f.includes('.partial')),
+    ).toEqual([]);
+    expect(cardClip().derived.proxy?.status).not.toBe('ready');
+  }, 60_000);
+});
+
+describe('safety', () => {
+  it('never modified any source file', () => {
+    for (const [path, hash] of sourceHashes) {
+      expect(sha(path), path).toBe(hash);
+      expect(statSync(path).isFile()).toBe(true);
+    }
+  });
+});

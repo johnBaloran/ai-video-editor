@@ -1,0 +1,154 @@
+/**
+ * Media library model (docs/DATA_MODEL.md). MediaInfo is normalised from FFprobe at import; the
+ * raw probe output is kept in the database for later phases (colour management, etc.).
+ */
+import { z } from 'zod';
+
+import { RationalSchema } from '../time';
+
+export const MEDIA_KINDS = ['video', 'audio'] as const;
+export const MediaKindSchema = z.enum(MEDIA_KINDS);
+export type MediaKind = z.infer<typeof MediaKindSchema>;
+
+export const VideoInfoSchema = z
+  .object({
+    codec: z.string(),
+    profile: z.string().nullable(),
+    /** Coded size, before rotation. */
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    /** Display rotation in degrees (0, 90, 180, 270), from the display matrix. */
+    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+    frameRate: RationalSchema,
+    /** True when r_frame_rate and avg_frame_rate disagree (phone/action-cam VFR). */
+    variableFrameRate: z.boolean(),
+    pixelFormat: z.string().nullable(),
+    bitDepth: z.number().int().positive().nullable(),
+    colorSpace: z.string().nullable(),
+    colorTransfer: z.string().nullable(),
+    colorPrimaries: z.string().nullable(),
+    colorRange: z.string().nullable(),
+    /** HLG or PQ transfer. */
+    hdr: z.boolean(),
+  })
+  .readonly();
+export type VideoInfo = z.infer<typeof VideoInfoSchema>;
+
+export const AudioInfoSchema = z
+  .object({
+    codec: z.string(),
+    sampleRate: z.number().int().positive(),
+    channels: z.number().int().positive(),
+    channelLayout: z.string().nullable(),
+  })
+  .readonly();
+export type AudioInfo = z.infer<typeof AudioInfoSchema>;
+
+export const MediaInfoSchema = z
+  .object({
+    container: z.string(),
+    /** Exact integer microseconds (parsed from FFprobe's decimal string, never via float). */
+    durationUs: z.number().int().nonnegative(),
+    bitRate: z.number().int().nonnegative().nullable(),
+    video: VideoInfoSchema.nullable(),
+    audio: AudioInfoSchema.nullable(),
+  })
+  .readonly();
+export type MediaInfo = z.infer<typeof MediaInfoSchema>;
+
+export const MEDIA_STATUSES = ['online', 'missing'] as const;
+
+/** Frames in each filmstrip sprite (generated in main, sliced for hover-scrub in the renderer). */
+export const FILMSTRIP_FRAMES = 10;
+
+export const DERIVED_KINDS = ['thumbnail', 'filmstrip', 'waveform', 'proxy'] as const;
+export const DerivedKindSchema = z.enum(DERIVED_KINDS);
+export type DerivedKind = z.infer<typeof DerivedKindSchema>;
+
+export const DERIVED_STATUSES = ['pending', 'ready', 'failed'] as const;
+export const DerivedAssetSchema = z
+  .object({
+    status: z.enum(DERIVED_STATUSES),
+    /** Changes whenever the asset is regenerated; used to cache-bust URLs. */
+    version: z.string(),
+    error: z.string().nullable(),
+  })
+  .readonly();
+export type DerivedAsset = z.infer<typeof DerivedAssetSchema>;
+
+export const MediaItemSchema = z
+  .object({
+    id: z.uuid(),
+    path: z.string().min(1),
+    fileName: z.string(),
+    folder: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    kind: MediaKindSchema,
+    status: z.enum(MEDIA_STATUSES),
+    info: MediaInfoSchema,
+    recordedAt: z.iso.datetime().nullable(),
+    importedAt: z.iso.datetime(),
+    favourite: z.boolean(),
+    tags: z.array(z.string()).readonly(),
+    /** Whether the source likely needs a proxy to play in the preview (unsupported codec or VFR). */
+    proxyRecommended: z.boolean(),
+    derived: z.partialRecord(DerivedKindSchema, DerivedAssetSchema),
+  })
+  .readonly();
+export type MediaItem = z.infer<typeof MediaItemSchema>;
+
+export const CollectionSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    mediaIds: z.array(z.uuid()).readonly(),
+  })
+  .readonly();
+export type Collection = z.infer<typeof CollectionSchema>;
+
+/** Everything stored about one media item — used to restore it exactly (undo of remove). */
+export const MediaRecordSchema = z
+  .object({
+    id: z.uuid(),
+    path: z.string().min(1),
+    fileName: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    mtimeMs: z.number().int(),
+    contentHash: z.string(),
+    kind: MediaKindSchema,
+    status: z.enum(MEDIA_STATUSES),
+    info: MediaInfoSchema,
+    probeJson: z.string(),
+    recordedAt: z.string().nullable(),
+    importedAt: z.string(),
+    favourite: z.boolean(),
+  })
+  .readonly();
+export type MediaRecord = z.infer<typeof MediaRecordSchema>;
+
+export const LibrarySnapshotSchema = z
+  .object({
+    media: z.array(MediaItemSchema).readonly(),
+    collections: z.array(CollectionSchema).readonly(),
+  })
+  .readonly();
+export type LibrarySnapshot = z.infer<typeof LibrarySnapshotSchema>;
+
+export const TagSchema = z
+  .string()
+  .trim()
+  .min(1, 'Tags cannot be empty')
+  .max(64, 'Tags must be 64 characters or fewer');
+
+export const CollectionNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Collection name cannot be empty')
+  .max(100, 'Collection name must be 100 characters or fewer');
+
+/** Display size after applying rotation (a 1920×1080 clip rotated 90° displays as 1080×1920). */
+export function displaySize(video: VideoInfo): { readonly width: number; readonly height: number } {
+  return video.rotation === 90 || video.rotation === 270
+    ? { width: video.height, height: video.width }
+    : { width: video.width, height: video.height };
+}

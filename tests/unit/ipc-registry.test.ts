@@ -30,7 +30,7 @@ describe('IPC registry', () => {
 
   it('trims project names', () => {
     const parsed = EditCommandSchema.parse({ type: 'project.rename', name: '  Lisbon  ' });
-    expect(parsed.name).toBe('Lisbon');
+    expect(parsed).toEqual({ type: 'project.rename', name: 'Lisbon' });
   });
 
   it('validates menu action events', () => {

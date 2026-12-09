@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Install FFmpeg (integration and e2e tests generate their own media)
+        run: brew install ffmpeg
       - run: npm ci
       - name: Typecheck, lint (0 warnings), format, unit + integration tests
         run: npm run check

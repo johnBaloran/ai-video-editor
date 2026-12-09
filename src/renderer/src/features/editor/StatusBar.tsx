@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 
 import type { BinaryStatus, FfmpegStatus } from '../../../../shared/ffmpeg';
 import { call } from '../../state/store';
+import { JobsIndicator } from './JobsIndicator';
 
 function describe(name: string, status: BinaryStatus): string {
   return status.found ? `${name} ${status.version}` : `${name} not found`;
@@ -30,6 +31,8 @@ export function StatusBar(): ReactElement {
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-neutral-800 px-3 text-xs text-neutral-500">
+      <JobsIndicator />
+      <span className="flex-1" />
       {ffmpeg === null ? (
         <span>Checking FFmpeg…</span>
       ) : (

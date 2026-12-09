@@ -15,7 +15,7 @@ export const DEFAULT_PANEL_SIZES: PanelSizes = {
   mediaWidth: 300,
   rightWidth: 320,
   timelineHeight: 280,
-  assistantHeight: 320,
+  assistantHeight: 200,
 };
 
 export const PANEL_LIMITS = {
@@ -25,7 +25,7 @@ export const PANEL_LIMITS = {
   assistantHeight: { min: 120, max: 640 },
 } as const satisfies Record<keyof PanelSizes, { min: number; max: number }>;
 
-const STORAGE_KEY = 'editor.panelSizes.v1';
+const STORAGE_KEY = 'editor.panelSizes.v2';
 
 export function clampSize(key: keyof PanelSizes, value: number): number {
   const { min, max } = PANEL_LIMITS[key];

@@ -32,6 +32,56 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX edit_history_undone ON edit_history (undone, seq);
     `,
   },
+  {
+    version: 2,
+    name: 'media library',
+    sql: `
+      CREATE TABLE media (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL UNIQUE,
+        file_name TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        mtime_ms INTEGER NOT NULL,
+        content_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('video', 'audio')),
+        status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'missing')),
+        info_json TEXT NOT NULL,
+        probe_json TEXT NOT NULL,
+        recorded_at TEXT,
+        imported_at TEXT NOT NULL,
+        favourite INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0, 1))
+      ) STRICT;
+      CREATE INDEX media_content_hash ON media (content_hash);
+
+      CREATE TABLE media_tags (
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (media_id, tag)
+      ) STRICT;
+
+      CREATE TABLE collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+
+      CREATE TABLE collection_items (
+        collection_id TEXT NOT NULL REFERENCES collections (id) ON DELETE CASCADE,
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        PRIMARY KEY (collection_id, media_id)
+      ) STRICT;
+
+      CREATE TABLE derived_assets (
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('thumbnail', 'filmstrip', 'waveform', 'proxy')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed')),
+        file TEXT,
+        error TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (media_id, kind)
+      ) STRICT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

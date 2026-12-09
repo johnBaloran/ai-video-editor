@@ -1,20 +1,150 @@
 /**
  * Edit commands (ADR-0004). Every project mutation is one of these; the same schema will be the
- * basis of the AI tool schema in Phase 7. Add new variants here — exhaustive switches elsewhere
- * will then fail to compile until they handle them.
+ * basis of the AI tool schema in Phase 7. Add new variants here — the label table below and the
+ * handler table in main/project/edit-engine.ts will then fail to compile until they handle them.
  */
 import { z } from 'zod';
 
+import {
+  CollectionNameSchema,
+  DERIVED_KINDS,
+  DERIVED_STATUSES,
+  MediaRecordSchema,
+  TagSchema,
+} from '../model/media';
 import { ProjectNameSchema } from '../model/project';
 
+const MAX_BATCH = 10_000;
+
+const MediaIds = z.array(z.uuid()).min(1).max(MAX_BATCH).readonly();
+
 export const RenameProjectCommandSchema = z
+  .object({ type: z.literal('project.rename'), name: ProjectNameSchema })
+  .readonly();
+
+export const SetFavouriteCommandSchema = z
   .object({
-    type: z.literal('project.rename'),
-    name: ProjectNameSchema,
+    type: z.literal('media.setFavourite'),
+    changes: z
+      .array(z.object({ mediaId: z.uuid(), favourite: z.boolean() }).readonly())
+      .min(1)
+      .max(MAX_BATCH)
+      .readonly(),
   })
   .readonly();
 
-export const EditCommandSchema = z.discriminatedUnion('type', [RenameProjectCommandSchema]);
+export const SetTagsCommandSchema = z
+  .object({
+    type: z.literal('media.setTags'),
+    changes: z
+      .array(
+        z
+          .object({
+            mediaId: z.uuid(),
+            /** The complete tag set for this item (set semantics make undo exact). */
+            tags: z.array(TagSchema).max(100).readonly(),
+          })
+          .readonly(),
+      )
+      .min(1)
+      .max(MAX_BATCH)
+      .readonly(),
+  })
+  .readonly();
+
+export const CreateCollectionCommandSchema = z
+  .object({
+    type: z.literal('collection.create'),
+    collectionId: z.uuid(),
+    name: CollectionNameSchema,
+    mediaIds: z.array(z.uuid()).max(MAX_BATCH).readonly(),
+  })
+  .readonly();
+
+export const DeleteCollectionCommandSchema = z
+  .object({ type: z.literal('collection.delete'), collectionId: z.uuid() })
+  .readonly();
+
+export const RenameCollectionCommandSchema = z
+  .object({
+    type: z.literal('collection.rename'),
+    collectionId: z.uuid(),
+    name: CollectionNameSchema,
+  })
+  .readonly();
+
+export const AddToCollectionCommandSchema = z
+  .object({ type: z.literal('collection.addMedia'), collectionId: z.uuid(), mediaIds: MediaIds })
+  .readonly();
+
+export const RemoveFromCollectionCommandSchema = z
+  .object({
+    type: z.literal('collection.removeMedia'),
+    collectionId: z.uuid(),
+    mediaIds: MediaIds,
+  })
+  .readonly();
+
+/** Removes items from the project (never touches files). Sent by main after confirmation. */
+export const RemoveMediaCommandSchema = z
+  .object({ type: z.literal('media.remove'), mediaIds: MediaIds })
+  .readonly();
+
+/**
+ * Internal inverse of media.remove: re-inserts complete records. Never accepted from the renderer
+ * (it carries file paths) — see UserEditCommandSchema.
+ */
+export const RestoreMediaCommandSchema = z
+  .object({
+    type: z.literal('media.restore'),
+    items: z
+      .array(
+        z
+          .object({
+            record: MediaRecordSchema,
+            tags: z.array(z.string()).readonly(),
+            collectionIds: z.array(z.uuid()).readonly(),
+            derived: z
+              .array(
+                z
+                  .object({
+                    kind: z.enum(DERIVED_KINDS),
+                    status: z.enum(DERIVED_STATUSES),
+                    file: z.string().nullable(),
+                    error: z.string().nullable(),
+                  })
+                  .readonly(),
+              )
+              .readonly(),
+          })
+          .readonly(),
+      )
+      .min(1)
+      .readonly(),
+  })
+  .readonly();
+
+const USER_COMMAND_SCHEMAS = [
+  RenameProjectCommandSchema,
+  SetFavouriteCommandSchema,
+  SetTagsCommandSchema,
+  CreateCollectionCommandSchema,
+  DeleteCollectionCommandSchema,
+  RenameCollectionCommandSchema,
+  AddToCollectionCommandSchema,
+  RemoveFromCollectionCommandSchema,
+] as const;
+
+/** Commands the renderer may send through `edit:apply`. */
+export const UserEditCommandSchema = z.discriminatedUnion('type', USER_COMMAND_SCHEMAS);
+export type UserEditCommand = z.infer<typeof UserEditCommandSchema>;
+
+/** Every command the edit engine understands (user commands + main-only commands). */
+export const EditCommandSchema = z.discriminatedUnion('type', [
+  ...USER_COMMAND_SCHEMAS,
+  RemoveMediaCommandSchema,
+  RestoreMediaCommandSchema,
+]);
 export type EditCommand = z.infer<typeof EditCommandSchema>;
 
 export const EDIT_ORIGINS = ['user', 'ai'] as const;
@@ -28,6 +158,15 @@ export type EditCommandOf<T extends EditCommandType> = Extract<EditCommand, { ty
 /** Short human labels for menus and history ("Undo Rename Project"). Missing type = compile error. */
 const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'project.rename': 'Rename Project',
+  'media.setFavourite': 'Favourite',
+  'media.setTags': 'Edit Tags',
+  'collection.create': 'New Collection',
+  'collection.delete': 'Delete Collection',
+  'collection.rename': 'Rename Collection',
+  'collection.addMedia': 'Add to Collection',
+  'collection.removeMedia': 'Remove from Collection',
+  'media.remove': 'Remove Media',
+  'media.restore': 'Restore Media',
 };
 
 export function describeCommand(command: EditCommand): string {

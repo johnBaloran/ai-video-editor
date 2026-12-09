@@ -1,6 +1,13 @@
 /** Serialisable error shape used across IPC and in Result values. No stack traces leave main. */
 
-export const ERROR_CODES = ['VALIDATION', 'NOT_FOUND', 'IO', 'UNSUPPORTED', 'INTERNAL'] as const;
+export const ERROR_CODES = [
+  'VALIDATION',
+  'NOT_FOUND',
+  'IO',
+  'UNSUPPORTED',
+  'CANCELLED',
+  'INTERNAL',
+] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

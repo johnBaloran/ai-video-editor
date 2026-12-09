@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEFAULT_BROWSER_STATE,
+  folders,
+  nextSelection,
+  scopeToValue,
+  valueToScope,
+  visibleMedia,
+} from '../../src/renderer/src/features/media-browser/filter';
+import type { BrowserState } from '../../src/renderer/src/features/media-browser/filter';
+import type { Collection, MediaItem } from '../../src/shared/model/media';
+
+let counter = 0;
+function item(overrides: Partial<MediaItem>): MediaItem {
+  counter += 1;
+  const id = `00000000-0000-4000-8000-${counter.toString().padStart(12, '0')}`;
+  return {
+    id,
+    path: `/footage/${overrides.fileName ?? 'clip.mp4'}`,
+    fileName: 'clip.mp4',
+    folder: '/footage',
+    sizeBytes: 1000,
+    kind: 'video',
+    status: 'online',
+    info: { container: 'mov', durationUs: 1_000_000, bitRate: null, video: null, audio: null },
+    recordedAt: null,
+    importedAt: '2026-12-09T10:00:00.000Z',
+    favourite: false,
+    tags: [],
+    proxyRecommended: false,
+    derived: {},
+    ...overrides,
+  };
+}
+
+const sunset = item({
+  fileName: 'DJI_0010.MP4',
+  tags: ['sunset', 'Lisbon'],
+  recordedAt: '2026-06-02T19:00:00.000Z',
+  favourite: true,
+});
+const cafe = item({
+  fileName: 'DJI_0002.MP4',
+  tags: ['cafe'],
+  recordedAt: '2026-06-01T09:00:00.000Z',
+  folder: '/footage/day1',
+});
+const song = item({
+  fileName: 'track.wav',
+  kind: 'audio',
+  status: 'missing',
+  info: { container: 'wav', durationUs: 180_000_000, bitRate: null, video: null, audio: null },
+});
+const media = [sunset, cafe, song];
+const collections: Collection[] = [
+  { id: '11111111-1111-4111-8111-111111111111', name: 'Opening', mediaIds: [cafe.id] },
+];
+
+const view = (browser: Partial<BrowserState>): string[] =>
+  visibleMedia(media, collections, { ...DEFAULT_BROWSER_STATE, ...browser }).map((m) => m.fileName);
+
+describe('visibleMedia', () => {
+  it('sorts by recorded date by default (falling back to import date)', () => {
+    expect(view({})).toEqual(['DJI_0002.MP4', 'DJI_0010.MP4', 'track.wav']);
+  });
+
+  it('sorts names naturally and can reverse', () => {
+    expect(view({ sort: 'name' })).toEqual(['DJI_0002.MP4', 'DJI_0010.MP4', 'track.wav']);
+    expect(view({ sort: 'duration', descending: true })[0]).toBe('track.wav');
+  });
+
+  it('searches name, tags and folder; every term must match', () => {
+    expect(view({ search: 'sunset' })).toEqual(['DJI_0010.MP4']);
+    expect(view({ search: 'lisbon sunset' })).toEqual(['DJI_0010.MP4']);
+    expect(view({ search: 'lisbon cafe' })).toEqual([]);
+    expect(view({ search: 'DAY1' })).toEqual(['DJI_0002.MP4']);
+  });
+
+  it('filters by scope', () => {
+    expect(view({ scope: { kind: 'favourites' } })).toEqual(['DJI_0010.MP4']);
+    expect(view({ scope: { kind: 'missing' } })).toEqual(['track.wav']);
+    expect(view({ scope: { kind: 'audio' } })).toEqual(['track.wav']);
+    expect(view({ scope: { kind: 'collection', collectionId: collections[0]?.id ?? '' } })).toEqual(
+      ['DJI_0002.MP4'],
+    );
+    expect(view({ scope: { kind: 'folder', folder: '/footage/day1' } })).toEqual(['DJI_0002.MP4']);
+  });
+
+  it('lists distinct folders', () => {
+    expect(folders(media)).toEqual(['/footage', '/footage/day1']);
+  });
+});
+
+describe('scope values', () => {
+  it('round-trip through select values', () => {
+    for (const scope of [
+      { kind: 'all' },
+      { kind: 'missing' },
+      { kind: 'collection', collectionId: 'abc' },
+      { kind: 'folder', folder: '/a:b/c' },
+    ] as const) {
+      expect(valueToScope(scopeToValue(scope))).toEqual(scope);
+    }
+    expect(valueToScope('nonsense')).toEqual({ kind: 'all' });
+  });
+});
+
+describe('nextSelection', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  it('selects one on plain click', () => {
+    expect(nextSelection(['a', 'b'], ids, 'c', { toggle: false, range: false })).toEqual(['c']);
+  });
+  it('toggles with ⌘', () => {
+    expect(nextSelection(['a'], ids, 'c', { toggle: true, range: false })).toEqual(['a', 'c']);
+    expect(nextSelection(['a', 'c'], ids, 'a', { toggle: true, range: false })).toEqual(['c']);
+  });
+  it('selects a range with ⇧ from the last selected item', () => {
+    expect(nextSelection(['b'], ids, 'd', { toggle: false, range: true })).toEqual(['b', 'c', 'd']);
+    expect(nextSelection(['d'], ids, 'b', { toggle: false, range: true })).toEqual(['b', 'c', 'd']);
+  });
+});

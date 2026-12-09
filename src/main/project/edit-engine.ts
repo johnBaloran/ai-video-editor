@@ -1,6 +1,7 @@
 /**
  * The only code that mutates project state (ADR-0004). Each command is validated, inverted
- * against the current state, applied and recorded in one transaction.
+ * against the current state, applied and recorded in one transaction. Undo and redo re-validate
+ * before replaying, so history can never corrupt the project.
  */
 import { describeCommand, EditCommandSchema } from '../../shared/commands/edit-command';
 import type {
@@ -15,6 +16,18 @@ import type { Result } from '../../shared/result';
 import { transaction } from '../db/sqlite';
 import type { Db } from '../db/sqlite';
 import {
+  addToCollectionHandler,
+  createCollectionHandler,
+  deleteCollectionHandler,
+  removeFromCollectionHandler,
+  removeMediaHandler,
+  renameCollectionHandler,
+  restoreMediaHandler,
+  setFavouriteHandler,
+  setTagsHandler,
+} from '../media/media-commands';
+import type { CommandHandler } from './command-handler';
+import {
   firstRedoable,
   lastUndoable,
   pushHistory,
@@ -25,72 +38,115 @@ import {
 
 export type ApplyOutcome = 'applied' | 'no-change';
 
-interface CommandHandler<T extends EditCommandType> {
-  /** True when applying would change nothing (no history entry is recorded). */
-  isNoOp(db: Db, command: EditCommandOf<T>): boolean;
-  /** The command that restores the current state; computed before executing. */
-  invert(db: Db, command: EditCommandOf<T>): EditCommand;
-  execute(db: Db, command: EditCommandOf<T>): void;
+/** The project being edited: its database and folder (some commands check cached files). */
+export interface EditTarget {
+  readonly db: Db;
+  readonly dir: string;
 }
 
-/** One handler per command type — adding a command without a handler is a compile error. */
-const HANDLERS: { readonly [T in EditCommandType]: CommandHandler<T> } = {
-  'project.rename': {
-    isNoOp: (db, command) => readProject(db).name === command.name,
-    invert: (db) => ({ type: 'project.rename', name: readProject(db).name }),
-    execute: (db, command) => {
-      updateProjectName(db, command.name);
-    },
+type HandlerTable = { readonly [T in EditCommandType]: CommandHandler<T> };
+
+const renameProjectHandler: CommandHandler<'project.rename'> = {
+  validate: () => ok(undefined),
+  isNoOp: (db, command) => readProject(db).name === command.name,
+  invert: (db) => ({ type: 'project.rename', name: readProject(db).name }),
+  execute: (db, command) => {
+    updateProjectName(db, command.name);
   },
 };
 
-function handlerFor<T extends EditCommandType>(type: T): CommandHandler<T> {
-  return HANDLERS[type];
+/** One handler per command type — adding a command without a handler is a compile error. */
+function handlersFor(target: EditTarget): HandlerTable {
+  return {
+    'project.rename': renameProjectHandler,
+    'media.setFavourite': setFavouriteHandler,
+    'media.setTags': setTagsHandler,
+    'collection.create': createCollectionHandler,
+    'collection.delete': deleteCollectionHandler,
+    'collection.rename': renameCollectionHandler,
+    'collection.addMedia': addToCollectionHandler,
+    'collection.removeMedia': removeFromCollectionHandler,
+    'media.remove': removeMediaHandler,
+    'media.restore': restoreMediaHandler(() => target.dir),
+  };
 }
 
-function execute(db: Db, command: EditCommand): void {
-  handlerFor(command.type).execute(db, command);
+function handlerFor<T extends EditCommandType>(table: HandlerTable, type: T): CommandHandler<T> {
+  return table[type];
+}
+
+function validate(target: EditTarget, command: EditCommand): Result<void> {
+  return handlerFor(handlersFor(target), command.type).validate(target.db, command);
+}
+
+function execute(target: EditTarget, command: EditCommand): void {
+  handlerFor(handlersFor(target), command.type).execute(target.db, command);
 }
 
 /** Validates and applies a command (from the user or, later, an approved AI proposal). */
-export function applyEdit(db: Db, input: unknown, origin: EditOrigin): Result<ApplyOutcome> {
+export function applyEdit(
+  target: EditTarget,
+  input: unknown,
+  origin: EditOrigin,
+): Result<ApplyOutcome> {
   const parsed = EditCommandSchema.safeParse(input);
   if (!parsed.success) {
     return err(appError('VALIDATION', parsed.error.issues[0]?.message ?? 'Invalid edit'));
   }
   const command = parsed.data;
-  const handler = handlerFor(command.type);
-  if (handler.isNoOp(db, command)) {
+  const handler = handlerFor(handlersFor(target), command.type);
+  return applyWith(target, handler, command, origin);
+}
+
+function applyWith<T extends EditCommandType>(
+  target: EditTarget,
+  handler: CommandHandler<T>,
+  command: EditCommandOf<T>,
+  origin: EditOrigin,
+): Result<ApplyOutcome> {
+  const valid = handler.validate(target.db, command);
+  if (!valid.ok) {
+    return valid;
+  }
+  if (handler.isNoOp(target.db, command)) {
     return ok('no-change');
   }
-  transaction(db, () => {
-    const inverse = handler.invert(db, command);
-    handler.execute(db, command);
-    pushHistory(db, { command, inverse, label: describeCommand(command) }, origin);
+  transaction(target.db, () => {
+    const inverse = handler.invert(target.db, command);
+    handler.execute(target.db, command);
+    pushHistory(target.db, { command, inverse, label: describeCommand(command) }, origin);
   });
   return ok('applied');
 }
 
-export function undo(db: Db): Result<void> {
-  const entry = lastUndoable(db);
+export function undo(target: EditTarget): Result<void> {
+  const entry = lastUndoable(target.db);
   if (entry === undefined) {
     return err(appError('VALIDATION', 'Nothing to undo'));
   }
-  transaction(db, () => {
-    execute(db, entry.inverse);
-    setUndone(db, entry.seq, true);
+  const valid = validate(target, entry.inverse);
+  if (!valid.ok) {
+    return err(appError('VALIDATION', `Can't undo ${entry.label}: ${valid.error.message}`));
+  }
+  transaction(target.db, () => {
+    execute(target, entry.inverse);
+    setUndone(target.db, entry.seq, true);
   });
   return ok(undefined);
 }
 
-export function redo(db: Db): Result<void> {
-  const entry = firstRedoable(db);
+export function redo(target: EditTarget): Result<void> {
+  const entry = firstRedoable(target.db);
   if (entry === undefined) {
     return err(appError('VALIDATION', 'Nothing to redo'));
   }
-  transaction(db, () => {
-    execute(db, entry.command);
-    setUndone(db, entry.seq, false);
+  const valid = validate(target, entry.command);
+  if (!valid.ok) {
+    return err(appError('VALIDATION', `Can't redo ${entry.label}: ${valid.error.message}`));
+  }
+  transaction(target.db, () => {
+    execute(target, entry.command);
+    setUndone(target.db, entry.seq, false);
   });
   return ok(undefined);
 }

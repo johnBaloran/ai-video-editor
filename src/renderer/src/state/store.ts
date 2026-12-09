@@ -1,16 +1,21 @@
 /**
- * Renderer state: a read-only mirror of the main-process project plus UI-only state.
- * Uses React's useSyncExternalStore; no extra dependency needed at this size.
+ * Renderer state: a read-only mirror of the main-process project and library, plus UI-only state
+ * (selection, browser filters, notices). Uses React's useSyncExternalStore.
  */
 import { useSyncExternalStore } from 'react';
 
 import type { AppError } from '../../../shared/errors';
 import type { InvokeChannel, InvokeRequest, InvokeResponse } from '../../../shared/ipc';
+import type { ImportReport, JobSummary } from '../../../shared/jobs';
+import type { LibrarySnapshot } from '../../../shared/model/media';
 import type { ProjectSnapshot } from '../../../shared/model/project';
 import type { Result } from '../../../shared/result';
+import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
+import type { BrowserState } from '../features/media-browser/filter';
 
 export interface Notice {
   readonly id: number;
+  readonly tone: 'error' | 'info';
   readonly message: string;
 }
 
@@ -18,10 +23,28 @@ export interface AppState {
   /** False until the initial project:getCurrent call returns. */
   readonly ready: boolean;
   readonly project: ProjectSnapshot | null;
+  readonly library: LibrarySnapshot;
+  readonly jobs: readonly JobSummary[];
   readonly notices: readonly Notice[];
+  /** Selected media ids, in selection order. */
+  readonly selection: readonly string[];
+  /** The item loaded in the source viewer. */
+  readonly viewerMediaId: string | null;
+  readonly browser: BrowserState;
 }
 
-let state: AppState = { ready: false, project: null, notices: [] };
+const EMPTY_LIBRARY: LibrarySnapshot = { media: [], collections: [] };
+
+let state: AppState = {
+  ready: false,
+  project: null,
+  library: EMPTY_LIBRARY,
+  jobs: [],
+  notices: [],
+  selection: [],
+  viewerMediaId: null,
+  browser: DEFAULT_BROWSER_STATE,
+};
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
 
@@ -48,12 +71,74 @@ export function useAppState<T>(select: (current: AppState) => T): T {
 }
 
 export function setProject(project: ProjectSnapshot | null): void {
-  setState((previous) => ({ ...previous, ready: true, project }));
+  setState((previous) => {
+    const switched = previous.project?.path !== project?.path;
+    return {
+      ...previous,
+      ready: true,
+      project,
+      ...(switched
+        ? {
+            library: EMPTY_LIBRARY,
+            selection: [],
+            viewerMediaId: null,
+            browser: DEFAULT_BROWSER_STATE,
+          }
+        : {}),
+    };
+  });
+}
+
+export function setLibrary(library: LibrarySnapshot): void {
+  setState((previous) => {
+    const ids = new Set(library.media.map((item) => item.id));
+    return {
+      ...previous,
+      library,
+      selection: previous.selection.filter((id) => ids.has(id)),
+      viewerMediaId:
+        previous.viewerMediaId !== null && ids.has(previous.viewerMediaId)
+          ? previous.viewerMediaId
+          : null,
+    };
+  });
+}
+
+export function setJobs(jobs: readonly JobSummary[]): void {
+  setState((previous) => ({ ...previous, jobs }));
+}
+
+export function setSelection(selection: readonly string[]): void {
+  setState((previous) => ({ ...previous, selection }));
+}
+
+export function setViewerMedia(mediaId: string | null): void {
+  setState((previous) => ({ ...previous, viewerMediaId: mediaId }));
+}
+
+export function updateBrowser(update: Partial<BrowserState>): void {
+  setState((previous) => ({ ...previous, browser: { ...previous.browser, ...update } }));
+}
+
+const INFO_NOTICE_MS = 5_000;
+
+function pushNotice(tone: Notice['tone'], message: string): void {
+  const notice: Notice = { id: nextNoticeId++, tone, message };
+  setState((previous) => ({ ...previous, notices: [...previous.notices, notice] }));
+  // Errors stay until dismissed; confirmations fade on their own.
+  if (tone === 'info') {
+    window.setTimeout(() => {
+      dismissNotice(notice.id);
+    }, INFO_NOTICE_MS);
+  }
 }
 
 export function notify(error: AppError): void {
-  const notice: Notice = { id: nextNoticeId++, message: error.message };
-  setState((previous) => ({ ...previous, notices: [...previous.notices, notice] }));
+  pushNotice('error', error.message);
+}
+
+export function inform(message: string): void {
+  pushNotice('info', message);
 }
 
 export function dismissNotice(id: number): void {
@@ -75,11 +160,47 @@ export async function call<C extends InvokeChannel>(
   return result;
 }
 
+export function describeImport(report: ImportReport): string {
+  const parts = [`Imported ${String(report.imported)} item${report.imported === 1 ? '' : 's'}`];
+  if (report.duplicates.length > 0) {
+    parts.push(`${String(report.duplicates.length)} already in the project`);
+  }
+  if (report.unsupported.length > 0) {
+    parts.push(`${String(report.unsupported.length)} unsupported file(s) skipped`);
+  }
+  if (report.failed.length > 0) {
+    const first = report.failed[0];
+    parts.push(
+      `${String(report.failed.length)} failed${first === undefined ? '' : ` (${first.error})`}`,
+    );
+  }
+  return `${parts.join(' · ')}.`;
+}
+
 /** Connects the mirror to main. Call once at startup; returns a cleanup function. */
-export function connectProjectMirror(): () => void {
-  const unsubscribe = window.api.on('project:changed', setProject);
-  void call('project:getCurrent', {}).then((result) => {
+export function connectMirror(): () => void {
+  const unsubscribers = [
+    window.api.on('project:changed', (project) => {
+      setProject(project);
+    }),
+    window.api.on('library:changed', setLibrary),
+    window.api.on('jobs:changed', setJobs),
+    window.api.on('media:importFinished', (report) => {
+      (report.failed.length > 0 ? pushNotice.bind(null, 'error') : inform)(describeImport(report));
+    }),
+  ];
+  void call('project:getCurrent', {}).then(async (result) => {
     setProject(result.ok ? result.value : null);
+    if (result.ok && result.value !== null) {
+      const library = await call('library:get', {});
+      if (library.ok) {
+        setLibrary(library.value);
+      }
+    }
   });
-  return unsubscribe;
+  return () => {
+    for (const unsubscribe of unsubscribers) {
+      unsubscribe();
+    }
+  };
 }

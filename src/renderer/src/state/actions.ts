@@ -1,6 +1,7 @@
 /** User-facing actions shared by buttons and the native menu. */
+import type { UserEditCommand } from '../../../shared/commands/edit-command';
 import type { MenuAction } from '../../../shared/ipc';
-import { call, getState } from './store';
+import { call, getState, inform, setLibrary } from './store';
 
 function isEditableElement(element: Element | null): boolean {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -48,8 +49,47 @@ export async function redo(): Promise<void> {
   }
 }
 
+export async function applyEdit(command: UserEditCommand): Promise<boolean> {
+  const result = await call('edit:apply', { command });
+  return result.ok;
+}
+
 export async function renameProject(name: string): Promise<void> {
-  await call('edit:apply', { command: { type: 'project.rename', name } });
+  await applyEdit({ type: 'project.rename', name });
+}
+
+export async function importMedia(mode: 'files' | 'folder'): Promise<void> {
+  if (getState().project !== null) {
+    await call('media:import', { mode });
+  }
+}
+
+export async function removeMedia(mediaIds: readonly string[]): Promise<void> {
+  if (mediaIds.length > 0) {
+    await call('media:remove', { mediaIds });
+  }
+}
+
+export async function relinkMedia(mediaId: string): Promise<void> {
+  const result = await call('media:relink', { mediaId });
+  if (result.ok && result.value.relinked > 0) {
+    inform(
+      result.value.relinked === 1
+        ? 'Relinked 1 item.'
+        : `Relinked ${String(result.value.relinked)} items (others were found in the same folder).`,
+    );
+  }
+}
+
+export async function checkMissingMedia(): Promise<void> {
+  const result = await call('media:checkMissing', {});
+  if (result.ok) {
+    setLibrary(result.value);
+    const missing = result.value.media.filter((item) => item.status === 'missing').length;
+    inform(
+      missing === 0 ? 'All media files are online.' : `${String(missing)} item(s) are missing.`,
+    );
+  }
 }
 
 export function runMenuAction(action: MenuAction): Promise<void> {
@@ -66,5 +106,9 @@ export function runMenuAction(action: MenuAction): Promise<void> {
       return undo();
     case 'edit.redo':
       return redo();
+    case 'media.importFiles':
+      return importMedia('files');
+    case 'media.importFolder':
+      return importMedia('folder');
   }
 }

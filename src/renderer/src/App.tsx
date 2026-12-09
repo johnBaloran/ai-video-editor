@@ -5,13 +5,13 @@ import { Notices } from './components/Notices';
 import { EditorShell } from './features/editor/EditorShell';
 import { ProjectPicker } from './features/project-picker/ProjectPicker';
 import { runMenuAction } from './state/actions';
-import { connectProjectMirror, useAppState } from './state/store';
+import { connectMirror, useAppState } from './state/store';
 
 export function App(): ReactElement {
   const ready = useAppState((state) => state.ready);
   const project = useAppState((state) => state.project);
 
-  useEffect(() => connectProjectMirror(), []);
+  useEffect(() => connectMirror(), []);
 
   useEffect(
     () =>

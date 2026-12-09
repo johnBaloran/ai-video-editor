@@ -5,14 +5,20 @@
  */
 import { z } from 'zod';
 
-import { EditCommandSchema } from './commands/edit-command';
+import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
+import { ImportReportSchema, JobSummarySchema } from './jobs';
+import { LibrarySnapshotSchema } from './model/media';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
+import { AppSettingsSchema, AppSettingsUpdateSchema } from './settings';
 
 const Empty = z.object({}).strict().readonly();
 const Nothing = z.null();
 const SnapshotOrNull = ProjectSnapshotSchema.nullable();
+const MediaIdsRequest = z
+  .object({ mediaIds: z.array(z.uuid()).min(1).max(10_000).readonly() })
+  .readonly();
 
 export const AppInfoSchema = z
   .object({
@@ -48,13 +54,45 @@ export const INVOKE_CHANNELS = {
   'recents:list': channel(Empty, z.array(RecentProjectSchema).readonly()),
   'recents:remove': channel(z.object({ path: z.string().min(1) }).readonly(), Nothing),
 
-  'edit:apply': channel(z.object({ command: EditCommandSchema }).readonly(), ProjectSnapshotSchema),
+  'edit:apply': channel(
+    z.object({ command: UserEditCommandSchema }).readonly(),
+    ProjectSnapshotSchema,
+  ),
   'edit:undo': channel(Empty, ProjectSnapshotSchema),
   'edit:redo': channel(Empty, ProjectSnapshotSchema),
 
   'ffmpeg:getStatus': channel(Empty, FfmpegStatusSchema),
   /** Shows a folder picker; returns the refreshed status (unchanged if cancelled). */
   'ffmpeg:chooseDir': channel(Empty, FfmpegStatusSchema),
+
+  'settings:get': channel(Empty, AppSettingsSchema),
+  'settings:update': channel(AppSettingsUpdateSchema, AppSettingsSchema),
+
+  'library:get': channel(Empty, LibrarySnapshotSchema),
+  /** Shows a file or folder picker and starts an import job; null when cancelled. */
+  'media:import': channel(
+    z.object({ mode: z.enum(['files', 'folder']) }).readonly(),
+    z.object({ jobId: z.string() }).readonly().nullable(),
+  ),
+  /** Re-checks every media file on disk and updates online/missing status. */
+  'media:checkMissing': channel(Empty, LibrarySnapshotSchema),
+  /**
+   * Shows a file picker for a missing item; on a verified match, relinks it and any other missing
+   * items found in the same folder. Returns how many were relinked (0 if cancelled).
+   */
+  'media:relink': channel(
+    z.object({ mediaId: z.uuid() }).readonly(),
+    z.object({ relinked: z.number().int().nonnegative() }).readonly(),
+  ),
+  /** Asks for confirmation, then removes items from the project (never touches the files). */
+  'media:remove': channel(MediaIdsRequest, z.object({ removed: z.boolean() }).readonly()),
+  'media:createProxies': channel(MediaIdsRequest, Nothing),
+  /** Regenerates thumbnails, filmstrips and waveforms. */
+  'media:regenerate': channel(MediaIdsRequest, Nothing),
+  'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
+
+  'jobs:list': channel(Empty, z.array(JobSummarySchema).readonly()),
+  'jobs:cancel': channel(z.object({ jobId: z.string() }).readonly(), Nothing),
 } as const;
 
 export type InvokeChannel = keyof typeof INVOKE_CHANNELS;
@@ -88,6 +126,8 @@ export const MENU_ACTIONS = [
   'project.close',
   'edit.undo',
   'edit.redo',
+  'media.importFiles',
+  'media.importFolder',
 ] as const;
 export const MenuActionSchema = z.enum(MENU_ACTIONS);
 export type MenuAction = z.infer<typeof MenuActionSchema>;
@@ -95,6 +135,9 @@ export type MenuAction = z.infer<typeof MenuActionSchema>;
 /** Main → renderer pushes. */
 export const EVENT_CHANNELS = {
   'project:changed': SnapshotOrNull,
+  'library:changed': LibrarySnapshotSchema,
+  'jobs:changed': z.array(JobSummarySchema).readonly(),
+  'media:importFinished': ImportReportSchema,
   'menu:action': MenuActionSchema,
 } as const;
 export type EventChannel = keyof typeof EVENT_CHANNELS;

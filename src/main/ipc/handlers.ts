@@ -1,20 +1,25 @@
 import { join } from 'node:path';
 
-import { app, BrowserWindow, dialog } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
+import type { IpcMainInvokeEvent, MessageBoxOptions, OpenDialogOptions } from 'electron';
 
 import { APP_NAME } from '../../shared/app-info';
 import { appError } from '../../shared/errors';
-import type { FfmpegStatus } from '../../shared/ffmpeg';
 import { err, ok } from '../../shared/result';
 import type { AppStore } from '../app-store';
-import { getFfmpegStatus } from '../ffmpeg/discovery';
+import type { FfmpegTools } from '../ffmpeg/tools';
+import type { JobQueue } from '../jobs/job-queue';
+import type { MediaService } from '../media/media-service';
+import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from '../media/scan';
 import type { ProjectService } from '../project/project-service';
 import type { InvokeHandlers } from './register';
 
 interface Deps {
   readonly appStore: AppStore;
   readonly projects: ProjectService;
+  readonly media: MediaService;
+  readonly jobs: JobQueue;
+  readonly ffmpeg: FfmpegTools;
 }
 
 function defaultProjectsDir(): string {
@@ -42,35 +47,45 @@ async function chooseNewProjectDir(
   return result.canceled || result.filePath === '' ? null : result.filePath;
 }
 
-async function chooseDirectory(
-  event: IpcMainInvokeEvent,
-  title: string,
-  buttonLabel: string,
-  allowProjectFile: boolean,
-): Promise<string | null> {
-  const options = {
-    title,
-    buttonLabel,
-    defaultPath: defaultProjectsDir(),
-    properties: allowProjectFile
-      ? (['openDirectory', 'openFile'] as const)
-      : (['openDirectory', 'createDirectory'] as const),
-    ...(allowProjectFile ? { filters: [{ name: 'Projects', extensions: ['sqlite'] }] } : {}),
-  };
+async function showOpen(event: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> {
   const window = BrowserWindow.fromWebContents(event.sender);
   const result =
     window === null
-      ? await dialog.showOpenDialog({ ...options, properties: [...options.properties] })
-      : await dialog.showOpenDialog(window, { ...options, properties: [...options.properties] });
-  const [selected] = result.filePaths;
-  return result.canceled || selected === undefined ? null : selected;
+      ? await dialog.showOpenDialog(options)
+      : await dialog.showOpenDialog(window, options);
+  return result.canceled ? [] : result.filePaths;
 }
 
-function ffmpegStatus(appStore: AppStore): Promise<FfmpegStatus> {
-  return getFfmpegStatus(appStore.getPreference('ffmpegDir') ?? null);
+async function chooseOne(
+  event: IpcMainInvokeEvent,
+  options: OpenDialogOptions,
+): Promise<string | null> {
+  const [selected] = await showOpen(event, options);
+  return selected ?? null;
 }
 
-export function createInvokeHandlers({ appStore, projects }: Deps): InvokeHandlers {
+async function confirm(event: IpcMainInvokeEvent, options: MessageBoxOptions): Promise<boolean> {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result =
+    window === null
+      ? await dialog.showMessageBox(options)
+      : await dialog.showMessageBox(window, options);
+  return result.response === 0;
+}
+
+const MEDIA_FILTERS = [
+  { name: 'Video and audio', extensions: [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS] },
+  { name: 'Video', extensions: [...VIDEO_EXTENSIONS] },
+  { name: 'Audio', extensions: [...AUDIO_EXTENSIONS] },
+];
+
+export function createInvokeHandlers({
+  appStore,
+  projects,
+  media,
+  jobs,
+  ffmpeg,
+}: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
       Promise.resolve(
@@ -105,7 +120,13 @@ export function createInvokeHandlers({ appStore, projects }: Deps): InvokeHandle
     },
 
     'project:open': async (_request, event) => {
-      const selected = await chooseDirectory(event, 'Open Project', 'Open', true);
+      const selected = await chooseOne(event, {
+        title: 'Open Project',
+        buttonLabel: 'Open',
+        defaultPath: defaultProjectsDir(),
+        properties: ['openDirectory', 'openFile'],
+        filters: [{ name: 'Projects', extensions: ['sqlite'] }],
+      });
       return selected === null ? ok(null) : projects.open(selected);
     },
 
@@ -143,14 +164,117 @@ export function createInvokeHandlers({ appStore, projects }: Deps): InvokeHandle
     'edit:undo': () => projects.undo(),
     'edit:redo': () => projects.redo(),
 
-    'ffmpeg:getStatus': async () => ok(await ffmpegStatus(appStore)),
+    'ffmpeg:getStatus': async () => ok(await ffmpeg.status()),
 
     'ffmpeg:chooseDir': async (_request, event) => {
-      const selected = await chooseDirectory(event, 'Locate FFmpeg', 'Use This Folder', false);
+      const selected = await chooseOne(event, {
+        title: 'Locate FFmpeg',
+        buttonLabel: 'Use This Folder',
+        defaultPath: '/opt/homebrew/bin',
+        properties: ['openDirectory'],
+      });
       if (selected !== null) {
         appStore.setPreference('ffmpegDir', selected);
+        ffmpeg.invalidate();
       }
-      return ok(await ffmpegStatus(appStore));
+      return ok(await ffmpeg.status());
+    },
+
+    'settings:get': () => Promise.resolve(ok(appStore.settings())),
+    'settings:update': (request) => Promise.resolve(ok(appStore.updateSettings(request))),
+
+    'library:get': () => Promise.resolve(ok(media.library())),
+
+    'media:import': async (request, event) => {
+      const paths = await showOpen(
+        event,
+        request.mode === 'folder'
+          ? {
+              title: 'Import Folder',
+              buttonLabel: 'Import',
+              properties: ['openDirectory', 'multiSelections'],
+            }
+          : {
+              title: 'Import Media',
+              buttonLabel: 'Import',
+              properties: ['openFile', 'multiSelections'],
+              filters: MEDIA_FILTERS,
+            },
+      );
+      if (paths.length === 0) {
+        return ok(null);
+      }
+      const started = media.startImport(paths);
+      return started.ok ? ok({ jobId: started.value }) : started;
+    },
+
+    'media:checkMissing': async () => ok(await media.checkMissing()),
+
+    'media:relink': async (request, event) => {
+      const original = media.mediaPath(request.mediaId);
+      if (original === null) {
+        return err(appError('NOT_FOUND', 'That media item no longer exists'));
+      }
+      const candidate = await chooseOne(event, {
+        title: `Locate "${original.split('/').pop() ?? ''}"`,
+        buttonLabel: 'Relink',
+        properties: ['openFile'],
+        filters: MEDIA_FILTERS,
+      });
+      if (candidate === null) {
+        return ok({ relinked: 0 });
+      }
+      const result = await media.relink(request.mediaId, candidate);
+      return result.ok ? ok({ relinked: result.value }) : result;
+    },
+
+    'media:remove': async (request, event) => {
+      const count = request.mediaIds.length;
+      const confirmed = await confirm(event, {
+        type: 'question',
+        buttons: ['Remove', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        message:
+          count === 1
+            ? 'Remove this item from the project?'
+            : `Remove ${String(count)} items from the project?`,
+        detail: 'The original files on disk are not deleted. You can undo this.',
+      });
+      if (!confirmed) {
+        return ok({ removed: false });
+      }
+      const result = await projects.applyEdit(
+        { type: 'media.remove', mediaIds: request.mediaIds },
+        'user',
+      );
+      return result.ok ? ok({ removed: true }) : result;
+    },
+
+    'media:createProxies': (request) => {
+      const result = media.createProxies(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
+    },
+
+    'media:regenerate': (request) => {
+      const result = media.regenerate(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
+    },
+
+    'media:reveal': (request) => {
+      const path = media.mediaPath(request.mediaId);
+      if (path === null) {
+        return Promise.resolve(err(appError('NOT_FOUND', 'That media item no longer exists')));
+      }
+      shell.showItemInFolder(path);
+      return Promise.resolve(ok(null));
+    },
+
+    'jobs:list': () => Promise.resolve(ok(jobs.list())),
+
+    'jobs:cancel': (request) => {
+      jobs.cancel(request.jobId);
+      return Promise.resolve(ok(null));
     },
   };
 }

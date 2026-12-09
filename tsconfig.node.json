@@ -9,8 +9,10 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
+    "src/renderer/src/features/media-browser/filter.ts",
     "tests/unit/**/*",
     "tests/integration/**/*",
+    "tests/support/**/*",
     "electron.vite.config.ts",
     "vitest.config.mts",
     "playwright.config.ts"

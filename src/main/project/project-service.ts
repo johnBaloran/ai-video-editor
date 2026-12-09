@@ -19,6 +19,7 @@ import { checkSupportedVersion, migrate } from '../db/migrate';
 import { getUserVersion, openDatabase } from '../db/sqlite';
 import type { Db } from '../db/sqlite';
 import { applyEdit, redo, undo } from './edit-engine';
+import type { EditTarget } from './edit-engine';
 import {
   BACKUPS_DIR,
   backupFileName,
@@ -76,6 +77,18 @@ export class ProjectService {
 
   currentDir(): string | null {
     return this.current?.dir ?? null;
+  }
+
+  /**
+   * The open project, but only if it is still `expectedDir` — background jobs use this so they
+   * never write into a project that was closed or switched while they ran.
+   */
+  targetFor(expectedDir: string): EditTarget | null {
+    return this.current !== null && this.current.dir === expectedDir ? this.current : null;
+  }
+
+  currentTarget(): EditTarget | null {
+    return this.current;
   }
 
   create(targetDir: string, now: Date = new Date()): Promise<Result<ProjectSnapshot>> {
@@ -186,24 +199,26 @@ export class ProjectService {
   }
 
   applyEdit(command: unknown, origin: EditOrigin): Promise<Result<ProjectSnapshot>> {
-    return this.mutate((db) => applyEdit(db, command, origin));
+    return this.mutate((target) => applyEdit(target, command, origin));
   }
 
   undo(): Promise<Result<ProjectSnapshot>> {
-    return this.mutate((db) => undo(db));
+    return this.mutate((target) => undo(target));
   }
 
   redo(): Promise<Result<ProjectSnapshot>> {
-    return this.mutate((db) => redo(db));
+    return this.mutate((target) => redo(target));
   }
 
-  private mutate(operation: (db: Db) => Result<unknown>): Promise<Result<ProjectSnapshot>> {
+  private mutate(
+    operation: (target: EditTarget) => Result<unknown>,
+  ): Promise<Result<ProjectSnapshot>> {
     return this.exclusive(() => {
       const current = this.current;
       if (current === null) {
         return Promise.resolve(err(appError('VALIDATION', 'No project is open')));
       }
-      const result = operation(current.db);
+      const result = operation(current);
       if (!result.ok) {
         return Promise.resolve(result);
       }

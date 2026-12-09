@@ -27,7 +27,7 @@ export function isAppUrl(url: string, devServerUrl: string | undefined): boolean
 
 /**
  * Locks down a WebContents: no new windows, no navigation away from the app,
- * no permission grants (camera, mic, geolocation, notifications...).
+ * no permission grants except fullscreen.
  */
 export function hardenWebContents(contents: WebContents, devServerUrl: string | undefined): void {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -42,7 +42,8 @@ export function hardenWebContents(contents: WebContents, devServerUrl: string | 
     event.preventDefault();
   });
 
-  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => {
-    callback(false);
+  // Only fullscreen (for the viewer) is ever granted; camera, mic, location etc. are refused.
+  contents.session.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === 'fullscreen');
   });
 }
