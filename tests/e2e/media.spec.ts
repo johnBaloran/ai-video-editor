@@ -1,51 +1,15 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-import { launchApp, makeTempDir, sendMenuAction, stubOpenDialog, stubSaveDialog } from './helpers';
-
-/** Two tiny clips generated with FFmpeg (PATH or Homebrew). */
-function makeCard(root: string): void {
-  mkdirSync(root, { recursive: true });
-  const ffmpeg = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg'].find(
-    (candidate) => {
-      try {
-        execFileSync(candidate, ['-version']);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  );
-  if (ffmpeg === undefined) {
-    throw new Error('E2E media tests need FFmpeg: brew install ffmpeg');
-  }
-  const run = (args: string[]): void => {
-    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
-  };
-  run([
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc2=size=640x360:rate=30000/1001',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=440:sample_rate=48000',
-    '-t',
-    '3',
-    '-c:v',
-    'libx264',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    join(root, 'DJI_0001.MP4'),
-  ]);
-  run(['-f', 'lavfi', '-i', 'sine=frequency=220', '-t', '2', join(root, 'ambience.wav')]);
-}
+import {
+  launchApp,
+  makeCard,
+  makeTempDir,
+  sendMenuAction,
+  stubOpenDialog,
+  stubSaveDialog,
+} from './helpers';
 
 test('import a folder → thumbnails → preview with frame stepping → organise', async () => {
   const card = join(makeTempDir('ave-e2e-card-'), 'card');

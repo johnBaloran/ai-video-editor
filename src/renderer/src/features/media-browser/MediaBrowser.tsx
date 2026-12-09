@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactElement } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent, ReactElement } from 'react';
 
 import type { MediaItem } from '../../../../shared/model/media';
 import { EmptyState } from '../../components/Panel';
@@ -25,6 +25,7 @@ import {
   visibleMedia,
 } from './filter';
 import type { SortKey } from './filter';
+import { endMediaDrag, startMediaDrag } from './drag';
 import { MediaTile } from './MediaTile';
 
 const SORT_LABELS: Readonly<Record<SortKey, string>> = {
@@ -55,6 +56,14 @@ export function MediaBrowser(): ReactElement {
   );
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const selected = useMemo(() => new Set(selection), [selection]);
+  /** Dragging a selected item drags the whole selection (to the timeline). */
+  const dragProps = (id: string): DragProps => ({
+    draggable: true,
+    onDragStart: (event) => {
+      startMediaDrag(event.dataTransfer, selected.has(id) ? selection : [id]);
+    },
+    onDragEnd: endMediaDrag,
+  });
   const missingCount = library.media.filter((item) => item.status === 'missing').length;
 
   const select = (id: string, event: MouseEvent): void => {
@@ -223,22 +232,41 @@ export function MediaBrowser(): ReactElement {
           <EmptyState title="No matching media" detail="Try a different search or filter." />
         )
       ) : browser.view === 'grid' ? (
-        <MediaGrid items={items} selected={selected} onSelect={select} onOpen={open} />
+        <MediaGrid
+          items={items}
+          selected={selected}
+          onSelect={select}
+          onOpen={open}
+          dragProps={dragProps}
+        />
       ) : (
-        <MediaList items={items} selected={selected} onSelect={select} onOpen={open} />
+        <MediaList
+          items={items}
+          selected={selected}
+          onSelect={select}
+          onOpen={open}
+          dragProps={dragProps}
+        />
       )}
     </div>
   );
 }
 
+interface DragProps {
+  readonly draggable: true;
+  readonly onDragStart: (event: DragEvent) => void;
+  readonly onDragEnd: () => void;
+}
+
 interface ViewProps {
+  readonly dragProps: (id: string) => DragProps;
   readonly items: readonly MediaItem[];
   readonly selected: ReadonlySet<string>;
   readonly onSelect: (id: string, event: MouseEvent) => void;
   readonly onOpen: (id: string) => void;
 }
 
-function MediaGrid({ items, selected, onSelect, onOpen }: ViewProps): ReactElement {
+function MediaGrid({ items, selected, onSelect, onOpen, dragProps }: ViewProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(scrollRef);
   const columns = Math.max(1, Math.floor((width - 8) / TILE_MIN_WIDTH));
@@ -290,6 +318,7 @@ function MediaGrid({ items, selected, onSelect, onOpen }: ViewProps): ReactEleme
                     onOpen={() => {
                       onOpen(item.id);
                     }}
+                    dragProps={dragProps(item.id)}
                   />
                 ))}
               </div>
@@ -301,7 +330,7 @@ function MediaGrid({ items, selected, onSelect, onOpen }: ViewProps): ReactEleme
 
 const LIST_COLUMNS = 'grid-cols-[minmax(8rem,1fr)_3.5rem_5.5rem_3rem_5.5rem_4rem_8rem]';
 
-function MediaList({ items, selected, onSelect, onOpen }: ViewProps): ReactElement {
+function MediaList({ items, selected, onSelect, onOpen, dragProps }: ViewProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line react-hooks/incompatible-library -- advisory for the React Compiler, which this app doesn't use
   const virtualizer = useVirtualizer({
@@ -356,6 +385,7 @@ function MediaList({ items, selected, onSelect, onOpen }: ViewProps): ReactEleme
                 onDoubleClick={() => {
                   onOpen(item.id);
                 }}
+                {...dragProps(item.id)}
               >
                 <span className="truncate" title={item.path}>
                   {item.favourite ? <span className="mr-1 text-amber-400">★</span> : null}

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 
-import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
+import { usePeaks } from '../../lib/peaks';
 
 interface AudioWaveformProps {
   readonly item: MediaItem;
@@ -14,26 +14,7 @@ interface AudioWaveformProps {
 /** Draws the cached waveform peaks (one byte per 10 ms) with a playhead. */
 export function AudioWaveform({ item, position, onSeek }: AudioWaveformProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [peaks, setPeaks] = useState<Uint8Array | null>(null);
-  const waveform = item.derived.waveform;
-
-  useEffect(() => {
-    if (waveform?.status !== 'ready') {
-      return undefined;
-    }
-    let active = true;
-    void fetch(mediaUrl('waveform', item.id, waveform.version))
-      .then((response) => (response.ok ? response.arrayBuffer() : null))
-      .then((buffer) => {
-        if (active && buffer !== null) {
-          setPeaks(new Uint8Array(buffer));
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [item.id, waveform?.status, waveform?.version]);
+  const peaks = usePeaks(item);
 
   useEffect(() => {
     const canvas = canvasRef.current;

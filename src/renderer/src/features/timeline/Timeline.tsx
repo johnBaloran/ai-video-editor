@@ -1,0 +1,499 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
+
+import { toFrames } from '../../../../shared/brand';
+import type { UserEditCommand } from '../../../../shared/commands/edit-command';
+import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
+import type { MediaItem } from '../../../../shared/model/media';
+import type { Clip, SequenceTimeline, TrackKind } from '../../../../shared/model/timeline';
+import { sequenceDuration } from '../../../../shared/timeline/invariants';
+import { formatTimecode } from '../../../../shared/time';
+import { EmptyState } from '../../components/Panel';
+import { applyEdit } from '../../state/actions';
+import { updateTimelineView, useAppState } from '../../state/store';
+import type { TimelineView } from '../../state/store';
+import { draggedMedia, endMediaDrag, isMediaDrag } from '../media-browser/drag';
+import {
+  clipsAt,
+  dropCommand,
+  freshIds,
+  libraryLookup,
+  moveCommand,
+  preview,
+  splitCommand,
+  trackOffset,
+  trimCommand,
+  withLinked,
+} from './edits';
+import {
+  clampDelta,
+  clampZoom,
+  fitZoom,
+  HEADER_WIDTH,
+  laneAt,
+  laneLayout,
+  lanesHeight,
+  RULER_HEIGHT,
+  SNAP_PIXELS,
+  snapDelta,
+  snapTargets,
+  visibleFrames,
+  xToBoundary,
+  xToFrame,
+} from './geometry';
+import { TimelineClip } from './TimelineClip';
+import type { ClipPart } from './TimelineClip';
+import { TimelineRuler } from './TimelineRuler';
+import { TimelineToolbar } from './TimelineToolbar';
+import { TrackHeader } from './TrackHeader';
+
+/** Pixels the pointer must travel before a press on a clip becomes a drag. */
+const DRAG_THRESHOLD = 3;
+
+interface Gesture {
+  readonly part: ClipPart;
+  readonly clip: Clip;
+  readonly startX: number;
+  readonly startY: number;
+  readonly clipIds: readonly string[];
+  readonly newIds: readonly string[];
+  moved: boolean;
+  command: TimelineCommand | null;
+}
+
+interface Pending {
+  readonly command: TimelineCommand;
+  readonly result: SequenceTimeline;
+}
+
+function send(command: TimelineCommand): void {
+  // The renderer only builds user commands; restore never comes from here.
+  if (command.type !== 'timeline.restore') {
+    const user: UserEditCommand = command;
+    void applyEdit(user);
+  }
+}
+
+export function Timeline(): ReactElement {
+  const sequence = useAppState((state) => state.timeline.sequences[0]);
+  const media = useAppState((state) => state.library.media);
+  const view = useAppState((state) => state.timelineView);
+  if (sequence === undefined) {
+    return <EmptyState title="No sequence" detail="Open or create a project to start editing." />;
+  }
+  return <TimelineEditor sequence={sequence} media={media} view={view} />;
+}
+
+function TimelineEditor({
+  sequence,
+  media,
+  view,
+}: {
+  readonly sequence: SequenceTimeline;
+  readonly media: readonly MediaItem[];
+  readonly view: TimelineView;
+}): ReactElement {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState({ left: 0, width: 800 });
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [drop, setDrop] = useState<Pending | null>(null);
+  const dropIds = useRef<readonly string[]>([]);
+  const zoomAnchor = useRef<{ frame: number; offset: number } | null>(null);
+
+  const lookup = useMemo(() => libraryLookup(media), [media]);
+  const itemsById = useMemo(() => new Map(media.map((item) => [item.id, item])), [media]);
+  const shown = pending?.result ?? drop?.result ?? sequence;
+  const lanes = useMemo(() => laneLayout(shown.tracks), [shown.tracks]);
+  const { pxPerFrame, playhead, snapping } = view;
+  const rate = sequence.sequence.frameRate;
+  const fps = rate.num / rate.den;
+  const totalFrames = sequenceDuration(shown);
+  const contentFrames = Math.max(
+    totalFrames + Math.round(fps * 30),
+    Math.ceil(scroll.width / pxPerFrame),
+  );
+  const contentWidth = Math.ceil(contentFrames * pxPerFrame);
+  const window_ = visibleFrames(scroll.left, scroll.width, pxPerFrame);
+  const selectedGroup = useMemo(
+    () => withLinked(sequence.clips, view.selection),
+    [sequence.clips, view.selection],
+  );
+
+  // Latest values for window-level pointer handlers (they outlive a render).
+  const live = useRef({ sequence, lookup, view, lanes });
+  useLayoutEffect(() => {
+    live.current = { sequence, lookup, view, lanes };
+  });
+
+  // Keep the frame under the pointer still while zooming.
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current;
+    const element = scrollRef.current;
+    if (anchor !== null && element !== null) {
+      element.scrollLeft = anchor.frame * pxPerFrame - anchor.offset;
+      zoomAnchor.current = null;
+    }
+  }, [pxPerFrame]);
+
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element === null) {
+      return undefined;
+    }
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) {
+        return;
+      }
+      event.preventDefault();
+      const current = live.current.view.pxPerFrame;
+      const offset = event.clientX - element.getBoundingClientRect().left - HEADER_WIDTH;
+      zoomAnchor.current = { frame: (element.scrollLeft + offset) / current, offset };
+      updateTimelineView({ pxPerFrame: clampZoom(current * Math.exp(-event.deltaY * 0.01)) });
+    };
+    const observer = new ResizeObserver(() => {
+      setScroll({ left: element.scrollLeft, width: element.clientWidth - HEADER_WIDTH });
+    });
+    element.addEventListener('wheel', onWheel, { passive: false });
+    observer.observe(element);
+    return () => {
+      element.removeEventListener('wheel', onWheel);
+      observer.disconnect();
+    };
+  }, []);
+
+  const contentX = (clientX: number): number =>
+    clientX - (lanesRef.current?.getBoundingClientRect().left ?? 0);
+  const contentY = (clientY: number): number =>
+    clientY - (lanesRef.current?.getBoundingClientRect().top ?? 0);
+
+  function trackGesture(gesture: Gesture): void {
+    const onMove = (event: PointerEvent): void => {
+      const {
+        sequence: current,
+        lookup: currentLookup,
+        view: currentView,
+        lanes: currentLanes,
+      } = live.current;
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      if (!gesture.moved && Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) {
+        return;
+      }
+      gesture.moved = true;
+      const zoom = currentView.pxPerFrame;
+      const moving = withLinked(current.clips, gesture.clipIds);
+      const targets = snapTargets(current.clips, moving, currentView.playhead);
+      const threshold = currentView.snapping ? SNAP_PIXELS / zoom : 0;
+      let build: (delta: number) => TimelineCommand;
+      let edges: number[];
+      if (gesture.part === 'body') {
+        const over = laneAt(currentLanes, contentY(event.clientY));
+        const offset = trackOffset(current, gesture.clip.trackId, over?.track.id ?? null);
+        edges = current.clips
+          .filter((clip) => moving.has(clip.id))
+          .flatMap((clip) => [clip.start, clip.start + clip.duration]);
+        build = (delta) => moveCommand(current, gesture.clipIds, delta, offset, gesture.newIds);
+      } else {
+        const edge = gesture.part;
+        const ripple = event.altKey;
+        edges = [
+          edge === 'start' ? gesture.clip.start : gesture.clip.start + gesture.clip.duration,
+        ];
+        build = (delta) => trimCommand(current, gesture.clip.id, edge, delta, ripple);
+      }
+      const raw = snapDelta(edges, Math.round(dx / zoom), targets, threshold);
+      const delta = clampDelta(raw, (d) => preview(current, build(d), currentLookup) !== null);
+      const command = build(delta);
+      const result = preview(current, command, currentLookup);
+      gesture.command = result === null ? null : command;
+      setPending(result === null ? null : { command, result });
+    };
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setPending(null);
+      if (gesture.moved && gesture.command !== null) {
+        send(gesture.command);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  const onClipPointerDown = (event: ReactPointerEvent, clip: Clip, part: ClipPart): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    const additive = event.shiftKey || event.metaKey;
+    let selection = view.selection;
+    if (additive) {
+      selection = selection.includes(clip.id)
+        ? selection.filter((id) => id !== clip.id)
+        : [...selection, clip.id];
+    } else if (!selectedGroup.has(clip.id)) {
+      selection = [clip.id];
+    }
+    updateTimelineView({ selection });
+    const track = sequence.tracks.find((candidate) => candidate.id === clip.trackId);
+    if (track === undefined || track.locked || (additive && part === 'body')) {
+      return;
+    }
+    const clipIds =
+      part === 'body' ? (selection.includes(clip.id) ? selection : [clip.id]) : [clip.id];
+    trackGesture({
+      part,
+      clip,
+      startX: event.clientX,
+      startY: event.clientY,
+      clipIds,
+      newIds: freshIds(clipIds.length * 8 + 8),
+      moved: false,
+      command: null,
+    });
+  };
+
+  const onRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    const setFrom = (clientX: number): void => {
+      updateTimelineView({ playhead: xToFrame(contentX(clientX), live.current.view.pxPerFrame) });
+    };
+    setFrom(event.clientX);
+    const onMove = (move: PointerEvent): void => {
+      setFrom(move.clientX);
+    };
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const dropAt = (event: DragEvent): Pending | null => {
+    const items = draggedMedia().flatMap((id) => {
+      const item = itemsById.get(id);
+      return item === undefined ? [] : [item];
+    });
+    if (dropIds.current.length === 0) {
+      dropIds.current = freshIds(items.length * 8 + 8);
+    }
+    const over = laneAt(lanes, contentY(event.clientY));
+    const raw = xToBoundary(contentX(event.clientX), pxPerFrame);
+    const at = snapping
+      ? Math.max(
+          0,
+          snapDelta(
+            [0],
+            raw,
+            snapTargets(sequence.clips, new Set(), playhead),
+            SNAP_PIXELS / pxPerFrame,
+          ),
+        )
+      : raw;
+    const mode = event.metaKey ? 'insert' : 'overwrite';
+    const command = dropCommand(sequence, items, at, over?.track, mode, lookup, dropIds.current);
+    if (command === null) {
+      return null;
+    }
+    const result = preview(sequence, command, lookup);
+    return result === null ? null : { command, result };
+  };
+
+  const selectedClips = sequence.clips.filter((clip) => selectedGroup.has(clip.id));
+  const splitTargets =
+    selectedClips.length > 0
+      ? selectedClips.map((clip) => clip.id)
+      : clipsAt(sequence, playhead).map((clip) => clip.id);
+  const split = splitCommand(sequence, splitTargets, playhead);
+  const timecode = formatTimecode(toFrames(playhead), rate);
+
+  const addTrack = (kind: TrackKind): void => {
+    const count = sequence.tracks.filter((track) => track.kind === kind).length;
+    void applyEdit({
+      type: 'track.add',
+      sequenceId: sequence.sequence.id,
+      trackId: crypto.randomUUID(),
+      kind,
+      index: count,
+      name: `${kind === 'video' ? 'V' : 'A'}${String(count + 1)}`,
+    });
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="timeline">
+      <TimelineToolbar
+        timecode={timecode}
+        canSplit={split !== null}
+        hasSelection={view.selection.length > 0}
+        snapping={snapping}
+        onSplit={() => {
+          if (split !== null) {
+            send(split);
+          }
+        }}
+        onDelete={(ripple) => {
+          send({
+            type: 'timeline.delete',
+            sequenceId: sequence.sequence.id,
+            clipIds: view.selection,
+            ripple,
+          });
+        }}
+        onToggleSnapping={() => {
+          updateTimelineView({ snapping: !snapping });
+        }}
+        onZoom={(factor) => {
+          updateTimelineView({ pxPerFrame: clampZoom(pxPerFrame * factor) });
+        }}
+        onFit={() => {
+          // Fit shows the whole sequence, so it also scrolls back to the start.
+          zoomAnchor.current = { frame: 0, offset: 0 };
+          const fitted = fitZoom(totalFrames, scroll.width);
+          updateTimelineView({ pxPerFrame: fitted });
+          if (fitted === pxPerFrame && scrollRef.current !== null) {
+            scrollRef.current.scrollLeft = 0;
+          }
+        }}
+        onAddTrack={addTrack}
+      />
+      <div
+        ref={scrollRef}
+        className="relative min-h-0 flex-1 overflow-auto"
+        onScroll={(event) => {
+          const { scrollLeft, clientWidth } = event.currentTarget;
+          setScroll({ left: scrollLeft, width: clientWidth - HEADER_WIDTH });
+        }}
+      >
+        <div className="relative" style={{ width: HEADER_WIDTH + contentWidth }}>
+          {/* Ruler row: sticky to the top; its corner sticky to the left as well. */}
+          <div className="sticky top-0 z-30 flex">
+            <div
+              className="sticky left-0 z-40 shrink-0 border-r border-b border-neutral-700 bg-neutral-900"
+              style={{ width: HEADER_WIDTH, height: RULER_HEIGHT }}
+            />
+            <TimelineRuler
+              width={contentWidth}
+              pxPerFrame={pxPerFrame}
+              rate={rate}
+              from={window_.from}
+              to={window_.to}
+              onPointerDown={onRulerPointerDown}
+            />
+          </div>
+          <div className="flex">
+            <div
+              className="sticky left-0 z-20 shrink-0 border-r border-neutral-700"
+              style={{ width: HEADER_WIDTH }}
+            >
+              {lanes.map((lane) => (
+                <TrackHeader
+                  key={lane.track.id}
+                  track={lane.track}
+                  height={lane.height}
+                  onUpdate={(changes) => {
+                    send({
+                      type: 'track.update',
+                      sequenceId: sequence.sequence.id,
+                      trackId: lane.track.id,
+                      ...changes,
+                    });
+                  }}
+                  onRemove={() => {
+                    send({
+                      type: 'track.remove',
+                      sequenceId: sequence.sequence.id,
+                      trackId: lane.track.id,
+                    });
+                  }}
+                />
+              ))}
+            </div>
+            <div
+              ref={lanesRef}
+              aria-label="Timeline tracks"
+              className="relative"
+              style={{ width: contentWidth, height: lanesHeight(lanes) }}
+              onPointerDown={(event) => {
+                if (event.button === 0 && !event.shiftKey && !event.metaKey) {
+                  updateTimelineView({ selection: [] });
+                }
+              }}
+              onDragOver={(event) => {
+                if (!isMediaDrag(event.dataTransfer)) {
+                  return;
+                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+                setDrop(dropAt(event));
+              }}
+              onDragLeave={(event) => {
+                if (!(
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.contains(event.relatedTarget)
+                )) {
+                  setDrop(null);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const result = dropAt(event);
+                setDrop(null);
+                dropIds.current = [];
+                endMediaDrag();
+                if (result !== null) {
+                  send(result.command);
+                }
+              }}
+            >
+              {lanes.map((lane) => (
+                <div
+                  key={lane.track.id}
+                  data-testid={`lane-${lane.track.name}`}
+                  className={`absolute right-0 left-0 border-b border-neutral-800 ${lane.track.kind === 'video' ? 'bg-neutral-950/40' : 'bg-neutral-950/70'}`}
+                  style={{ top: lane.top, height: lane.height }}
+                >
+                  {shown.clips
+                    .filter(
+                      (clip) =>
+                        clip.trackId === lane.track.id &&
+                        clip.start + clip.duration >= window_.from &&
+                        clip.start <= window_.to,
+                    )
+                    .map((clip) => (
+                      <TimelineClip
+                        key={clip.id}
+                        clip={clip}
+                        item={itemsById.get(clip.mediaId)}
+                        kind={lane.track.kind}
+                        laneHeight={lane.height}
+                        pxPerFrame={pxPerFrame}
+                        sequenceRate={rate}
+                        viewLeft={scroll.left}
+                        viewRight={scroll.left + scroll.width}
+                        selected={view.selection.includes(clip.id)}
+                        linkedSelected={selectedGroup.has(clip.id)}
+                        locked={lane.track.locked}
+                        onPointerDown={onClipPointerDown}
+                      />
+                    ))}
+                </div>
+              ))}
+              <div
+                aria-hidden
+                data-testid="timeline-playhead"
+                className="pointer-events-none absolute top-0 bottom-0 z-20 w-px bg-red-500"
+                style={{ left: playhead * pxPerFrame }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

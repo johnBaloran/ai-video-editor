@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CSSProperties, MouseEvent, ReactElement } from 'react';
+import type { CSSProperties, DragEvent, MouseEvent, ReactElement } from 'react';
 
 import { mediaUrl } from '../../../../shared/media-urls';
 import { displaySize, FILMSTRIP_FRAMES } from '../../../../shared/model/media';
@@ -12,6 +12,11 @@ interface MediaTileProps {
   readonly width: number;
   readonly onSelect: (event: MouseEvent) => void;
   readonly onOpen: () => void;
+  readonly dragProps: {
+    readonly draggable: true;
+    readonly onDragStart: (event: DragEvent) => void;
+    readonly onDragEnd: () => void;
+  };
 }
 
 function aspectOf(size: { readonly width: number; readonly height: number }): number {
@@ -41,6 +46,7 @@ export function MediaTile({
   width,
   onSelect,
   onOpen,
+  dragProps,
 }: MediaTileProps): ReactElement {
   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const thumbnail = item.derived.thumbnail;
@@ -65,6 +71,7 @@ export function MediaTile({
       style={{ width }}
       onClick={onSelect}
       onDoubleClick={onOpen}
+      {...dragProps}
       onMouseMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setHoverFraction(Math.min(0.999, Math.max(0, (event.clientX - rect.left) / rect.width)));

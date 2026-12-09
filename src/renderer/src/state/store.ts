@@ -20,6 +20,24 @@ export interface Notice {
   readonly message: string;
 }
 
+/** Timeline UI state (not part of the project; resets when the project changes). */
+export interface TimelineView {
+  /** Selected clip ids (linked partners are implied, not listed). */
+  readonly selection: readonly string[];
+  /** Playhead, in sequence frames. */
+  readonly playhead: number;
+  /** Zoom, in pixels per frame. */
+  readonly pxPerFrame: number;
+  readonly snapping: boolean;
+}
+
+const DEFAULT_TIMELINE_VIEW: TimelineView = {
+  selection: [],
+  playhead: 0,
+  pxPerFrame: 2,
+  snapping: true,
+};
+
 export interface AppState {
   /** False until the initial project:getCurrent call returns. */
   readonly ready: boolean;
@@ -34,6 +52,7 @@ export interface AppState {
   /** The item loaded in the source viewer. */
   readonly viewerMediaId: string | null;
   readonly browser: BrowserState;
+  readonly timelineView: TimelineView;
 }
 
 const EMPTY_LIBRARY: LibrarySnapshot = { media: [], collections: [] };
@@ -49,6 +68,7 @@ let state: AppState = {
   selection: [],
   viewerMediaId: null,
   browser: DEFAULT_BROWSER_STATE,
+  timelineView: DEFAULT_TIMELINE_VIEW,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -89,6 +109,7 @@ export function setProject(project: ProjectSnapshot | null): void {
             selection: [],
             viewerMediaId: null,
             browser: DEFAULT_BROWSER_STATE,
+            timelineView: DEFAULT_TIMELINE_VIEW,
           }
         : {}),
     };
@@ -111,7 +132,25 @@ export function setLibrary(library: LibrarySnapshot): void {
 }
 
 export function setTimeline(timeline: TimelineSnapshot): void {
-  setState((previous) => ({ ...previous, timeline }));
+  setState((previous) => {
+    const ids = new Set(timeline.sequences.flatMap((sequence) => sequence.clips.map((c) => c.id)));
+    const selection = previous.timelineView.selection.filter((id) => ids.has(id));
+    return {
+      ...previous,
+      timeline,
+      timelineView:
+        selection.length === previous.timelineView.selection.length
+          ? previous.timelineView
+          : { ...previous.timelineView, selection },
+    };
+  });
+}
+
+export function updateTimelineView(update: Partial<TimelineView>): void {
+  setState((previous) => ({
+    ...previous,
+    timelineView: { ...previous.timelineView, ...update },
+  }));
 }
 
 export function setJobs(jobs: readonly JobSummary[]): void {

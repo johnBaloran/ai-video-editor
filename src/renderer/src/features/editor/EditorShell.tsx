@@ -6,6 +6,7 @@ import { EmptyState, Panel } from '../../components/Panel';
 import { useAppState } from '../../state/store';
 import { MediaInspector } from '../inspector/MediaInspector';
 import { MediaBrowser } from '../media-browser/MediaBrowser';
+import { Timeline } from '../timeline/Timeline';
 import { SourceViewer } from '../viewer/SourceViewer';
 import { Splitter } from '../../components/Splitter';
 import { StatusBar } from './StatusBar';
@@ -101,7 +102,7 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
             onResize={resize('timelineHeight', -1)}
           />
           <Panel title="Timeline" className="shrink-0" style={{ height: sizes.timelineHeight }}>
-            <EmptyState title="Timeline is empty" detail="Multitrack editing arrives in Phase 3." />
+            <Timeline />
           </Panel>
         </div>
       </div>
