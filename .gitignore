@@ -49,3 +49,6 @@ models/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# lint-guard probes (deleted after each test; ignored in case of a crash)
+__lint-guard__.ts
