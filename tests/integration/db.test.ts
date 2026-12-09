@@ -1,0 +1,128 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { afterAll, describe, expect, it } from 'vitest';
+
+import { AppStore } from '../../src/main/app-store';
+import { checkSupportedVersion, latestVersion, migrate } from '../../src/main/db/migrate';
+import type { Migration } from '../../src/main/db/migrate';
+import { APP_MIGRATIONS, PROJECT_MIGRATIONS } from '../../src/main/db/migrations';
+import { getUserVersion, transaction } from '../../src/main/db/sqlite';
+
+const temp = mkdtempSync(join(tmpdir(), 'ave-db-'));
+afterAll(() => {
+  rmSync(temp, { recursive: true, force: true });
+});
+
+const TWO_STEP: readonly Migration[] = [
+  { version: 1, name: 'a', sql: 'CREATE TABLE a (x INTEGER) STRICT;' },
+  { version: 2, name: 'b', sql: 'ALTER TABLE a ADD COLUMN y TEXT;' },
+];
+
+describe('migrate', () => {
+  it('applies every migration to an empty database', () => {
+    for (const migrations of [PROJECT_MIGRATIONS, APP_MIGRATIONS]) {
+      const db = new DatabaseSync(':memory:');
+      const result = migrate(db, migrations, 'test');
+      expect(result).toEqual({ ok: true, value: { from: 0, to: migrations.length } });
+      expect(getUserVersion(db)).toBe(migrations.length);
+      db.close();
+    }
+  });
+
+  it('upgrades from the previous version and is idempotent', () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db, TWO_STEP.slice(0, 1), 'test');
+    expect(migrate(db, TWO_STEP, 'test')).toEqual({ ok: true, value: { from: 1, to: 2 } });
+    expect(migrate(db, TWO_STEP, 'test')).toEqual({ ok: true, value: { from: 2, to: 2 } });
+    db.prepare('INSERT INTO a (x, y) VALUES (1, ?)').run('ok');
+    db.close();
+  });
+
+  it('refuses a database from a newer app version without changing it', () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db, TWO_STEP, 'test');
+    const result = checkSupportedVersion(db, TWO_STEP.slice(0, 1), 'project');
+    expect(result.ok).toBe(false);
+    expect(result.ok ? '' : result.error.code).toBe('UNSUPPORTED');
+    expect(getUserVersion(db)).toBe(2);
+    db.close();
+  });
+
+  it('rolls back a failing migration', () => {
+    const db = new DatabaseSync(':memory:');
+    const broken: readonly Migration[] = [
+      { version: 1, name: 'bad', sql: 'CREATE TABLE ok (x); CREATE TABLE ok (x);' },
+    ];
+    expect(() => migrate(db, broken, 'test')).toThrow();
+    expect(getUserVersion(db)).toBe(0);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'ok'").get()).toBeUndefined();
+    db.close();
+  });
+
+  it('rejects migration lists with gaps', () => {
+    expect(() => latestVersion([{ version: 2, name: 'gap', sql: '' }])).toThrow(/expected 1/);
+  });
+});
+
+describe('transaction', () => {
+  it('rolls back on throw', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE t (x INTEGER)');
+    expect(() =>
+      transaction(db, () => {
+        db.exec('INSERT INTO t VALUES (1)');
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM t').get()).toEqual({ n: 0 });
+    db.close();
+  });
+});
+
+describe('AppStore', () => {
+  it('stores recents newest first and keeps them updated', () => {
+    const store = AppStore.open(join(temp, 'app.sqlite'));
+    store.touchRecent('/a', 'A', new Date('2026-01-01T00:00:00Z'));
+    store.touchRecent('/b', 'B', new Date('2026-01-02T00:00:00Z'));
+    store.touchRecent('/a', 'A renamed', new Date('2026-01-03T00:00:00Z'));
+
+    const recents = store.listRecents();
+    expect(recents.map((recent) => [recent.path, recent.name])).toEqual([
+      ['/a', 'A renamed'],
+      ['/b', 'B'],
+    ]);
+    expect(recents.every((recent) => !recent.available)).toBe(true); // no project.sqlite there
+    expect(store.isRecent('/b')).toBe(true);
+    store.removeRecent('/b');
+    expect(store.isRecent('/b')).toBe(false);
+    store.close();
+  });
+
+  it('caps the recents list', () => {
+    const store = AppStore.open(join(temp, 'cap.sqlite'));
+    for (let index = 0; index < 30; index++) {
+      store.touchRecent(`/p${String(index)}`, 'P', new Date(Date.UTC(2026, 0, 1, 0, index)));
+    }
+    const recents = store.listRecents();
+    expect(recents).toHaveLength(20);
+    expect(recents[0]?.path).toBe('/p29');
+    store.close();
+  });
+
+  it('round-trips typed preferences across reopen', () => {
+    const path = join(temp, 'prefs.sqlite');
+    const first = AppStore.open(path);
+    expect(first.getPreference('ffmpegDir')).toBeUndefined();
+    first.setPreference('ffmpegDir', '/opt/ffmpeg/bin');
+    first.close();
+
+    const second = AppStore.open(path);
+    expect(second.getPreference('ffmpegDir')).toBe('/opt/ffmpeg/bin');
+    second.setPreference('ffmpegDir', null);
+    expect(second.getPreference('ffmpegDir')).toBeNull();
+    second.close();
+  });
+});

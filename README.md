@@ -2,7 +2,7 @@
 
 A local-first desktop video editor for macOS (Apple Silicon), built for cinematic lifestyle and travel vlogs, with an optional Claude-powered editing assistant that proposes edits you approve.
 
-> **Status:** pre-alpha — Phase 0 (planning). Nothing runs yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status:** pre-alpha — Phase 1 (foundation) complete: create, open, rename (with undo/redo), Save As and reopen projects in a five-panel editor shell. No media import or editing yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Principles
 
@@ -13,18 +13,22 @@ A local-first desktop video editor for macOS (Apple Silicon), built for cinemati
 ## Requirements (development)
 
 - macOS 13+ on Apple Silicon
-- Node.js 22+ (developed on 24)
+- Node.js 24+ (pinned for Volta in `package.json`; the tests use its built-in `node:sqlite`)
 - FFmpeg + FFprobe: `brew install ffmpeg`
 - Optional: Anthropic API key for AI features (entered in the app, stored in Keychain)
 
 ## Development
 
-_Commands are added in Phase 1._
-
 ```bash
-npm install
-npm run dev
+npm ci              # install exact dependency versions
+npm run dev         # run the app with hot reload
+npm run check       # typecheck + lint (0 warnings) + format check + unit/integration tests
+npm run test:e2e    # build, then drive the real Electron app with Playwright
 ```
+
+The Electron binary is downloaded automatically the first time the app or e2e tests run.
+
+Projects are plain folders containing `project.sqlite` plus `cache/`, `backups/`, `exports/` and `transcripts/`. Original footage is only ever referenced, never copied or modified.
 
 ## Documentation
 

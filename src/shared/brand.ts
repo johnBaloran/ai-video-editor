@@ -29,5 +29,6 @@ export function toFrames(value: number): Frames {
   if (!isFrames(value)) {
     throw new RangeError(`Frames must be a safe integer, got ${String(value)}`);
   }
-  return unsafeBrand<number, 'Frames'>(value);
+  // Normalise -0 (e.g. from Math.ceil(-0.1)) so Object.is / Map keys treat it as 0.
+  return unsafeBrand<number, 'Frames'>(value === 0 ? 0 : value);
 }

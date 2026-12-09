@@ -1,0 +1,106 @@
+/** App-wide state in userData/app.sqlite: recent projects and preferences. */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
+import type { RecentProject } from '../shared/model/project';
+import { APP_MIGRATIONS } from './db/migrations';
+import { migrate } from './db/migrate';
+import { openDatabase, parseJsonColumn, parseRow } from './db/sqlite';
+import type { Db } from './db/sqlite';
+import { PROJECT_DB_FILE } from './project/project-files';
+
+const MAX_RECENTS = 20;
+
+const RecentRow = z.object({
+  path: z.string(),
+  name: z.string(),
+  last_opened_at: z.string(),
+});
+
+const PreferenceRow = z.object({ value_json: z.string() });
+
+/** Known preference keys and their value schemas. */
+const PREFERENCE_SCHEMAS = {
+  ffmpegDir: z.string().min(1).nullable(),
+} as const;
+type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
+type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;
+
+export class AppStore {
+  private constructor(private readonly db: Db) {}
+
+  /** Opens (and migrates) the app database. Throws if it was written by a newer app version. */
+  static open(path: string): AppStore {
+    const db = openDatabase(path);
+    const migrated = migrate(db, APP_MIGRATIONS, 'app data file');
+    if (!migrated.ok) {
+      db.close();
+      throw new Error(migrated.error.message);
+    }
+    return new AppStore(db);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  touchRecent(path: string, name: string, now: Date = new Date()): void {
+    this.db
+      .prepare(
+        `INSERT INTO recent_projects (path, name, last_opened_at) VALUES (?, ?, ?)
+         ON CONFLICT (path) DO UPDATE SET name = excluded.name, last_opened_at = excluded.last_opened_at`,
+      )
+      .run(path, name, now.toISOString());
+    this.db
+      .prepare(
+        `DELETE FROM recent_projects WHERE path NOT IN
+           (SELECT path FROM recent_projects ORDER BY last_opened_at DESC LIMIT ?)`,
+      )
+      .run(MAX_RECENTS);
+  }
+
+  listRecents(): RecentProject[] {
+    return this.db
+      .prepare(
+        'SELECT path, name, last_opened_at FROM recent_projects ORDER BY last_opened_at DESC',
+      )
+      .all()
+      .map((raw) => {
+        const row = parseRow(RecentRow, raw, 'recent project');
+        return {
+          path: row.path,
+          name: row.name,
+          lastOpenedAt: row.last_opened_at,
+          available: existsSync(join(row.path, PROJECT_DB_FILE)),
+        };
+      });
+  }
+
+  isRecent(path: string): boolean {
+    return this.db.prepare('SELECT 1 FROM recent_projects WHERE path = ?').get(path) !== undefined;
+  }
+
+  removeRecent(path: string): void {
+    this.db.prepare('DELETE FROM recent_projects WHERE path = ?').run(path);
+  }
+
+  getPreference<K extends PreferenceKey>(key: K): PreferenceValue<K> | undefined {
+    const raw = this.db.prepare('SELECT value_json FROM preferences WHERE key = ?').get(key);
+    if (raw === undefined) {
+      return undefined;
+    }
+    const row = parseRow(PreferenceRow, raw, 'preference');
+    return parseJsonColumn(PREFERENCE_SCHEMAS[key], row.value_json, `preference "${key}"`);
+  }
+
+  setPreference<K extends PreferenceKey>(key: K, value: PreferenceValue<K>): void {
+    this.db
+      .prepare(
+        `INSERT INTO preferences (key, value_json) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(key, JSON.stringify(PREFERENCE_SCHEMAS[key].parse(value)));
+  }
+}

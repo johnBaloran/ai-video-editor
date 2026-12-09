@@ -1,16 +1,30 @@
+import { useEffect } from 'react';
 import type { ReactElement } from 'react';
 
-import { APP_NAME } from '../../shared/app-info';
+import { Notices } from './components/Notices';
+import { EditorShell } from './features/editor/EditorShell';
+import { ProjectPicker } from './features/project-picker/ProjectPicker';
+import { runMenuAction } from './state/actions';
+import { connectProjectMirror, useAppState } from './state/store';
 
 export function App(): ReactElement {
-  const { versions } = window.api;
+  const ready = useAppState((state) => state.ready);
+  const project = useAppState((state) => state.project);
+
+  useEffect(() => connectProjectMirror(), []);
+
+  useEffect(
+    () =>
+      window.api.on('menu:action', (action) => {
+        void runMenuAction(action);
+      }),
+    [],
+  );
 
   return (
-    <main className="flex h-screen flex-col items-center justify-center gap-2 bg-neutral-950 text-neutral-200">
-      <h1 className="text-2xl font-semibold tracking-tight">{APP_NAME}</h1>
-      <p className="text-sm text-neutral-500" data-testid="versions">
-        Electron {versions.electron} · Chromium {versions.chrome} · Node {versions.node}
-      </p>
-    </main>
+    <div className="flex h-screen flex-col bg-neutral-950 text-neutral-200 select-none">
+      {!ready ? null : project === null ? <ProjectPicker /> : <EditorShell project={project} />}
+      <Notices />
+    </div>
   );
 }

@@ -9,6 +9,10 @@ describe('Frames brand', () => {
     expect(toFrames(-12)).toBe(-12);
   });
 
+  it('normalises negative zero', () => {
+    expect(Object.is(toFrames(-0), 0)).toBe(true);
+  });
+
   it('rejects fractional, non-finite and unsafe values', () => {
     for (const bad of [0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
       expect(() => toFrames(bad)).toThrow(RangeError);
