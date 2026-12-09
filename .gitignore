@@ -1,0 +1,51 @@
+# deps & build
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# test output
+coverage/
+playwright-report/
+test-results/
+tests/fixtures/generated/
+
+# media — never commit footage, music or projects
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.mts
+*.avi
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.lut
+*.cube
+project.sqlite*
+app.sqlite*
+
+# transcription models
+models/
+*.bin
+*.gguf
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# Claude Code local settings
+.claude/settings.local.json
