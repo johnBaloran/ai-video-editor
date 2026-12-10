@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -9,6 +9,8 @@ import {
   makeReel,
   makeRotatedClip,
   makeSticker,
+  probeStreams,
+  gridOfFrame,
   makeTempDir,
   sendMenuAction,
   stubOpenDialog,
@@ -1325,5 +1327,103 @@ test('roll and slip: move a cut or the footage, with a two-up view while draggin
   await page.keyboard.up('Alt');
   await expect(sourceIn).not.toHaveText(before);
   await expect(inspector).toContainText('00:00:01:11'); // its start is unchanged
+  await app.close();
+});
+
+test('export: a graded clip renders to a file that matches the preview', async () => {
+  test.setTimeout(120_000);
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Export'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await video.click();
+  const colour = page.getByTestId('clip-inspector').getByRole('region', { name: 'Colour' });
+  await colour.getByRole('slider', { name: 'Temperature' }).fill('60');
+  await colour.getByRole('slider', { name: 'Temperature' }).blur();
+  await colour.getByRole('slider', { name: 'Contrast' }).fill('30');
+  await colour.getByRole('slider', { name: 'Contrast' }).blur();
+
+  // Export through the dialog (Match sequence), to a chosen file.
+  const output = join(makeTempDir('ave-e2e-export-'), 'Graded.mp4');
+  await stubSaveDialog(app, output);
+  await timeline.getByRole('button', { name: 'Export…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog.getByRole('combobox', { name: 'Preset' })).toHaveValue('sequence');
+  await expect(dialog.getByRole('note')).toHaveCount(0); // no upscale or letterbox warning
+  await dialog.getByRole('button', { name: 'Export…' }).click();
+  await expect(page.getByTestId('export-finished')).toBeVisible({ timeout: 90_000 });
+  expect(existsSync(output)).toBe(true);
+  expect(existsSync(output.replace('.mp4', '.partial.mp4'))).toBe(false);
+  const probe = probeStreams(output);
+  expect(probe).toContain('video');
+  expect(probe).toContain('audio');
+
+  // Parity: the exported frame at 1 s against the preview's frame at 1 s, on a coarse grid.
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
+  await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:01:00');
+  await page.waitForTimeout(800);
+  const canvas = page.getByTestId('program-canvas');
+  const preview = await canvas.evaluate((element: HTMLCanvasElement) => {
+    const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+    const boxHeight = (boxWidth * 9) / 16;
+    const left = (element.width - boxWidth) / 2;
+    const top = (element.height - boxHeight) / 2;
+    const data = element
+      .getContext('2d')
+      ?.getImageData(
+        Math.round(left),
+        Math.round(top),
+        Math.round(boxWidth),
+        Math.round(boxHeight),
+      );
+    const cells: number[] = [];
+    if (data === undefined) {
+      return cells;
+    }
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 8; gx++) {
+        const sum = [0, 0, 0];
+        let n = 0;
+        for (
+          let y = Math.floor((gy * data.height) / 4);
+          y < Math.floor(((gy + 1) * data.height) / 4);
+          y += 3
+        ) {
+          for (
+            let x = Math.floor((gx * data.width) / 8);
+            x < Math.floor(((gx + 1) * data.width) / 8);
+            x += 3
+          ) {
+            const at = (y * data.width + x) * 4;
+            sum[0] = (sum[0] ?? 0) + (data.data[at] ?? 0);
+            sum[1] = (sum[1] ?? 0) + (data.data[at + 1] ?? 0);
+            sum[2] = (sum[2] ?? 0) + (data.data[at + 2] ?? 0);
+            n++;
+          }
+        }
+        cells.push(...sum.map((v) => v / Math.max(1, n)));
+      }
+    }
+    return cells;
+  });
+  const exported = gridOfFrame(output, 30, 8, 4);
+  const difference =
+    preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
+  expect(difference).toBeLessThan(8);
   await app.close();
 });

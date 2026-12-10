@@ -150,12 +150,7 @@ function render(state: SequenceTimeline, name: string): string {
     mkdirSync(dirname(file.path), { recursive: true });
     writeFileSync(file.path, file.content);
   }
-  execFileSync(tools.ffmpeg, [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    ...graph.args.filter((a) => a !== 'pipe:1' && a !== '-progress'),
-  ]);
+  execFileSync(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...graph.args]);
   return output;
 }
 

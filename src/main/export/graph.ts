@@ -214,11 +214,12 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
     const chain: string[] = [`[${String(index)}:v]`];
     const steps: string[] = [];
     steps.push(speedFilter(clip, pre, length));
-    steps.push(`fps=${fps}`, `trim=end_frame=${String(length)}`, `setpts=N/(${fps})/TB`);
+    // round=down: a sequence frame shows the source frame at or before it, as the preview does.
+    steps.push(`fps=${fps}:round=down`, `trim=end_frame=${String(length)}`, `setpts=N/(${fps})/TB`);
     // YUV → RGB with the source's matrix, in planar float (as for the preview's LUT parity).
     const hlg = video?.colorTransfer === 'arib-std-b67';
     steps.push(
-      `scale=in_color_matrix=${hlg ? 'bt2020' : 'bt709'}:in_range=tv`,
+      `scale=in_color_matrix=${video === null ? 'bt709' : sourceMatrix(video)}:in_range=tv`,
       'format=gbrapf32le',
     );
     if (hlg) {
@@ -494,13 +495,34 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
     '+faststart',
     '-f',
     settings.container,
-    '-progress',
-    'pipe:1',
-    '-nostats',
     '-y',
     input.output,
   );
   return { args, files, durationSeconds: totalSeconds };
+}
+
+/**
+ * The YUV matrix a source was encoded with: its tag, or — for untagged files — what players
+ * assume (BT.601 below 720 lines, BT.709 for HD), so export decodes colours as the preview does.
+ */
+export function sourceMatrix(video: {
+  readonly colorSpace: string | null;
+  readonly height: number;
+  readonly width: number;
+}): string {
+  switch (video.colorSpace) {
+    case 'bt709':
+      return 'bt709';
+    case 'bt2020nc':
+    case 'bt2020c':
+      return 'bt2020';
+    case 'smpte170m':
+    case 'bt470bg':
+      return 'bt601';
+    case null:
+    default:
+      return Math.min(video.width, video.height) >= 720 ? 'bt709' : 'bt601';
+  }
 }
 
 function videoEncoder(settings: ExportSettings, encoder: 'hardware' | 'software'): string[] {

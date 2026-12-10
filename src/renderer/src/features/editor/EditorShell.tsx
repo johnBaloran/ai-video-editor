@@ -6,6 +6,8 @@ import { EmptyState, Panel } from '../../components/Panel';
 import { activeSequence, useAppState } from '../../state/store';
 import type { Rational } from '../../../../shared/time';
 import { ClipInspector } from '../inspector/ClipInspector';
+import { ExportDialog } from '../export/ExportDialog';
+import { ExportWatcher } from '../export/ExportWatcher';
 import { RecipeDialogs } from '../recipes/RecipeDialogs';
 import { MarkerInspector } from '../inspector/MarkerInspector';
 import { MediaInspector } from '../inspector/MediaInspector';
@@ -133,6 +135,8 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
 
       <StatusBar />
       <RecipeDialogs />
+      <ExportDialog />
+      <ExportWatcher />
     </div>
   );
 }

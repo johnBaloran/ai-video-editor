@@ -1,9 +1,15 @@
+import type { ExportService } from '../export/export-service';
 import { getLut, importLut, listLuts } from '../colour/lut-store';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
-import type { IpcMainInvokeEvent, MessageBoxOptions, OpenDialogOptions } from 'electron';
+import type {
+  IpcMainInvokeEvent,
+  MessageBoxOptions,
+  OpenDialogOptions,
+  SaveDialogOptions,
+} from 'electron';
 
 import { APP_NAME } from '../../shared/app-info';
 import { appError } from '../../shared/errors';
@@ -26,10 +32,24 @@ interface Deps {
   readonly media: MediaService;
   readonly jobs: JobQueue;
   readonly ffmpeg: FfmpegTools;
+  readonly exports: ExportService;
+  readonly lastExport: () => string | null;
 }
 
 function defaultProjectsDir(): string {
   return app.getPath('videos');
+}
+
+async function chooseSave(
+  event: IpcMainInvokeEvent,
+  options: SaveDialogOptions,
+): Promise<string | null> {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result =
+    window === null
+      ? await dialog.showSaveDialog(options)
+      : await dialog.showSaveDialog(window, options);
+  return result.canceled || result.filePath === '' ? null : result.filePath;
 }
 
 async function chooseNewProjectDir(
@@ -91,6 +111,8 @@ export function createInvokeHandlers({
   media,
   jobs,
   ffmpeg,
+  exports,
+  lastExport,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -276,6 +298,37 @@ export function createInvokeHandlers({
       });
       const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
       return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;
+    },
+    'export:start': async (request, event) => {
+      const sequence = projects
+        .timeline()
+        .sequences.find((candidate) => candidate.sequence.id === request.sequenceId);
+      if (sequence === undefined) {
+        return err(appError('NOT_FOUND', 'That sequence is no longer in the project'));
+      }
+      const extension = request.settings.container;
+      const output = await chooseSave(event, {
+        title: 'Export',
+        defaultPath: join(app.getPath('videos'), `${sequence.sequence.name}.${extension}`),
+        filters: [
+          {
+            name: extension === 'mov' ? 'QuickTime movie' : 'MPEG-4 video',
+            extensions: [extension],
+          },
+        ],
+      });
+      if (output === null) {
+        return ok(null);
+      }
+      const started = exports.start(request.sequenceId, request.settings, output);
+      return started.ok ? ok({ jobId: started.value }) : started;
+    },
+    'export:revealLast': () => {
+      const last = lastExport();
+      if (last !== null) {
+        shell.showItemInFolder(last);
+      }
+      return Promise.resolve(ok(null));
     },
     'colour:measure': (request) =>
       media.measureLook(request.mediaId, request.fromSeconds, request.durationSeconds),

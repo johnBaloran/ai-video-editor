@@ -1,3 +1,4 @@
+import { ExportService } from './export/export-service';
 import { join } from 'node:path';
 
 import { app, BrowserWindow } from 'electron';
@@ -18,6 +19,8 @@ import { ProjectService } from './project/project-service';
 import { hardenWebContents, isAppUrl, SECURE_WEB_PREFERENCES } from './security';
 
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
+/** The last finished export, for "Show in Finder" (the renderer never sends a path). */
+let lastExport: string | null = null;
 
 // Lets end-to-end tests run against an isolated userData folder. Must be set before 'ready'.
 const userDataOverride = process.env['AVE_USER_DATA_DIR'];
@@ -103,7 +106,22 @@ void app.whenReady().then(() => {
 
   handleMediaScheme((request) => mediaService.resolveAsset(request.asset, request.mediaId));
   registerInvokeHandlers(
-    createInvokeHandlers({ appStore, projects, media: mediaService, jobs, ffmpeg }),
+    createInvokeHandlers({
+      appStore,
+      projects,
+      media: mediaService,
+      jobs,
+      ffmpeg,
+      exports: new ExportService({
+        projects,
+        jobs,
+        tools: () => ffmpeg.tools(),
+        onFinished: (output) => {
+          lastExport = output;
+        },
+      }),
+      lastExport: () => lastExport,
+    }),
     isTrustedSender,
   );
 

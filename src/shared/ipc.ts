@@ -9,6 +9,7 @@ import { ColourParamsSchema } from './colour/grade';
 import { GradePresetSchema, PresetNameSchema } from './colour/looks';
 import { LookStatsSchema } from './colour/look-match';
 import { LutInfoSchema } from './colour/luts';
+import { ExportSettingsSchema } from './export/settings';
 
 import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
@@ -147,6 +148,13 @@ export const INVOKE_CHANNELS = {
       .readonly(),
     LookStatsSchema,
   ),
+  /** Exports a sequence: the user picks where in a save dialog; null if they cancel. */
+  'export:start': channel(
+    z.object({ sequenceId: z.uuid(), settings: ExportSettingsSchema }).readonly(),
+    z.object({ jobId: z.string() }).readonly().nullable(),
+  ),
+  /** Shows the last finished export in Finder. */
+  'export:revealLast': channel(Empty, Nothing),
   /** Saved grades, available in every project. */
   'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),
   'grades:save': channel(
@@ -202,6 +210,7 @@ export const MENU_ACTIONS = [
   'media.importFiles',
   'media.importFolder',
   'media.importReference',
+  'file.export',
 ] as const;
 export const MenuActionSchema = z.enum(MENU_ACTIONS);
 export type MenuAction = z.infer<typeof MenuActionSchema>;

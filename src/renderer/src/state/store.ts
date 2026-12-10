@@ -93,6 +93,8 @@ export interface AppState {
   /** An opacity being adjusted, shown live before it's committed. */
   readonly opacityPreview: { readonly clipId: string; readonly opacity: number } | null;
   /** Recipe dialogs: the library, or one recipe open in the editor. */
+  /** The export dialog is open. */
+  readonly exportOpen: boolean;
   readonly recipeDialog:
     { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
 }
@@ -117,6 +119,7 @@ let state: AppState = {
   activeSequenceId: null,
   recipes: [],
   recipeDialog: null,
+  exportOpen: false,
   transformPreview: null,
   colourPreview: null,
   opacityPreview: null,
@@ -250,6 +253,10 @@ export function setOpacityPreview(opacityPreview: AppState['opacityPreview']): v
 
 export function setTrimFrames(trimFrames: AppState['trimFrames']): void {
   setState((previous) => ({ ...previous, trimFrames }));
+}
+
+export function setExportOpen(exportOpen: boolean): void {
+  setState((previous) => ({ ...previous, exportOpen }));
 }
 
 export function setRecipes(recipes: readonly StoredRecipe[]): void {

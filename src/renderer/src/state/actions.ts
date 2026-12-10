@@ -2,7 +2,7 @@
 import type { UserEditCommand } from '../../../shared/commands/edit-command';
 import type { MenuAction } from '../../../shared/ipc';
 import type { MediaRole } from '../../../shared/model/media';
-import { call, getState, inform, setLibrary } from './store';
+import { call, getState, inform, setLibrary, setExportOpen } from './store';
 
 function isEditableElement(element: Element | null): boolean {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -116,5 +116,10 @@ export function runMenuAction(action: MenuAction): Promise<void> {
       return importMedia('folder');
     case 'media.importReference':
       return importMedia('files', 'reference');
+    case 'file.export':
+      if (getState().project !== null) {
+        setExportOpen(true);
+      }
+      return Promise.resolve();
   }
 }

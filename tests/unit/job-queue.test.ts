@@ -15,6 +15,7 @@ const LIMITS: ConcurrencyLimits = {
   analysis: 1,
   rhythm: 1,
   denoised: 1,
+  export: 1,
 };
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {

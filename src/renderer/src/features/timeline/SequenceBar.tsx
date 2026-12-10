@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
-import { setActiveSequence, setRecipeDialog, useAppState } from '../../state/store';
+import { setActiveSequence, setRecipeDialog, useAppState, setExportOpen } from '../../state/store';
 import { SequenceDialog } from './SequenceDialog';
 
 /** Picks the sequence shown in the timeline; creates sequences and edits their settings. */
@@ -59,6 +59,17 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
         }}
       >
         Recipes
+      </button>
+      <button
+        type="button"
+        title="Export this sequence to a video file (⌘E)"
+        disabled={active.clips.length === 0}
+        className="h-6 rounded px-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40"
+        onClick={() => {
+          setExportOpen(true);
+        }}
+      >
+        Export…
       </button>
       <span className="mx-1 h-4 w-px bg-neutral-700" />
       {dialog === null ? null : (

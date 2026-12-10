@@ -56,21 +56,24 @@ export async function menuAccelerator(
   }, id);
 }
 
-function runFfmpeg(args: string[]): void {
-  const ffmpeg = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg'].find(
-    (candidate) => {
-      try {
-        execFileSync(candidate, ['-version']);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  );
-  if (ffmpeg === undefined) {
-    throw new Error('E2E media tests need FFmpeg: brew install ffmpeg');
+/** FFmpeg or FFprobe from Homebrew, /usr/local or PATH. */
+function findTool(name: 'ffmpeg' | 'ffprobe'): string {
+  const found = [`/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, name].find((candidate) => {
+    try {
+      execFileSync(candidate, ['-version']);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (found === undefined) {
+    throw new Error(`E2E media tests need ${name}: brew install ffmpeg`);
   }
-  execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+  return found;
+}
+
+function runFfmpeg(args: string[]): void {
+  execFileSync(findTool('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
 }
 
 /** A generated 4-shot "reference reel" (red, test pattern, blue, white) with sound — no real reels in tests. */
@@ -149,4 +152,39 @@ export function makeRotatedClip(path: string): void {
  */
 export async function waitForBackgroundTasks(page: Page): Promise<void> {
   await expect(page.getByText('Background tasks done')).toBeVisible({ timeout: 60_000 });
+}
+
+/** The kinds of streams in a media file ("video", "audio"). */
+export function probeStreams(path: string): string {
+  return execFileSync(findTool('ffprobe'), [
+    '-v',
+    'error',
+    '-show_entries',
+    'stream=codec_type',
+    '-of',
+    'csv=p=0',
+    path,
+  ]).toString();
+}
+
+/** Mean RGB of each cell of a columns × rows grid over frame `frame` of a video. */
+export function gridOfFrame(path: string, frame: number, columns: number, rows: number): number[] {
+  const raw = execFileSync(findTool('ffmpeg'), [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    path,
+    '-vf',
+    // To RGB at full size first: shrinking 4:2:0 YUV to a tiny grid bleeds colour between cells.
+    `select=eq(n\\,${String(frame)}),format=rgb24,scale=${String(columns)}:${String(rows)}:flags=area`,
+    '-frames:v',
+    '1',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgb24',
+    '-',
+  ]);
+  return Array.from(raw.subarray(0, columns * rows * 3));
 }
