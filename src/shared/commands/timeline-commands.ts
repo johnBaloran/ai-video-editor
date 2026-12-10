@@ -112,6 +112,16 @@ export const GradeClipsCommandSchema = z
   })
   .readonly();
 
+/** Sets clips' opacity (null resets to fully opaque). */
+export const OpacityClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.opacity'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    opacity: z.number().min(0).max(1).nullable(),
+  })
+  .readonly();
+
 export const MoveClipsCommandSchema = z
   .object({
     type: z.literal('timeline.move'),
@@ -322,6 +332,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   PlaceClipsCommandSchema,
   TransformClipsCommandSchema,
   GradeClipsCommandSchema,
+  OpacityClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

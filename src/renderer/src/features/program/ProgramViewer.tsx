@@ -40,6 +40,9 @@ function Program({
   const playing = useAppState((state) => state.timelineView.playing);
   const transformPreview = useAppState((state) => state.transformPreview);
   const colourPreview = useAppState((state) => state.colourPreview);
+  const opacityPreview = useAppState((state) => state.opacityPreview);
+  /** Before/after divider position (0–1 of the frame width), or null when off. */
+  const [split, setSplit] = useState<number | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PlaybackEngine | null>(null);
@@ -100,8 +103,43 @@ function Program({
     engineRef.current?.setPreviewColour(colourPreview?.clipId ?? '', colourPreview?.colour ?? null);
   }, [colourPreview]);
 
+  useEffect(() => {
+    engineRef.current?.setPreviewOpacity(
+      opacityPreview?.clipId ?? '',
+      opacityPreview?.opacity ?? null,
+    );
+  }, [opacityPreview]);
+
+  useEffect(() => {
+    engineRef.current?.setCompareSplit(split);
+  }, [split]);
+
+  /** While before/after is on, dragging on the picture moves the divider. */
+  const dragDivider = (event: PointerEvent<HTMLCanvasElement>): void => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const aspect = sequence.sequence.width / sequence.sequence.height;
+    const frameWidth = Math.min(bounds.width, bounds.height * aspect);
+    const frameLeft = bounds.left + (bounds.width - frameWidth) / 2;
+    const at = (clientX: number): number =>
+      Math.min(1, Math.max(0, (clientX - frameLeft) / frameWidth));
+    setSplit(at(event.clientX));
+    const onMove = (move: globalThis.PointerEvent): void => {
+      setSplit(at(move.clientX));
+    };
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   /** Dragging the picture moves the clip under the playhead (and selects it). */
   const onCanvasPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+    if (split !== null) {
+      dragDivider(event);
+      return;
+    }
     const engine = engineRef.current;
     const clipId = engine?.topVideoClipId() ?? null;
     const clip = sequence.clips.find((candidate) => candidate.id === clipId);
@@ -256,6 +294,17 @@ function Program({
           }}
         >
           ▶︎
+        </button>
+        <button
+          type="button"
+          aria-pressed={split !== null}
+          title="Compare the picture before and after grading — drag on the picture to move the divider"
+          className={`ml-1 h-7 rounded px-2 text-xs hover:bg-neutral-800 ${split === null ? 'text-neutral-300' : 'bg-sky-900 text-sky-100'}`}
+          onClick={() => {
+            setSplit(split === null ? 0.5 : null);
+          }}
+        >
+          Before/after
         </button>
         <span data-testid="program-timecode" className="ml-2 font-mono text-xs text-neutral-200">
           {formatTimecode(toFrames(playhead), rate)}

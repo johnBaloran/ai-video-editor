@@ -497,6 +497,29 @@ describe('clip.colour', () => {
   });
 });
 
+describe('clip.opacity', () => {
+  it('sets and resets opacity, keeping framing and grade', () => {
+    let state = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    const id = clipAt(state, V1, 0).id;
+    const warm = { ...NEUTRAL_COLOUR, temperature: 20 };
+    state = apply(state, { type: 'clip.colour', sequenceId: SEQ, clipIds: [id], colour: warm });
+    state = apply(state, { type: 'clip.opacity', sequenceId: SEQ, clipIds: [id], opacity: 0.4 });
+    expect(clipAt(state, V1, 0).opacity).toBe(0.4);
+    expect(clipAt(state, V1, 0).colour).toEqual(warm);
+    // Fully opaque is stored as no opacity at all.
+    state = apply(state, { type: 'clip.opacity', sequenceId: SEQ, clipIds: [id], opacity: 1 });
+    expect('opacity' in clipAt(state, V1, 0)).toBe(false);
+    expect(() =>
+      TimelineCommandSchema.parse({
+        type: 'clip.opacity',
+        sequenceId: SEQ,
+        clipIds: [id],
+        opacity: 2,
+      }),
+    ).toThrow();
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -999,7 +1022,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(14);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(15);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1080,6 +1103,13 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 14:
+        return {
+          type: 'clip.opacity',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          opacity: pick(3) === 0 ? null : pick(11) / 10,
         };
       case 13:
         return {

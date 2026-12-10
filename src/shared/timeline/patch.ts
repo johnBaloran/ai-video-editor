@@ -55,7 +55,8 @@ export function sameClip(a: Clip, b: Clip): boolean {
     a.sourceIn === b.sourceIn &&
     a.linkId === b.linkId &&
     JSON.stringify(a.transform ?? null) === JSON.stringify(b.transform ?? null) &&
-    JSON.stringify(a.colour ?? null) === JSON.stringify(b.colour ?? null)
+    JSON.stringify(a.colour ?? null) === JSON.stringify(b.colour ?? null) &&
+    a.opacity === b.opacity
   );
 }
 

@@ -64,6 +64,7 @@ const ClipRow = z.object({
   link_id: z.string().nullable(),
   transform_json: z.string().nullable(),
   colour_json: z.string().nullable(),
+  opacity: z.number().nullable(),
 });
 
 export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | undefined {
@@ -117,6 +118,7 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
         ...(clip.colour_json === null
           ? {}
           : { colour: parseJsonColumn(ColourParamsSchema, clip.colour_json, 'clip colour') }),
+        ...(clip.opacity === null ? {} : { opacity: clip.opacity }),
       });
     });
   const markers = db
@@ -173,12 +175,12 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
     );
   }
   const upsertClip = db.prepare(
-    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json, opacity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET track_id = excluded.track_id, media_id = excluded.media_id,
        start = excluded.start, duration = excluded.duration, source_in = excluded.source_in,
        link_id = excluded.link_id, transform_json = excluded.transform_json,
-       colour_json = excluded.colour_json`,
+       colour_json = excluded.colour_json, opacity = excluded.opacity`,
   );
   for (const c of patch.clips.upsert) {
     upsertClip.run(
@@ -191,6 +193,7 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
       c.linkId,
       c.transform === undefined ? null : JSON.stringify(c.transform),
       c.colour === undefined ? null : JSON.stringify(c.colour),
+      c.opacity ?? null,
     );
   }
   const deleteClip = db.prepare('DELETE FROM clips WHERE id = ?');

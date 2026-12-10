@@ -575,3 +575,115 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   expect(meanDifference(await pixels(), ungraded)).toBeLessThan(3);
   await app.close();
 });
+
+test('compositing: tracks stack with opacity; before/after splits the graded frame', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const phone = join(makeTempDir('ave-e2e-phone-'), 'PHONE_0001.MP4');
+  makeRotatedClip(phone);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Layers'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [join(card, 'DJI_0001.MP4'), phone]);
+  await sendMenuAction(app, 'media.importFiles');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const landscape = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(landscape).toBeVisible();
+  await page
+    .getByRole('option', { name: 'PHONE_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V2'), { targetPosition: { x: 4, y: 20 } });
+  const vertical = timeline.getByRole('button', { name: 'Video clip PHONE_0001.MP4' });
+  await expect(vertical).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+
+  const canvas = page.getByTestId('program-canvas');
+  /** Mean RGB over a region of the 16:9 frame, given as fractions of its width and height. */
+  const region = (x0: number, x1: number, y0 = 0.1, y1 = 0.9): Promise<number[]> =>
+    canvas.evaluate(
+      (element: HTMLCanvasElement, [a, b, c, d]: number[]) => {
+        const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+        const boxHeight = (boxWidth * 9) / 16;
+        const left = (element.width - boxWidth) / 2;
+        const top = (element.height - boxHeight) / 2;
+        const x = Math.round(left + boxWidth * (a ?? 0));
+        const y = Math.round(top + boxHeight * (c ?? 0));
+        const w = Math.max(1, Math.round(boxWidth * ((b ?? 0) - (a ?? 0))));
+        const h = Math.max(1, Math.round(boxHeight * ((d ?? 0) - (c ?? 0))));
+        const data = element.getContext('2d')?.getImageData(x, y, w, h).data;
+        const sum = [0, 0, 0];
+        let n = 0;
+        for (let index = 0; index < (data?.length ?? 0); index += 16) {
+          sum[0] = (sum[0] ?? 0) + (data?.[index] ?? 0);
+          sum[1] = (sum[1] ?? 0) + (data?.[index + 1] ?? 0);
+          sum[2] = (sum[2] ?? 0) + (data?.[index + 2] ?? 0);
+          n++;
+        }
+        return sum.map((v) => v / Math.max(1, n));
+      },
+      [x0, x1, y0, y1],
+    );
+  const brightness = async (x0: number, x1: number): Promise<number> =>
+    (await region(x0, x1)).reduce((a, b) => a + b, 0) / 3;
+  // The vertical clip on V2 covers only the middle; V1's picture shows at the sides.
+  await expect.poll(() => brightness(0.02, 0.15), { timeout: 15_000 }).toBeGreaterThan(40);
+
+  // Fade V2 out completely: the middle now shows V1 too.
+  const middleBefore = await region(0.45, 0.55);
+  await vertical.click();
+  const inspector = page.getByTestId('clip-inspector');
+  await inspector.getByRole('slider', { name: 'Opacity' }).fill('0');
+  await inspector.getByRole('slider', { name: 'Opacity' }).blur();
+  await expect
+    .poll(async () => {
+      const now = await region(0.45, 0.55);
+      return now.reduce((sum, v, i) => sum + Math.abs(v - (middleBefore[i] ?? 0)), 0);
+    })
+    .toBeGreaterThan(10);
+  await sendMenuAction(app, 'edit.undo');
+
+  // Before/after on a warm grade: with V2 faded out, measure V1 ungraded, then graded.
+  await vertical.click();
+  await inspector.getByRole('slider', { name: 'Opacity' }).fill('0');
+  await inspector.getByRole('slider', { name: 'Opacity' }).blur();
+  const warmth = async (x0: number, x1: number): Promise<number> => {
+    const [r, , b] = await region(x0, x1);
+    return (r ?? 0) - (b ?? 0);
+  };
+  // Measured on the right half: blue, magenta and cyan bars, where warming shows (the left
+  // half's red and yellow are already at full red with no blue).
+  await page.waitForTimeout(500);
+  const ungraded = await warmth(0.55, 0.85);
+  await landscape.click();
+  const colour = inspector.getByRole('region', { name: 'Colour' });
+  await colour.getByRole('slider', { name: 'Temperature' }).fill('100');
+  await colour.getByRole('slider', { name: 'Temperature' }).blur();
+  await expect.poll(() => warmth(0.55, 0.85)).toBeGreaterThan(ungraded + 6);
+  const graded = await warmth(0.55, 0.85);
+
+  const compare = page.getByRole('button', { name: 'Before/after' });
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-pressed', 'true');
+  // Drag the divider to 90% of the frame: everything left of it is "before" (ungraded).
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('not laid out');
+  }
+  const frameWidth = Math.min(box.width, (box.height * 16) / 9);
+  const frameLeft = box.x + (box.width - frameWidth) / 2;
+  await page.mouse.move(frameLeft + frameWidth * 0.5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frameLeft + frameWidth * 0.9, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => warmth(0.55, 0.85)).toBeLessThan(ungraded + 2);
+  await compare.click();
+  await expect.poll(() => warmth(0.55, 0.85)).toBeGreaterThan(graded - 2);
+  await app.close();
+});

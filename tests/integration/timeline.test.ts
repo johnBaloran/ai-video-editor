@@ -237,11 +237,25 @@ describe('timeline in a project', () => {
       ),
     );
     expect(graded.history.undoLabel).toBe('Colour');
+    unwrap(
+      await service.applyEdit(
+        {
+          type: 'clip.opacity',
+          sequenceId: only().sequence.id,
+          clipIds: [video.id],
+          opacity: 0.5,
+        },
+        'user',
+      ),
+    );
     unwrap(await service.close());
     unwrap(await service.open(dir));
     const stored = only().clips.find((clip) => clip.id === video.id);
     expect(stored?.transform).toEqual({ scale: 3.16, x: 0.1, y: 0 });
     expect(stored?.colour).toEqual({ ...NEUTRAL_COLOUR, temperature: 35, contrast: 10 });
+    expect(stored?.opacity).toBe(0.5);
+    unwrap(await service.undo());
+    expect(only().clips.find((clip) => clip.id === video.id)?.opacity).toBeUndefined();
     unwrap(await service.undo());
     expect(only().clips.find((clip) => clip.id === video.id)?.colour).toBeUndefined();
     unwrap(await service.undo());

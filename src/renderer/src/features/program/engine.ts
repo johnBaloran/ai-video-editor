@@ -93,6 +93,8 @@ export class PlaybackEngine {
   private stats = { maxDriftMs: 0, corrections: 0 };
   private previewTransform: { clipId: string; transform: Transform } | null = null;
   private previewColour: { clipId: string; colour: ColourParams } | null = null;
+  private previewOpacity: { clipId: string; opacity: number } | null = null;
+  private compareSplit: number | null = null;
   /** Created on first use; null if WebGL 2 is unavailable (clips then show ungraded). */
   private grader: GradeRenderer | null | undefined = undefined;
   /** Invalidates the start-up of an earlier play() call. */
@@ -535,17 +537,19 @@ export class PlaybackEngine {
     });
   }
 
-  /** Draws the top visible video track's current frame, letterboxed into the canvas. */
+  /**
+   * Composites every visible video track's current frame, bottom track first, into the sequence
+   * frame (letterboxed in the canvas). Each layer is placed by its transform, graded, and drawn
+   * at its opacity, so lower tracks show through transparent or smaller pictures above them.
+   */
   private draw(): void {
     const sequence = this.sequence;
     const context = this.canvas.getContext('2d');
     if (sequence === null || context === null) {
       return;
     }
-    const { width, height } = this.canvas;
-    let source: HTMLVideoElement | null = null;
-    let clipId: string | null = null;
-    for (const track of visibleVideoTracks(sequence)) {
+    const layers: { readonly source: HTMLVideoElement; readonly clip: Clip | undefined }[] = [];
+    for (const track of visibleVideoTracks(sequence).reverse()) {
       const player = this.players.get(track.id);
       const slot = player?.slots[player.active];
       if (
@@ -553,51 +557,121 @@ export class PlaybackEngine {
         slot?.clipId !== undefined &&
         slot.element instanceof HTMLVideoElement
       ) {
-        source = slot.element;
-        clipId = slot.clipId;
-        break;
+        const clipId = slot.clipId;
+        layers.push({
+          source: slot.element,
+          clip: sequence.clips.find((candidate) => candidate.id === clipId),
+        });
       }
     }
-    if (source !== null && (source.readyState < 2 || source.videoWidth === 0)) {
-      return; // keep the previous frame rather than flash black while loading
+    if (layers.some(({ source }) => source.readyState < 2 || source.videoWidth === 0)) {
+      return; // keep the previous frame rather than flash a partial picture while loading
     }
+    const { width, height } = this.canvas;
     // The sequence frame (black) sits in the panel (grey), so its shape — e.g. 9:16 — is visible.
     const frameAspect = sequence.sequence.width / sequence.sequence.height;
     const boxWidth = Math.min(width, height * frameAspect);
     const boxHeight = boxWidth / frameAspect;
+    const box = {
+      left: (width - boxWidth) / 2,
+      top: (height - boxHeight) / 2,
+      width: boxWidth,
+      height: boxHeight,
+    };
     context.fillStyle = PANEL_COLOUR;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = '#000';
-    context.fillRect((width - boxWidth) / 2, (height - boxHeight) / 2, boxWidth, boxHeight);
-    if (source === null) {
+    const split = this.compareSplit;
+    if (split === null) {
+      this.composite(context, box, layers, true, null);
       return;
     }
-    // Placed by the clip's transform (the same maths export uses); anything outside the frame
-    // is cropped.
-    const transform =
-      this.previewTransform !== null && this.previewTransform.clipId === clipId
-        ? this.previewTransform.transform
-        : sequence.clips.find((clip) => clip.id === clipId)?.transform;
-    const boxLeft = (width - boxWidth) / 2;
-    const boxTop = (height - boxHeight) / 2;
-    const rect = placement(
-      { width: source.videoWidth, height: source.videoHeight },
-      { width: boxWidth, height: boxHeight },
-      transform,
-    );
+    // Before/after: the ungraded composite on the left of the divider, the graded one on the right.
+    const divider = box.left + box.width * split;
+    this.composite(context, box, layers, false, { left: box.left, right: divider });
+    this.composite(context, box, layers, true, { left: divider, right: box.left + box.width });
+    context.fillStyle = 'rgba(255,255,255,0.9)';
+    context.fillRect(Math.round(divider) - 1, box.top, 2, box.height);
+    context.font = '12px system-ui, sans-serif';
+    context.textBaseline = 'top';
+    for (const [label, x, align] of [
+      ['Before', divider - 8, 'right'],
+      ['After', divider + 8, 'left'],
+    ] as const) {
+      context.textAlign = align;
+      context.fillStyle = 'rgba(0,0,0,0.55)';
+      const textWidth = context.measureText(label).width;
+      context.fillRect(
+        align === 'right' ? x - textWidth - 6 : x - 6,
+        box.top + 6,
+        textWidth + 12,
+        20,
+      );
+      context.fillStyle = '#fff';
+      context.fillText(label, x, box.top + 10);
+    }
+  }
+
+  /** The layers drawn into the frame (optionally only between two x positions), graded or not. */
+  private composite(
+    context: CanvasRenderingContext2D,
+    box: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    },
+    layers: readonly { readonly source: HTMLVideoElement; readonly clip: Clip | undefined }[],
+    graded: boolean,
+    span: { readonly left: number; readonly right: number } | null,
+  ): void {
     context.save();
     context.beginPath();
-    context.rect(boxLeft, boxTop, boxWidth, boxHeight);
+    const left = span?.left ?? box.left;
+    const right = span?.right ?? box.left + box.width;
+    context.rect(left, box.top, Math.max(0, right - left), box.height);
     context.clip();
-    const clip = sequence.clips.find((candidate) => candidate.id === clipId);
-    const colour =
-      this.previewColour !== null && this.previewColour.clipId === clipId
-        ? this.previewColour.colour
-        : clip?.colour;
-    const picture =
-      colour === undefined || isNeutral(colour) ? source : this.graded(source, colour, rect);
-    context.drawImage(picture, boxLeft + rect.left, boxTop + rect.top, rect.width, rect.height);
+    context.fillStyle = '#000';
+    context.fillRect(box.left, box.top, box.width, box.height);
+    for (const { source, clip } of layers) {
+      const clipId = clip?.id ?? '';
+      const transform =
+        this.previewTransform !== null && this.previewTransform.clipId === clipId
+          ? this.previewTransform.transform
+          : clip?.transform;
+      const colour =
+        this.previewColour !== null && this.previewColour.clipId === clipId
+          ? this.previewColour.colour
+          : clip?.colour;
+      const opacity =
+        this.previewOpacity !== null && this.previewOpacity.clipId === clipId
+          ? this.previewOpacity.opacity
+          : (clip?.opacity ?? 1);
+      // Placed by the clip's transform (the same maths export uses); overhang is cropped.
+      const rect = placement(
+        { width: source.videoWidth, height: source.videoHeight },
+        { width: box.width, height: box.height },
+        transform,
+      );
+      const picture =
+        !graded || colour === undefined || isNeutral(colour)
+          ? source
+          : this.graded(source, colour, rect);
+      context.globalAlpha = opacity;
+      context.drawImage(picture, box.left + rect.left, box.top + rect.top, rect.width, rect.height);
+    }
     context.restore();
+  }
+
+  /** Before/after split at a fraction of the frame width (0–1), or null to turn it off. */
+  setCompareSplit(split: number | null): void {
+    this.compareSplit = split === null ? null : Math.min(1, Math.max(0, split));
+    this.requestDraw();
+  }
+
+  /** Shows an opacity live while its slider moves, before it's committed as an edit. */
+  setPreviewOpacity(clipId: string, opacity: number | null): void {
+    this.previewOpacity = opacity === null ? null : { clipId, opacity };
+    this.requestDraw();
   }
 
   /** The frame through its grade, rendered no larger than it's shown or than the video is. */

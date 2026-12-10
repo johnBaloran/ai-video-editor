@@ -78,6 +78,8 @@ export interface AppState {
   readonly transformPreview: { readonly clipId: string; readonly transform: Transform } | null;
   /** A grade being adjusted, shown live before it's committed. */
   readonly colourPreview: { readonly clipId: string; readonly colour: ColourParams } | null;
+  /** An opacity being adjusted, shown live before it's committed. */
+  readonly opacityPreview: { readonly clipId: string; readonly opacity: number } | null;
   /** Recipe dialogs: the library, or one recipe open in the editor. */
   readonly recipeDialog:
     { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
@@ -105,6 +107,7 @@ let state: AppState = {
   recipeDialog: null,
   transformPreview: null,
   colourPreview: null,
+  opacityPreview: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -226,6 +229,10 @@ export function setTransformPreview(transformPreview: AppState['transformPreview
 
 export function setColourPreview(colourPreview: AppState['colourPreview']): void {
   setState((previous) => ({ ...previous, colourPreview }));
+}
+
+export function setOpacityPreview(opacityPreview: AppState['opacityPreview']): void {
+  setState((previous) => ({ ...previous, opacityPreview }));
 }
 
 export function setRecipes(recipes: readonly StoredRecipe[]): void {

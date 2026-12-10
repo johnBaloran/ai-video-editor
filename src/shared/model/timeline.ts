@@ -106,6 +106,8 @@ export const ClipSchema = z
     transform: TransformSchema.optional(),
     /** Colour grade (video clips); absent means ungraded. */
     colour: ColourParamsSchema.optional(),
+    /** 0 (invisible) – 1; absent means fully opaque. Lower tracks show through. */
+    opacity: z.number().min(0).max(1).optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

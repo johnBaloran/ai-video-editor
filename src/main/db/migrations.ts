@@ -206,6 +206,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN colour_json TEXT;
     `,
   },
+  {
+    version: 11,
+    name: 'clip opacity',
+    sql: `
+      -- NULL = fully opaque.
+      ALTER TABLE clips ADD COLUMN opacity REAL CHECK (opacity IS NULL OR (opacity >= 0 AND opacity <= 1));
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

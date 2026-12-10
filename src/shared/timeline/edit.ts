@@ -360,7 +360,11 @@ function placeClips(
 /** A clip with its optional look fields replaced (undefined = absent, never stored as a value). */
 function withLook(
   clip: Clip,
-  look: { readonly transform: Clip['transform']; readonly colour: Clip['colour'] },
+  look: {
+    readonly transform: Clip['transform'];
+    readonly colour: Clip['colour'];
+    readonly opacity: Clip['opacity'];
+  },
 ): Clip {
   return {
     id: clip.id,
@@ -372,6 +376,7 @@ function withLook(
     linkId: clip.linkId,
     ...(look.transform === undefined ? {} : { transform: look.transform }),
     ...(look.colour === undefined ? {} : { colour: look.colour }),
+    ...(look.opacity === undefined ? {} : { opacity: look.opacity }),
   };
 }
 
@@ -381,7 +386,23 @@ function transformClips(context: Context, command: TimelineCommandOf<'clip.trans
   // null = back to fitted and centred, like a clip that was never transformed.
   return context.state.clips.map((clip) =>
     ids.has(clip.id)
-      ? withLook(clip, { transform: command.transform ?? undefined, colour: clip.colour })
+      ? withLook(clip, {
+          transform: command.transform ?? undefined,
+          colour: clip.colour,
+          opacity: clip.opacity,
+        })
+      : clip,
+  );
+}
+
+function fadeClips(context: Context, command: TimelineCommandOf<'clip.opacity'>): Clip[] {
+  requireClips(context, command.clipIds);
+  const ids = new Set(command.clipIds);
+  // null (or fully opaque) = no opacity stored.
+  const opacity = command.opacity === null || command.opacity === 1 ? undefined : command.opacity;
+  return context.state.clips.map((clip) =>
+    ids.has(clip.id)
+      ? withLook(clip, { transform: clip.transform, colour: clip.colour, opacity })
       : clip,
   );
 }
@@ -392,7 +413,9 @@ function gradeClips(context: Context, command: TimelineCommandOf<'clip.colour'>)
   // null (or a neutral grade) = ungraded.
   const colour = command.colour === null || isNeutral(command.colour) ? undefined : command.colour;
   return context.state.clips.map((clip) =>
-    ids.has(clip.id) ? withLook(clip, { transform: clip.transform, colour }) : clip,
+    ids.has(clip.id)
+      ? withLook(clip, { transform: clip.transform, colour, opacity: clip.opacity })
+      : clip,
   );
 }
 
@@ -706,6 +729,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, transformClips(context, command));
     case 'clip.colour':
       return withClips(state, gradeClips(context, command));
+    case 'clip.opacity':
+      return withClips(state, fadeClips(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':
