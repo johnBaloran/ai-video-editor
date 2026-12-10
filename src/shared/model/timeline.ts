@@ -250,12 +250,82 @@ export const MarkerSchema = z
   .readonly();
 export type Marker = z.infer<typeof MarkerSchema>;
 
+// --- text -----------------------------------------------------------------------------------
+
+const Fraction = z.number().min(-1).max(2);
+const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, 'A colour like #ffcc00');
+
+/** How text looks. Sizes and positions are fractions of the frame, so they survive resizing. */
+export const TextStyleSchema = z
+  .object({
+    font: z.string().min(1).max(80),
+    /** Text height as a fraction of the frame height. */
+    size: z.number().min(0.01).max(0.5),
+    weight: z.union([z.literal(400), z.literal(600), z.literal(700), z.literal(900)]),
+    italic: z.boolean(),
+    colour: Colour,
+    /** Outline around the letters (0 = none), as a fraction of the text size. */
+    outline: z.number().min(0).max(0.3),
+    outlineColour: Colour,
+    /** A box behind the text (opacity 0 = none). */
+    box: Colour,
+    boxOpacity: z.number().min(0).max(1),
+    shadow: z.boolean(),
+    align: z.enum(['left', 'center', 'right']),
+    /** Where the text block's centre sits, as fractions of the frame. */
+    x: Fraction,
+    y: Fraction,
+    /** Lines wrap at this fraction of the frame width. */
+    maxWidth: z.number().min(0.1).max(1),
+    uppercase: z.boolean(),
+  })
+  .readonly();
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+
+export const TEXT_ANIMATIONS_IN = ['none', 'fade', 'slide', 'pop', 'typewriter'] as const;
+export const TEXT_ANIMATIONS_OUT = ['none', 'fade', 'slide', 'pop'] as const;
+
+const PointSchema = z.object({ x: Fraction, y: Fraction }).readonly();
+/** Corner-pin: where the text's four corners go (TL, TR, BR, BL), at a frame of the item. */
+export const CornerKeySchema = z
+  .object({
+    frame: FramesSchema,
+    corners: z.tuple([PointSchema, PointSchema, PointSchema, PointSchema]).readonly(),
+  })
+  .readonly();
+export type CornerKey = z.infer<typeof CornerKeySchema>;
+
+export const TextItemSchema = z
+  .object({
+    id: z.uuid(),
+    sequenceId: z.uuid(),
+    /** A video track: text sits in its layer order. */
+    trackId: z.uuid(),
+    start: FramesSchema,
+    duration: FramesSchema.refine((value) => value >= 1, 'At least one frame'),
+    content: z.string().min(1).max(500),
+    style: TextStyleSchema,
+    animation: z
+      .object({
+        in: z.enum(TEXT_ANIMATIONS_IN),
+        out: z.enum(TEXT_ANIMATIONS_OUT),
+        /** Frames each animation takes. */
+        frames: FramesSchema.refine((value) => value >= 1 && value <= 120, '1–120 frames'),
+      })
+      .readonly(),
+    /** Corner-pin keyframes (in order); null = drawn flat. */
+    corners: z.array(CornerKeySchema).min(1).max(64).readonly().nullable(),
+  })
+  .readonly();
+export type TextItem = z.infer<typeof TextItemSchema>;
+
 export const SequenceTimelineSchema = z
   .object({
     sequence: SequenceSchema,
     tracks: z.array(TrackSchema).readonly(),
     clips: z.array(ClipSchema).readonly(),
     markers: z.array(MarkerSchema).readonly(),
+    texts: z.array(TextItemSchema).readonly(),
   })
   .readonly();
 /** One sequence with everything on it — the unit timeline commands operate on. */

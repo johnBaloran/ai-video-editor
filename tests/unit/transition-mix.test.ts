@@ -86,6 +86,7 @@ describe('transitionAt', () => {
       clip(11, 30, { transition: { kind: 'dissolve', duration: toFrames(10) } }),
     ],
     markers: [],
+    texts: [],
   };
 
   it('finds the transition around a cut, with its progress', () => {

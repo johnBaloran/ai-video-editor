@@ -20,6 +20,7 @@ import {
   SourceUnitsSchema,
   TrackKindSchema,
   TrackNameSchema,
+  TextItemSchema,
   TrackSchema,
   TransformSchema,
   TransitionSchema,
@@ -170,6 +171,28 @@ export const AudioClipsCommandSchema = z
     sequenceId: z.uuid(),
     clipIds: ClipIds,
     audio: AudioParamsSchema.nullable(),
+  })
+  .readonly();
+
+/** Adds text items (titles, or a whole caption file at once). */
+export const AddTextCommandSchema = z
+  .object({
+    type: z.literal('text.add'),
+    sequenceId: z.uuid(),
+    items: z.array(TextItemSchema).min(1).max(5000).readonly(),
+  })
+  .readonly();
+
+/** Replaces one text item (its words, style, timing, animation or corners). */
+export const UpdateTextCommandSchema = z
+  .object({ type: z.literal('text.update'), sequenceId: z.uuid(), item: TextItemSchema })
+  .readonly();
+
+export const RemoveTextCommandSchema = z
+  .object({
+    type: z.literal('text.remove'),
+    sequenceId: z.uuid(),
+    textIds: z.array(z.uuid()).min(1).max(5000).readonly(),
   })
   .readonly();
 
@@ -338,6 +361,8 @@ export const RestoreSequenceCommandSchema = z
     tracks: z.array(TrackSchema).max(1000).readonly(),
     clips: z.array(ClipSchema).max(100_000).readonly(),
     markers: z.array(MarkerSchema).max(100_000).readonly(),
+    /** Absent in history saved before text existed. */
+    texts: z.array(TextItemSchema).max(100_000).readonly().default([]),
   })
   .readonly();
 
@@ -352,6 +377,8 @@ export const GenerateSequenceCommandSchema = z
     tracks: z.array(TrackSchema).max(1000).readonly(),
     clips: z.array(ClipSchema).max(100_000).readonly(),
     markers: z.array(MarkerSchema).max(100_000).readonly(),
+    /** Absent in history saved before text existed. */
+    texts: z.array(TextItemSchema).max(100_000).readonly().default([]),
   })
   .readonly();
 
@@ -415,6 +442,9 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   SpeedClipsCommandSchema,
   EffectsClipCommandSchema,
   AudioClipsCommandSchema,
+  AddTextCommandSchema,
+  UpdateTextCommandSchema,
+  RemoveTextCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   RollCommandSchema,

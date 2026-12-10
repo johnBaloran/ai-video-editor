@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { writeTextFrames } from '../../src/main/export/export-service';
 import { buildExportGraph } from '../../src/main/export/graph';
 import type { ExportMedia } from '../../src/main/export/graph';
 import type { MediaTools } from '../../src/main/media/media-service';
@@ -15,6 +16,7 @@ import type { ExportSettings } from '../../src/shared/export/settings';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import { NEUTRAL_AUDIO } from '../../src/shared/model/timeline';
 import { mediaFacts } from '../../src/shared/timeline/media-facts';
+import { DEFAULT_TEXT_STYLE } from '../../src/shared/text/styles';
 import { requireTools } from '../support/media-fixtures';
 
 let tools: MediaTools;
@@ -101,6 +103,7 @@ function sequence(clips: Clip[], size = { width: 320, height: 180 }): SequenceTi
     tracks: [track(V1, 'video', 0, 'V1'), track(V2, 'video', 1, 'V2'), track(A1, 'audio', 0, 'A1')],
     clips,
     markers: [],
+    texts: [],
   };
 }
 
@@ -387,4 +390,57 @@ describe('export through FFmpeg', () => {
     expect(Math.max(...sample(out, 38))).toBeGreaterThan(40);
     expect(sample(out, 70)[0]).toBeGreaterThan(180);
   }, 120_000);
+
+  it('lays app-drawn text frames over the video at the right times', () => {
+    const square = (colour: string): Uint8Array<ArrayBuffer> => {
+      const png = execFileSync(tools.ffmpeg, [
+        ...['-hide_banner', '-loglevel', 'error', '-f', 'lavfi'],
+        ...['-i', `color=c=${colour}:s=320x180,format=rgba`, '-frames:v', '1'],
+        ...['-f', 'image2pipe', '-vcodec', 'png', '-'],
+      ]);
+      return new Uint8Array(png);
+    };
+    const item = {
+      id: uuid(700),
+      sequenceId: SEQ,
+      trackId: V2,
+      start: toFrames(10),
+      duration: toFrames(30),
+      content: 'Hi',
+      style: DEFAULT_TEXT_STYLE,
+      animation: { in: 'none' as const, out: 'none' as const, frames: toFrames(5) },
+      corners: null,
+    };
+    const state = { ...sequence([clip(BLUE, V1, 0, 60)]), texts: [item] };
+    const lists = writeTextFrames(
+      join(temp, 'text-frames'),
+      [item],
+      [{ id: item.id, frames: [0, 15], pngs: [square('red'), square('lime')] }],
+      30,
+    );
+    const output = join(temp, 'text.mp4');
+    const graph = buildExportGraph({
+      sequence: state,
+      media,
+      settings: {
+        width: 320,
+        height: 180,
+        frameRate: { num: 30, den: 1 },
+        videoCodec: 'h264',
+        videoMbps: 8,
+        audioKbps: 192,
+        sampleRate: 48_000,
+        container: 'mp4',
+      },
+      output,
+      lutDir: join(temp, 'text-luts'),
+      encoder: 'software',
+      texts: lists,
+    });
+    execFileSync(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...graph.args]);
+    expect(sample(output, 5)[2]).toBeGreaterThan(200); // before the text: blue video
+    expect(sample(output, 20)[0]).toBeGreaterThan(200); // first picture: red
+    expect(sample(output, 32)[1]).toBeGreaterThan(200); // from item frame 15: green
+    expect(sample(output, 45)[2]).toBeGreaterThan(200); // after it: blue again
+  }, 60_000);
 });

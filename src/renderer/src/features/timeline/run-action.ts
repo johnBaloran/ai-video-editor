@@ -254,6 +254,17 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
         updateTimelineView({ selectedMarkerId: null });
         return;
       }
+      {
+        // Selected text goes with text.remove; the rest are clips.
+        const textIds = view.selection.filter((id) =>
+          sequence.texts.some((text) => text.id === id),
+        );
+        if (textIds.length > 0) {
+          sendTimelineCommand({ type: 'text.remove', sequenceId: sequence.sequence.id, textIds });
+          updateTimelineView({ selection: [] });
+          return;
+        }
+      }
       if (view.selection.length > 0) {
         sendTimelineCommand({
           type: 'timeline.delete',

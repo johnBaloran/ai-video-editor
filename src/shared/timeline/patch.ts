@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-import { ClipSchema, MarkerSchema, TrackSchema } from '../model/timeline';
+import { ClipSchema, MarkerSchema, TextItemSchema, TrackSchema } from '../model/timeline';
 import type { Clip, Marker, SequenceTimeline, Track } from '../model/timeline';
 
 const MAX_PATCH = 100_000;
@@ -30,6 +30,14 @@ export const TimelinePatchSchema = z
         remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
       })
       .readonly(),
+    /** Absent in history saved before text existed. */
+    texts: z
+      .object({
+        upsert: z.array(TextItemSchema).max(MAX_PATCH).readonly(),
+        remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
+      })
+      .readonly()
+      .default({ upsert: [], remove: [] }),
   })
   .readonly();
 export type TimelinePatch = z.infer<typeof TimelinePatchSchema>;
@@ -99,6 +107,7 @@ export function diffTimeline(from: SequenceTimeline, to: SequenceTimeline): Time
     tracks: diffRecords(from.tracks, to.tracks, sameTrack),
     clips: diffRecords(from.clips, to.clips, sameClip),
     markers: diffRecords(from.markers, to.markers, sameMarker),
+    texts: diffRecords(from.texts, to.texts, (a, b) => canonical(a) === canonical(b)),
   };
 }
 
@@ -109,7 +118,9 @@ export function isEmptyPatch(patch: TimelinePatch): boolean {
     patch.clips.upsert.length === 0 &&
     patch.clips.remove.length === 0 &&
     patch.markers.upsert.length === 0 &&
-    patch.markers.remove.length === 0
+    patch.markers.remove.length === 0 &&
+    patch.texts.upsert.length === 0 &&
+    patch.texts.remove.length === 0
   );
 }
 
@@ -131,5 +142,6 @@ export function applyPatch(state: SequenceTimeline, patch: TimelinePatch): Seque
     tracks: applyRecords(state.tracks, patch.tracks),
     clips: applyRecords(state.clips, patch.clips),
     markers: applyRecords(state.markers, patch.markers),
+    texts: applyRecords(state.texts, patch.texts),
   };
 }

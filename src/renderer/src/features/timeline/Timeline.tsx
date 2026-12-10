@@ -56,6 +56,7 @@ import {
   xToFrame,
 } from './geometry';
 import { TimelineClip } from './TimelineClip';
+import { TimelineText } from './TimelineText';
 import type { ClipPart } from './TimelineClip';
 import { TimelineRuler } from './TimelineRuler';
 import { MARKER_CLASSES } from './marker-colours';
@@ -658,6 +659,18 @@ function TimelineEditor({
                         linkedSelected={selectedGroup.has(clip.id)}
                         locked={lane.track.locked}
                         onPointerDown={onClipPointerDown}
+                      />
+                    ))}
+                  {shown.texts
+                    .filter((text) => text.trackId === lane.track.id)
+                    .map((text) => (
+                      <TimelineText
+                        key={text.id}
+                        item={text}
+                        pxPerFrame={pxPerFrame}
+                        laneHeight={lane.height}
+                        selected={view.selection.includes(text.id)}
+                        locked={lane.track.locked}
                       />
                     ))}
                 </div>

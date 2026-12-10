@@ -172,6 +172,7 @@ describe('edit points', () => {
       tracks: [],
       clips: [clip(10, 20), clip(30, 5), clip(50, 10)],
       markers: [],
+      texts: [],
     };
     expect(editPoints(state)).toEqual([0, 10, 30, 35, 50, 60]);
   });

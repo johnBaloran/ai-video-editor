@@ -313,6 +313,22 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 19,
+    name: 'text',
+    sql: `
+      -- Titles and captions: drawn by the app, on a video track (removed with it).
+      CREATE TABLE texts (
+        id TEXT PRIMARY KEY,
+        sequence_id TEXT NOT NULL REFERENCES sequences (id) ON DELETE CASCADE,
+        track_id TEXT NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+        start INTEGER NOT NULL CHECK (start >= 0),
+        duration INTEGER NOT NULL CHECK (duration > 0),
+        text_json TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX texts_sequence ON texts (sequence_id, start);
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

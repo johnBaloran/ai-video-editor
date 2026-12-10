@@ -51,6 +51,9 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'clip.audio':
     case 'timeline.roll':
     case 'timeline.slip':
+    case 'text.add':
+    case 'text.update':
+    case 'text.remove':
     case 'timeline.move':
     case 'timeline.trim':
     case 'timeline.split':

@@ -10,10 +10,18 @@
 import { toFrames } from '../../../../shared/brand';
 import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
+import type {
+  Clip,
+  SequenceTimeline,
+  Track,
+  Transform,
+  TextItem,
+} from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
 import { clipGain, dbToGain } from '../../../../shared/timeline/audio-mix';
 import { effectState, NO_EFFECT } from '../../../../shared/timeline/effects';
+import { sequenceDuration } from '../../../../shared/timeline/invariants';
+import { drawText } from '../text/draw-text';
 import { AudioMixer } from './audio-graph';
 import { LutCache } from './lut-cache';
 import { playedFrames, speedAt } from '../../../../shared/timeline/speed';
@@ -79,6 +87,7 @@ interface Layer {
 /** What a track contributes to the frame: one picture, or two mid-transition. */
 type Entry =
   | { readonly kind: 'layer'; readonly layer: Layer }
+  | { readonly kind: 'text'; readonly item: TextItem; readonly frame: number }
   | {
       readonly kind: 'transition';
       readonly from: Layer | null;
@@ -649,10 +658,7 @@ export class PlaybackEngine {
     }
     const rate = sequence.sequence.frameRate;
     const frame = frameAtElapsed(this.startFrame, now - this.startTime, rate);
-    const end = sequence.clips.reduce(
-      (latest, clip) => Math.max(latest, clip.start + clip.duration),
-      0,
-    );
+    const end = sequenceDuration(sequence);
     if (frame >= end) {
       this.frame = Math.max(0, end - 1);
       this.playing = false;
@@ -831,6 +837,7 @@ export class PlaybackEngine {
           to: to === 'waiting' ? null : to,
           mix: transitionMix(transition.kind, transition.progress),
         });
+        this.pushTexts(entries, sequence, track.id, frame);
         continue;
       }
       const clip = clipAt(clipsOnTrack(sequence, track.id), frame);
@@ -840,6 +847,7 @@ export class PlaybackEngine {
       } else if (layer !== null) {
         entries.push({ kind: 'layer', layer });
       }
+      this.pushTexts(entries, sequence, track.id, frame);
     }
     if (waiting) {
       return; // keep the previous frame rather than flash a partial picture while loading
@@ -912,6 +920,20 @@ export class PlaybackEngine {
     for (const entry of entries) {
       if (entry.kind === 'layer') {
         this.drawLayer(context, box, entry.layer, graded, PLAIN);
+        continue;
+      }
+      if (entry.kind === 'text') {
+        // Text is drawn in sequence pixels, scaled into the frame box.
+        const sequence = this.sequence;
+        if (sequence !== null) {
+          const W = sequence.sequence.width;
+          const H = sequence.sequence.height;
+          context.save();
+          context.translate(box.left, box.top);
+          context.scale(box.width / W, box.height / H);
+          drawText(context, entry.item, entry.frame, W, H);
+          context.restore();
+        }
         continue;
       }
       const { from, to, mix } = entry;
@@ -1012,6 +1034,20 @@ export class PlaybackEngine {
       context.globalAlpha = effect.flash * opacity * draw.alpha;
       context.fillStyle = '#fff';
       context.fillRect(x, y, w, h);
+    }
+  }
+
+  /** Text items on a track that are showing at `frame` (drawn above the track's video). */
+  private pushTexts(
+    entries: Entry[],
+    sequence: SequenceTimeline,
+    trackId: string,
+    frame: number,
+  ): void {
+    for (const item of sequence.texts) {
+      if (item.trackId === trackId && frame >= item.start && frame < item.start + item.duration) {
+        entries.push({ kind: 'text', item, frame: frame - item.start });
+      }
     }
   }
 

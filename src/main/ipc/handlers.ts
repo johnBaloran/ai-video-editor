@@ -1,3 +1,6 @@
+import { readFile, stat } from 'node:fs/promises';
+
+import { parseSrt } from '../../shared/text/srt';
 import type { ExportService } from '../export/export-service';
 import { getLut, importLut, listLuts } from '../colour/lut-store';
 import { randomUUID } from 'node:crypto';
@@ -320,8 +323,23 @@ export function createInvokeHandlers({
       if (output === null) {
         return ok(null);
       }
-      const started = exports.start(request.sequenceId, request.settings, output);
+      const started = exports.start(request.sequenceId, request.settings, output, request.texts);
       return started.ok ? ok({ jobId: started.value }) : started;
+    },
+    'captions:read': async (_request, event) => {
+      const selected = await chooseOne(event, {
+        title: 'Import captions',
+        filters: [{ name: 'Subtitles', extensions: ['srt'] }],
+        properties: ['openFile'],
+      });
+      if (selected === null) {
+        return ok(null);
+      }
+      const info = await stat(selected);
+      if (info.size > 5 * 1024 * 1024) {
+        return err(appError('VALIDATION', 'That file is too large to be captions.'));
+      }
+      return parseSrt(await readFile(selected, 'utf8'));
     },
     'export:revealLast': () => {
       const last = lastExport();

@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { basename, dirname, extname, join } from 'node:path';
 
 import { appError } from '../../shared/errors';
-import type { ExportSettings } from '../../shared/export/settings';
+import type { ExportSettings, TextFrames } from '../../shared/export/settings';
+import type { TextItem } from '../../shared/model/timeline';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { mediaFacts } from '../../shared/timeline/media-facts';
@@ -34,11 +35,51 @@ export function partialPath(output: string): string {
   return join(dirname(output), `${basename(output, extension)}.partial${extension}`);
 }
 
+/**
+ * Writes each text item's pictures and an ffconcat list timing them (each shows until the next
+ * change, the last until the item ends). Returns the list for each text item.
+ */
+export function writeTextFrames(
+  dir: string,
+  items: readonly TextItem[],
+  texts: readonly TextFrames[],
+  fps: number,
+): Map<string, string> {
+  const lists = new Map<string, string>();
+  for (const text of texts) {
+    const item = items.find((candidate) => candidate.id === text.id);
+    if (item === undefined) {
+      continue;
+    }
+    const folder = join(dir, text.id);
+    mkdirSync(folder, { recursive: true });
+    const lines = ['ffconcat version 1.0'];
+    text.pngs.forEach((png, index) => {
+      const name = `${String(index).padStart(5, '0')}.png`;
+      writeFileSync(join(folder, name), png);
+      const from = text.frames[index] ?? 0;
+      const until = text.frames[index + 1] ?? item.duration;
+      lines.push(`file '${name}'`, `duration ${((until - from) / fps).toFixed(6)}`);
+    });
+    // The concat demuxer needs the last file listed again to honour its duration.
+    lines.push(`file '${String(text.pngs.length - 1).padStart(5, '0')}.png'`);
+    const list = join(folder, 'frames.ffconcat');
+    writeFileSync(list, `${lines.join('\n')}\n`);
+    lists.set(text.id, list);
+  }
+  return lists;
+}
+
 export class ExportService {
   constructor(private readonly deps: ExportDeps) {}
 
   /** Queues an export of a sequence to `output` (a path the user chose in a save dialog). */
-  start(sequenceId: string, settings: ExportSettings, output: string): Result<string> {
+  start(
+    sequenceId: string,
+    settings: ExportSettings,
+    output: string,
+    texts: readonly TextFrames[] = [],
+  ): Result<string> {
     const target = this.deps.projects.currentTarget();
     if (target === null) {
       return err(appError('VALIDATION', 'No project is open'));
@@ -49,7 +90,7 @@ export class ExportService {
     if (sequence === undefined) {
       return err(appError('NOT_FOUND', 'That sequence is no longer in the project'));
     }
-    if (sequence.clips.length === 0) {
+    if (sequence.clips.length === 0 && sequence.texts.length === 0) {
       return err(appError('VALIDATION', 'The sequence is empty — there is nothing to export'));
     }
     const media = new Map<string, ExportMedia>();
@@ -91,8 +132,16 @@ export class ExportService {
         }
         const partial = partialPath(output);
         const lutDir = join(dir, 'cache', 'export', String(Date.now()));
+        const rate = sequence.sequence.frameRate;
+        const textLists = writeTextFrames(
+          join(lutDir, 'texts'),
+          sequence.texts,
+          texts,
+          rate.num / rate.den,
+        );
         const render = async (encoder: 'hardware' | 'software'): Promise<Result<void>> => {
           const graph = buildExportGraph({
+            texts: textLists,
             sequence,
             media,
             settings,

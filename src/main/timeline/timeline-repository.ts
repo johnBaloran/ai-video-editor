@@ -8,6 +8,7 @@ import {
   MarkerSchema,
   DEFAULT_TRACKS,
   SequenceSchema,
+  TextItemSchema,
   TransformSchema,
   TransitionSchema,
   SpeedSchema,
@@ -167,10 +168,17 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
         colour: marker.colour,
       });
     });
-  return { sequence, tracks, clips, markers };
+  const texts = db
+    .prepare('SELECT text_json FROM texts WHERE sequence_id = ? ORDER BY start, id')
+    .all(sequenceId)
+    .map((value) =>
+      parseJsonColumn(TextItemSchema, parseRow(TextRow, value, 'text').text_json, 'text'),
+    );
+  return { sequence, tracks, clips, markers, texts };
 }
 
 const IdRow = z.object({ id: z.string() });
+const TextRow = z.object({ text_json: z.string() });
 
 export function timelineSnapshot(db: Db): TimelineSnapshot {
   const ids = db
@@ -257,6 +265,25 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
   for (const id of patch.markers.remove) {
     deleteMarker.run(id);
   }
+  const upsertText = db.prepare(
+    `INSERT INTO texts (id, sequence_id, track_id, start, duration, text_json) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET sequence_id = excluded.sequence_id, track_id = excluded.track_id,
+       start = excluded.start, duration = excluded.duration, text_json = excluded.text_json`,
+  );
+  for (const text of patch.texts.upsert) {
+    upsertText.run(
+      text.id,
+      text.sequenceId,
+      text.trackId,
+      text.start,
+      text.duration,
+      JSON.stringify(text),
+    );
+  }
+  const deleteText = db.prepare('DELETE FROM texts WHERE id = ?');
+  for (const id of patch.texts.remove) {
+    deleteText.run(id);
+  }
   const deleteTrack = db.prepare('DELETE FROM tracks WHERE id = ?');
   for (const id of patch.tracks.remove) {
     deleteTrack.run(id);
@@ -321,12 +348,14 @@ export function usedIds(db: Db, ids: readonly string[]): string[] {
   const clip = db.prepare('SELECT 1 FROM clips WHERE id = ?');
   const sequence = db.prepare('SELECT 1 FROM sequences WHERE id = ?');
   const marker = db.prepare('SELECT 1 FROM markers WHERE id = ?');
+  const text = db.prepare('SELECT 1 FROM texts WHERE id = ?');
   return ids.filter(
     (id) =>
       track.get(id) !== undefined ||
       clip.get(id) !== undefined ||
       sequence.get(id) !== undefined ||
-      marker.get(id) !== undefined,
+      marker.get(id) !== undefined ||
+      text.get(id) !== undefined,
   );
 }
 
@@ -353,6 +382,7 @@ export function ensureDefaultSequence(
     tracks: { upsert: defaultTracks(sequenceId, []), remove: [] },
     clips: { upsert: [], remove: [] },
     markers: { upsert: [], remove: [] },
+    texts: { upsert: [], remove: [] },
   });
 }
 

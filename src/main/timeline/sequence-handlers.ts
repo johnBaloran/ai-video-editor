@@ -45,6 +45,7 @@ export const createSequenceHandler: CommandHandler<'sequence.create'> = {
       tracks: { upsert: defaultTracks(command.sequenceId, command.trackIds), remove: [] },
       clips: { upsert: [], remove: [] },
       markers: { upsert: [], remove: [] },
+      texts: { upsert: [], remove: [] },
     });
   },
 };
@@ -145,6 +146,7 @@ function executeInsert(db: Db, timeline: SequenceTimeline): void {
     tracks: { upsert: timeline.tracks, remove: [] },
     clips: { upsert: timeline.clips, remove: [] },
     markers: { upsert: timeline.markers, remove: [] },
+    texts: { upsert: timeline.texts, remove: [] },
   });
 }
 

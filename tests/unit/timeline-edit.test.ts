@@ -96,6 +96,7 @@ function emptySequence(frameRate: Rational = { num: 25, den: 1 }): SequenceTimel
     ],
     clips: [],
     markers: [],
+    texts: [],
   };
 }
 
@@ -821,6 +822,82 @@ describe('roll and slip', () => {
         delta: 200,
       }),
     ).toMatch(/past the end of its media/);
+  });
+});
+
+describe('text', () => {
+  const style = {
+    font: 'Helvetica Neue',
+    size: 0.08,
+    weight: 700 as const,
+    italic: false,
+    colour: '#ffffff',
+    outline: 0,
+    outlineColour: '#000000',
+    box: '#000000',
+    boxOpacity: 0,
+    shadow: true,
+    align: 'center' as const,
+    x: 0.5,
+    y: 0.8,
+    maxWidth: 0.8,
+    uppercase: false,
+  };
+  const text = (id: number, start: number, duration: number, trackId = V2) => ({
+    id: uuid(id),
+    sequenceId: SEQ,
+    trackId,
+    start,
+    duration,
+    content: 'Hello',
+    style,
+    animation: { in: 'fade' as const, out: 'none' as const, frames: 8 },
+    corners: null,
+  });
+
+  it('adds, edits and removes text, and undoes exactly', () => {
+    const state = emptySequence();
+    const added = apply(state, { type: 'text.add', sequenceId: SEQ, items: [text(9000, 10, 30)] });
+    expect(added.texts.map((t) => t.content)).toEqual(['Hello']);
+    const edited = apply(added, {
+      type: 'text.update',
+      sequenceId: SEQ,
+      item: { ...text(9000, 10, 30), content: 'Golden hour' },
+    });
+    expect(edited.texts[0]?.content).toBe('Golden hour');
+    expect(isEmptyPatch(diffTimeline(applyPatch(edited, diffTimeline(edited, added)), added))).toBe(
+      true,
+    );
+    const removed = apply(edited, { type: 'text.remove', sequenceId: SEQ, textIds: [uuid(9000)] });
+    expect(removed.texts).toEqual([]);
+  });
+
+  it('refuses overlapping text on a track, and text on a sound track', () => {
+    const state = apply(emptySequence(), {
+      type: 'text.add',
+      sequenceId: SEQ,
+      items: [text(9000, 10, 30)],
+    });
+    expect(
+      failure(state, { type: 'text.add', sequenceId: SEQ, items: [text(9001, 30, 10)] }),
+    ).toMatch(/overlaps other text/);
+    // On another track it's fine.
+    expect(
+      failure(state, { type: 'text.add', sequenceId: SEQ, items: [text(9001, 30, 10, V1)] }),
+    ).toBe('succeeded');
+    expect(
+      failure(state, { type: 'text.add', sequenceId: SEQ, items: [text(9002, 50, 10, A1)] }),
+    ).toMatch(/video track/);
+  });
+
+  it('goes with its track when the track is removed', () => {
+    const state = apply(emptySequence(), {
+      type: 'text.add',
+      sequenceId: SEQ,
+      items: [text(9000, 10, 30)],
+    });
+    const removed = apply(state, { type: 'track.remove', sequenceId: SEQ, trackId: V2 });
+    expect(removed.texts).toEqual([]);
   });
 });
 
@@ -1561,6 +1638,7 @@ describe('undo is exact (seeded random edits)', () => {
     tracks: [...state.tracks].sort((a, b) => a.id.localeCompare(b.id)),
     clips: [...state.clips].sort((a, b) => a.id.localeCompare(b.id)),
     markers: [...state.markers].sort((a, b) => a.id.localeCompare(b.id)),
+    texts: [...state.texts].sort((a, b) => a.id.localeCompare(b.id)),
   });
 
   it('every applied edit undoes to the exact previous state and redoes identically', () => {

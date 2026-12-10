@@ -192,7 +192,13 @@ export function setLibrary(library: LibrarySnapshot): void {
 
 export function setTimeline(timeline: TimelineSnapshot): void {
   setState((previous) => {
-    const ids = new Set(timeline.sequences.flatMap((sequence) => sequence.clips.map((c) => c.id)));
+    // Clips and text can be selected; anything else is gone.
+    const ids = new Set(
+      timeline.sequences.flatMap((sequence) => [
+        ...sequence.clips.map((c) => c.id),
+        ...sequence.texts.map((t) => t.id),
+      ]),
+    );
     const selection = previous.timelineView.selection.filter((id) => ids.has(id));
     return {
       ...previous,

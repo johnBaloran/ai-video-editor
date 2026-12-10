@@ -22,6 +22,7 @@ import type { MediaFacts } from '../../shared/timeline/media-facts';
 import { playedFrames } from '../../shared/timeline/speed';
 import { placement } from '../../shared/timeline/transform';
 import { framesBeforeCut, outgoingClip } from '../../shared/timeline/transitions';
+import { sequenceDuration } from '../../shared/timeline/invariants';
 import { escapeFilterValue } from '../media/derive';
 
 export interface ExportMedia {
@@ -41,6 +42,8 @@ export interface GraphInput {
   readonly lutDir: string;
   readonly luts?: LutSource;
   readonly encoder: 'hardware' | 'software';
+  /** Each text item's ffconcat list of app-drawn pictures (see writeTextFrames). */
+  readonly texts?: ReadonlyMap<string, string>;
 }
 
 export interface ExportGraph {
@@ -102,10 +105,7 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
   const fpsValue = rate.num / rate.den;
   const W = sequence.sequence.width;
   const H = sequence.sequence.height;
-  const totalFrames = sequence.clips.reduce(
-    (end, clip) => Math.max(end, clip.start + clip.duration),
-    0,
-  );
+  const totalFrames = sequenceDuration(sequence);
   const totalSeconds = Math.max(1 / fpsValue, totalFrames / fpsValue);
   const args: string[] = [];
   const filters: string[] = [];
@@ -174,6 +174,21 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
       filters.push(`[${stream}]setpts=PTS+${num(seconds(startFrame))}/TB[${placed}]`);
       const next = label('comp');
       filters.push(`[${composite}][${placed}]overlay=eof_action=pass:format=gbrp[${next}]`);
+      composite = next;
+    }
+    // Text on this track, above its video (drawn by the app, so it matches the preview).
+    for (const item of sequence.texts) {
+      const list = input.texts?.get(item.id);
+      if (item.trackId !== track.id || list === undefined) {
+        continue;
+      }
+      const index = addInput(['-f', 'concat', '-safe', '0', '-i', list]);
+      const text = label('txt');
+      filters.push(
+        `[${String(index)}:v]fps=${fps}:round=down,trim=end_frame=${String(item.duration)},setpts=N/(${fps})/TB,format=gbrap,setpts=PTS+${num(seconds(item.start))}/TB[${text}]`,
+      );
+      const next = label('comp');
+      filters.push(`[${composite}][${text}]overlay=eof_action=pass:format=gbrp[${next}]`);
       composite = next;
     }
   }

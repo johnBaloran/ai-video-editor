@@ -12,6 +12,7 @@ import { AudioControls } from './AudioControls';
 import { EffectsControls } from './EffectsControls';
 import { LookMatch } from './LookMatch';
 import { SpeedControls } from './SpeedControls';
+import { TextInspector } from './TextInspector';
 import { TransitionControls } from './TransitionControls';
 import { sourceUnits } from '../../../../shared/timeline/speed';
 import { libraryLookup } from '../timeline/edits';
@@ -57,6 +58,10 @@ export function ClipInspector(): ReactElement {
   const selection = useAppState((state) => state.timelineView.selection);
   if (sequence === undefined) {
     return <EmptyState title="Nothing selected" detail="Select a clip to see its details." />;
+  }
+  const text = sequence.texts.find((candidate) => selection.includes(candidate.id));
+  if (text !== undefined) {
+    return <TextInspector item={text} />;
   }
   const selected = sequence.clips.filter((clip) => selection.includes(clip.id));
   if (selected.length === 0) {

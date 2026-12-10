@@ -161,6 +161,7 @@ export function planSequence(input: PlanInput): SequenceTimeline {
     tracks,
     clips,
     markers,
+    texts: [],
   };
 }
 

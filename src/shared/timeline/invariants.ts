@@ -8,7 +8,7 @@ import { toFrames } from '../brand';
 import type { Frames } from '../brand';
 import { appError } from '../errors';
 import { MAX_TIMELINE_FRAMES, TRACK_KINDS } from '../model/timeline';
-import type { Clip, SequenceTimeline, Track } from '../model/timeline';
+import type { Clip, SequenceTimeline, Track, TextItem } from '../model/timeline';
 import { err, ok } from '../result';
 import type { Result } from '../result';
 import type { MediaLookup } from './media-facts';
@@ -104,6 +104,33 @@ export function checkTimeline(state: SequenceTimeline, media: MediaLookup): Resu
       }
     }
   }
+  const textsByTrack = new Map<string, TextItem[]>();
+  for (const text of state.texts) {
+    const track = trackById.get(text.trackId);
+    if (text.sequenceId !== state.sequence.id || track?.kind !== 'video') {
+      return invalid('Text must be on a video track of this sequence');
+    }
+    if (text.start + text.duration > MAX_TIMELINE_FRAMES) {
+      return invalid('The text would run past the end of the timeline');
+    }
+    const onTrack = textsByTrack.get(text.trackId) ?? [];
+    onTrack.push(text);
+    textsByTrack.set(text.trackId, onTrack);
+  }
+  for (const [trackId, texts] of textsByTrack) {
+    const sorted = [...texts].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      const before = sorted[i - 1];
+      const after = sorted[i];
+      if (
+        before !== undefined &&
+        after !== undefined &&
+        after.start < before.start + before.duration
+      ) {
+        return invalid(`Text overlaps other text on ${trackById.get(trackId)?.name ?? 'a track'}`);
+      }
+    }
+  }
   const markerIds = new Set<string>();
   for (const marker of state.markers) {
     if (marker.sequenceId !== state.sequence.id || markerIds.has(marker.id)) {
@@ -128,7 +155,10 @@ export function checkTimeline(state: SequenceTimeline, media: MediaLookup): Resu
   return ok(undefined);
 }
 
-/** Total length of a sequence: the end of its last clip. */
+/** Total length of a sequence: the end of its last clip or text. */
 export function sequenceDuration(state: SequenceTimeline): Frames {
-  return toFrames(state.clips.reduce((latest, clip) => Math.max(latest, clipEnd(clip)), 0));
+  const clips = state.clips.reduce((latest, clip) => Math.max(latest, clipEnd(clip)), 0);
+  return toFrames(
+    state.texts.reduce((latest, text) => Math.max(latest, text.start + text.duration), clips),
+  );
 }

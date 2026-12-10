@@ -2,7 +2,14 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
-import { setActiveSequence, setRecipeDialog, useAppState, setExportOpen } from '../../state/store';
+import {
+  setActiveSequence,
+  setRecipeDialog,
+  useAppState,
+  setExportOpen,
+  getState,
+} from '../../state/store';
+import { addTextAtPlayhead, importCaptions } from './text-actions';
 import { SequenceDialog } from './SequenceDialog';
 
 /** Picks the sequence shown in the timeline; creates sequences and edits their settings. */
@@ -70,6 +77,26 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
         }}
       >
         Export…
+      </button>
+      <button
+        type="button"
+        title="Add a title at the playhead"
+        className="h-6 rounded px-1.5 text-xs text-neutral-300 hover:bg-neutral-800"
+        onClick={() => {
+          addTextAtPlayhead(active, getState().timelineView.playhead);
+        }}
+      >
+        + Text
+      </button>
+      <button
+        type="button"
+        title="Import captions from an .srt file"
+        className="h-6 rounded px-1.5 text-xs text-neutral-300 hover:bg-neutral-800"
+        onClick={() => {
+          void importCaptions(active);
+        }}
+      >
+        Captions…
       </button>
       <span className="mx-1 h-4 w-px bg-neutral-700" />
       {dialog === null ? null : (

@@ -26,6 +26,20 @@ export const ExportSettingsSchema = z
   .readonly();
 export type ExportSettings = z.infer<typeof ExportSettingsSchema>;
 
+/**
+ * A text item's pictures for export, drawn by the app: `pngs[i]` shows from item frame
+ * `frames[i]` until the next one (only frames where the text changes are drawn).
+ */
+export const TextFramesSchema = z
+  .object({
+    id: z.uuid(),
+    frames: z.array(z.number().int().min(0)).min(1).max(20_000).readonly(),
+    pngs: z.array(z.instanceof(Uint8Array)).min(1).max(20_000).readonly(),
+  })
+  .readonly()
+  .refine((value) => value.frames.length === value.pngs.length, 'One picture per frame');
+export type TextFrames = z.infer<typeof TextFramesSchema>;
+
 export interface ExportPreset {
   readonly id: string;
   readonly name: string;

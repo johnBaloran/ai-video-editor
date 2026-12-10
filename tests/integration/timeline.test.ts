@@ -314,6 +314,52 @@ describe('timeline in a project', () => {
     expect(only().clips.find((clip) => clip.id === right?.id)?.transition).toBeUndefined();
   });
 
+  it('stores text, across a reopen, with undo', async () => {
+    const dir = await projectWithMedia();
+    const v1 = trackId('V1');
+    const item = {
+      id: fresh(900),
+      sequenceId: only().sequence.id,
+      trackId: v1,
+      start: 15,
+      duration: 45,
+      content: 'Into the woods',
+      style: {
+        font: 'Avenir Next',
+        size: 0.07,
+        weight: 600,
+        italic: false,
+        colour: '#ffffff',
+        outline: 0.1,
+        outlineColour: '#000000',
+        box: '#000000',
+        boxOpacity: 0.4,
+        shadow: false,
+        align: 'center',
+        x: 0.5,
+        y: 0.85,
+        maxWidth: 0.9,
+        uppercase: true,
+      },
+      animation: { in: 'typewriter', out: 'fade', frames: 10 },
+      corners: null,
+    };
+    const added = unwrap(
+      await service.applyEdit(
+        { type: 'text.add', sequenceId: only().sequence.id, items: [item] },
+        'user',
+      ),
+    );
+    expect(added.history.undoLabel).toBe('Add Text');
+    unwrap(await service.close());
+    unwrap(await service.open(dir));
+    expect(only().texts.map((text) => [text.content, text.animation.in])).toEqual([
+      ['Into the woods', 'typewriter'],
+    ]);
+    unwrap(await service.undo());
+    expect(only().texts).toEqual([]);
+  });
+
   it('rejects invalid edits without recording history', async () => {
     await projectWithMedia();
     unwrap(await service.applyEdit(addClip(0, 100), 'user'));

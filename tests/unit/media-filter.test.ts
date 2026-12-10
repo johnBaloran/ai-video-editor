@@ -171,6 +171,7 @@ describe('usage', () => {
       linkId: null,
     })),
     markers: [],
+    texts: [],
   });
 
   it('lists the sequences that use each item, once per sequence', () => {

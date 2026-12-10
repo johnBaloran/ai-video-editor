@@ -1427,3 +1427,126 @@ test('export: a graded clip renders to a file that matches the preview', async (
   expect(difference).toBeLessThan(8);
   await app.close();
 });
+
+test('text: add a title, style it, import captions, and export it as the preview shows it', async () => {
+  test.setTimeout(120_000);
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const srt = join(makeTempDir('ave-e2e-srt-'), 'captions.srt');
+  writeFileSync(
+    srt,
+    '1\n00:00:00,200 --> 00:00:01,000\nHello\n\n2\n00:00:01,000 --> 00:00:02,500\nAnd goodbye\n',
+  );
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Titles'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
+
+  // + Text at the playhead (start): a title on the top track, shown in the viewer.
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await timeline.getByRole('button', { name: '+ Text' }).click();
+  await expect(timeline.getByTestId('timeline-text')).toHaveCount(1);
+  const inspector = page.getByTestId('text-inspector');
+  await inspector.getByLabel('Words').fill('Woods');
+  await inspector.getByLabel('Words').blur();
+  await expect(timeline.getByRole('button', { name: 'Text Woods' })).toBeVisible();
+  await inspector
+    .getByRole('combobox', { name: 'Text style' })
+    .selectOption({ label: 'Bold reel' });
+  await expect(inspector.getByRole('combobox', { name: 'Font' })).toHaveValue('Impact');
+  // Past the fade-in, the title's white letters are in the middle of the frame.
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
+  const canvas = page.getByTestId('program-canvas');
+  const whiteInMiddle = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round(element.width * 0.35),
+          Math.round(element.height * 0.4),
+          Math.round(element.width * 0.3),
+          Math.round(element.height * 0.2),
+        ).data;
+      let white = 0;
+      for (let i = 0; i < (data?.length ?? 0); i += 4) {
+        if ((data?.[i] ?? 0) > 240 && (data?.[i + 1] ?? 0) > 240 && (data?.[i + 2] ?? 0) > 240) {
+          white++;
+        }
+      }
+      return white;
+    });
+  await expect.poll(whiteInMiddle).toBeGreaterThan(200);
+
+  // Captions from an .srt: two caption items on a free track.
+  await stubOpenDialog(app, [srt]);
+  await timeline.getByRole('button', { name: 'Captions…' }).click();
+  await expect(page.getByText('Added 2 captions.')).toBeVisible();
+  await expect(timeline.getByTestId('timeline-text')).toHaveCount(3);
+
+  // Export: the title is in the exported frame where the preview drew it.
+  const output = join(makeTempDir('ave-e2e-export-'), 'Titles.mp4');
+  await stubSaveDialog(app, output);
+  await timeline.getByRole('button', { name: 'Export…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Export' })
+    .getByRole('button', { name: 'Export…' })
+    .click();
+  await expect(page.getByTestId('export-finished')).toBeVisible({ timeout: 90_000 });
+  const exported = gridOfFrame(output, 30, 16, 9);
+  const preview = await canvas.evaluate((element: HTMLCanvasElement) => {
+    const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+    const boxHeight = (boxWidth * 9) / 16;
+    const data = element
+      .getContext('2d')
+      ?.getImageData(
+        Math.round((element.width - boxWidth) / 2),
+        Math.round((element.height - boxHeight) / 2),
+        Math.round(boxWidth),
+        Math.round(boxHeight),
+      );
+    const cells: number[] = [];
+    if (data === undefined) {
+      return cells;
+    }
+    for (let gy = 0; gy < 9; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const sum = [0, 0, 0];
+        let n = 0;
+        for (
+          let y = Math.floor((gy * data.height) / 9);
+          y < Math.floor(((gy + 1) * data.height) / 9);
+          y += 2
+        ) {
+          for (
+            let x = Math.floor((gx * data.width) / 16);
+            x < Math.floor(((gx + 1) * data.width) / 16);
+            x += 2
+          ) {
+            const at = (y * data.width + x) * 4;
+            sum[0] = (sum[0] ?? 0) + (data.data[at] ?? 0);
+            sum[1] = (sum[1] ?? 0) + (data.data[at + 1] ?? 0);
+            sum[2] = (sum[2] ?? 0) + (data.data[at + 2] ?? 0);
+            n++;
+          }
+        }
+        cells.push(...sum.map((v) => v / Math.max(1, n)));
+      }
+    }
+    return cells;
+  });
+  const difference =
+    preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
+  expect(difference).toBeLessThan(10);
+  await app.close();
+});

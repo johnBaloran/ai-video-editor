@@ -9,6 +9,9 @@ import {
   VIDEO_CODECS,
 } from '../../../../shared/export/settings';
 import type { ExportSettings } from '../../../../shared/export/settings';
+import { changingFrames } from '../../../../shared/text/animation';
+import { sequenceDuration } from '../../../../shared/timeline/invariants';
+import { renderTextFrames } from '../text/draw-text';
 import { activeSequence, call, inform, setExportOpen, useAppState } from '../../state/store';
 
 const field =
@@ -21,6 +24,7 @@ export function ExportDialog(): ReactElement | null {
   const sequence = useAppState(activeSequence);
   const [presetId, setPresetId] = useState('sequence');
   const [settings, setSettings] = useState<ExportSettings | null>(null);
+  const [preparing, setPreparing] = useState(false);
   if (!open || sequence === undefined) {
     return null;
   }
@@ -39,9 +43,7 @@ export function ExportDialog(): ReactElement | null {
     setSettings({ ...current, ...changes });
   };
   const even = (value: number): number => Math.max(16, Math.round(value / 2) * 2);
-  const seconds =
-    sequence.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0) *
-    (base.frameRate.den / base.frameRate.num);
+  const seconds = sequenceDuration(sequence) * (base.frameRate.den / base.frameRate.num);
   const sizeMb = (seconds * (current.videoMbps * 1000 + current.audioKbps)) / 8 / 1000;
 
   return (
@@ -208,18 +210,33 @@ export function ExportDialog(): ReactElement | null {
           <button
             type="button"
             className="rounded bg-sky-600 px-3 py-1 text-white hover:bg-sky-500"
+            disabled={preparing}
             onClick={() => {
-              void call('export:start', { sequenceId: base.id, settings: current }).then(
-                (result) => {
+              setPreparing(true);
+              // Text is drawn by the app (as in the preview), only the frames that change.
+              void Promise.all(
+                sequence.texts.map(async (item) => {
+                  const frames = [...changingFrames(item)].sort((a, b) => a - b);
+                  return {
+                    id: item.id,
+                    frames,
+                    pngs: await renderTextFrames(item, frames, base.width, base.height),
+                  };
+                }),
+              )
+                .then((texts) =>
+                  call('export:start', { sequenceId: base.id, settings: current, texts }),
+                )
+                .then((result) => {
+                  setPreparing(false);
                   if (result.ok && result.value !== null) {
                     close();
                     inform('Exporting — progress is in Background tasks.');
                   }
-                },
-              );
+                });
             }}
           >
-            Export…
+            {preparing ? 'Preparing…' : 'Export…'}
           </button>
         </div>
       </div>

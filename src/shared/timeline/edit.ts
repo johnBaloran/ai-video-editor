@@ -858,6 +858,8 @@ function removeTrack(
       ),
     clips: clips.filter((clip) => clip.trackId !== removed.id),
     markers: context.state.markers,
+    // Text on the removed track goes with it.
+    texts: context.state.texts.filter((text) => text.trackId !== removed.id),
   };
 }
 
@@ -924,6 +926,7 @@ function takenIds(state: SequenceTimeline): Set<string> {
     ...state.clips.map((clip) => clip.id),
     ...state.clips.flatMap((clip) => (clip.linkId === null ? [] : [clip.linkId])),
     ...state.markers.map((marker) => marker.id),
+    ...state.texts.map((text) => text.id),
   ]);
 }
 
@@ -933,6 +936,7 @@ function withClips(state: SequenceTimeline, clips: readonly Clip[]): SequenceTim
     tracks: state.tracks,
     clips: normaliseLinks(clips),
     markers: state.markers,
+    texts: state.texts,
   };
 }
 
@@ -964,6 +968,28 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, trimClip(context, command));
     case 'timeline.roll':
       return withClips(state, rollCut(context, command));
+    case 'text.add': {
+      const taken = takenIds(state);
+      if (command.items.some((item) => taken.has(item.id))) {
+        return fail('A new text reused an id');
+      }
+      return { ...state, texts: [...state.texts, ...command.items] };
+    }
+    case 'text.update':
+      if (!state.texts.some((text) => text.id === command.item.id)) {
+        return fail('That text is no longer in the sequence');
+      }
+      return {
+        ...state,
+        texts: state.texts.map((text) => (text.id === command.item.id ? command.item : text)),
+      };
+    case 'text.remove': {
+      const ids = new Set(command.textIds);
+      if (!command.textIds.every((id) => state.texts.some((text) => text.id === id))) {
+        return fail('Some of that text is no longer in the sequence');
+      }
+      return { ...state, texts: state.texts.filter((text) => !ids.has(text.id)) };
+    }
     case 'timeline.slip':
       return withClips(state, slipClips(context, command));
     case 'timeline.split':

@@ -9,7 +9,7 @@ import { ColourParamsSchema } from './colour/grade';
 import { GradePresetSchema, PresetNameSchema } from './colour/looks';
 import { LookStatsSchema } from './colour/look-match';
 import { LutInfoSchema } from './colour/luts';
-import { ExportSettingsSchema } from './export/settings';
+import { ExportSettingsSchema, TextFramesSchema } from './export/settings';
 
 import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
@@ -148,9 +148,28 @@ export const INVOKE_CHANNELS = {
       .readonly(),
     LookStatsSchema,
   ),
+  /** Reads an .srt the user picks into timed caption lines (null if they cancel). */
+  'captions:read': channel(
+    Empty,
+    z
+      .array(
+        z
+          .object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(500) })
+          .readonly(),
+      )
+      .max(20_000)
+      .readonly()
+      .nullable(),
+  ),
   /** Exports a sequence: the user picks where in a save dialog; null if they cancel. */
   'export:start': channel(
-    z.object({ sequenceId: z.uuid(), settings: ExportSettingsSchema }).readonly(),
+    z
+      .object({
+        sequenceId: z.uuid(),
+        settings: ExportSettingsSchema,
+        texts: z.array(TextFramesSchema).max(5000).readonly(),
+      })
+      .readonly(),
     z.object({ jobId: z.string() }).readonly().nullable(),
   ),
   /** Shows the last finished export in Finder. */
