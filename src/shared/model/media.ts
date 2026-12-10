@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { RationalSchema } from '../time';
 
-export const MEDIA_KINDS = ['video', 'audio'] as const;
+export const MEDIA_KINDS = ['video', 'audio', 'image'] as const;
 export const MediaKindSchema = z.enum(MEDIA_KINDS);
 export type MediaKind = z.infer<typeof MediaKindSchema>;
 
@@ -165,4 +165,9 @@ export function displaySize(video: VideoInfo): { readonly width: number; readonl
   return video.rotation === 90 || video.rotation === 270
     ? { width: video.height, height: video.width }
     : { width: video.width, height: video.height };
+}
+
+/** A still image: a single picture with no duration (it can be held on a timeline for any length). */
+export function isStill(info: MediaInfo): boolean {
+  return info.video !== null && info.audio === null && info.durationUs === 0;
 }

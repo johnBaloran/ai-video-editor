@@ -151,21 +151,21 @@ describe('normaliseProbe', () => {
 
   it('rejects files without playable streams or duration', () => {
     expect(normaliseProbe({ streams: [], format: { duration: '1.0' } }).ok).toBe(false);
-    // A still image: a video stream but no duration.
-    const still = normaliseProbe({
+    // A damaged video: a video stream in a video container, but no duration.
+    const damaged = normaliseProbe({
       streams: [
         {
           index: 0,
           codec_type: 'video',
-          codec_name: 'png',
+          codec_name: 'h264',
           width: 1,
           height: 1,
           r_frame_rate: '25/1',
         },
       ],
-      format: { format_name: 'image2' },
+      format: { format_name: 'mov,mp4,m4a,3gp,3g2,mj2' },
     });
-    expect(still.ok).toBe(false);
+    expect(damaged.ok).toBe(false);
     expect(normaliseProbe('not json').ok).toBe(false);
   });
 });
@@ -182,5 +182,40 @@ describe('isProxyRecommended', () => {
     if (video === null) throw new Error('fixture');
     expect(isProxyRecommended({ ...video, codec: 'prores' })).toBe(true);
     expect(isProxyRecommended({ ...video, pixelFormat: 'yuv422p10le' })).toBe(true);
+  });
+});
+
+describe('still images', () => {
+  // Real FFprobe 9.1 output for a generated PNG and JPEG (trimmed).
+  const png = {
+    streams: [
+      {
+        index: 0,
+        codec_type: 'video',
+        codec_name: 'png',
+        width: 320,
+        height: 240,
+        pix_fmt: 'rgba',
+        r_frame_rate: '25/1',
+        avg_frame_rate: '25/1',
+        disposition: { attached_pic: 0 },
+      },
+    ],
+    format: { format_name: 'png_pipe' },
+  };
+  const jpeg = {
+    streams: [
+      { ...png.streams[0], codec_name: 'mjpeg', pix_fmt: 'yuvj420p', duration: '0.040000' },
+    ],
+    format: { format_name: 'image2', duration: '0.040000' },
+  };
+
+  it('are images with no duration, whatever the image demuxer reports', () => {
+    for (const raw of [png, jpeg]) {
+      const result = normaliseProbe(raw);
+      expect(result.ok && result.value.kind).toBe('image');
+      expect(result.ok && result.value.info.durationUs).toBe(0);
+      expect(result.ok && result.value.proxyRecommended).toBe(false);
+    }
   });
 });

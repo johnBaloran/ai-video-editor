@@ -45,6 +45,17 @@ const MAX_NUDGE = 0.05;
 const LEAD_SECONDS = 0.5;
 const MAX_LEAD_NUDGE = 0.3;
 
+type LayerSource = HTMLVideoElement | HTMLImageElement;
+
+/** One picture in the composite: a playing video frame or a still. */
+interface Layer {
+  readonly source: LayerSource;
+  /** The picture's display size. */
+  readonly width: number;
+  readonly height: number;
+  readonly clip: Clip | undefined;
+}
+
 interface Slot {
   readonly element: HTMLMediaElement;
   clipId: string | null;
@@ -82,6 +93,7 @@ export class PlaybackEngine {
   private sequence: SequenceTimeline | null = null;
   private items = new Map<string, MediaItem>();
   private facts = new Map<string, MediaFacts>();
+  private readonly stills = new Map<string, HTMLImageElement>();
   private readonly players = new Map<string, TrackPlayer>();
   private playing = false;
   private startFrame = 0;
@@ -280,9 +292,40 @@ export class PlaybackEngine {
   }
 
   private clipFor(player: TrackPlayer, frame: number): Clip | undefined {
+    return clipAt(this.playable(player.track.id), frame);
+  }
+
+  /** A track's clips that a media element plays: stills are drawn directly, not played. */
+  private playable(trackId: string): Clip[] {
     return this.sequence === null
-      ? undefined
-      : clipAt(clipsOnTrack(this.sequence, player.track.id), frame);
+      ? []
+      : clipsOnTrack(this.sequence, trackId).filter((clip) => !this.isStill(clip));
+  }
+
+  private isStill(clip: Clip): boolean {
+    return this.facts.get(clip.mediaId)?.still === true;
+  }
+
+  /** The decoded picture for a still (loaded once, then cached); null until it's ready. */
+  private stillImage(mediaId: string): HTMLImageElement | null {
+    const cached = this.stills.get(mediaId);
+    if (cached !== undefined) {
+      return cached.complete && cached.naturalWidth > 0 ? cached : null;
+    }
+    const item = this.items.get(mediaId);
+    if (item === undefined || item.status === 'missing') {
+      return null;
+    }
+    const image = new Image();
+    image.decoding = 'async';
+    // Same as the video elements: a CORS load keeps the canvas readable (no tainting).
+    image.crossOrigin = 'anonymous';
+    image.onload = () => {
+      this.requestDraw();
+    };
+    image.src = mediaUrl('source', mediaId);
+    this.stills.set(mediaId, image);
+    return null;
   }
 
   private urlFor(clip: Clip): string | null {
@@ -328,7 +371,7 @@ export class PlaybackEngine {
     }
     const current = this.clipFor(player, frame);
     const next = nextClipAfter(
-      clipsOnTrack(this.sequence, player.track.id),
+      this.playable(player.track.id),
       current === undefined ? frame : current.start + current.duration - 1,
     );
     const idle = player.slots[other(player.active)];
@@ -548,8 +591,24 @@ export class PlaybackEngine {
     if (sequence === null || context === null) {
       return;
     }
-    const layers: { readonly source: HTMLVideoElement; readonly clip: Clip | undefined }[] = [];
+    const layers: Layer[] = [];
+    let waiting = false;
     for (const track of visibleVideoTracks(sequence).reverse()) {
+      const still = clipAt(clipsOnTrack(sequence, track.id), this.currentFrame);
+      if (still !== undefined && this.isStill(still)) {
+        const image = this.stillImage(still.mediaId);
+        if (image === null) {
+          waiting = true;
+        } else {
+          layers.push({
+            source: image,
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+            clip: still,
+          });
+        }
+        continue;
+      }
       const player = this.players.get(track.id);
       const slot = player?.slots[player.active];
       if (
@@ -558,13 +617,19 @@ export class PlaybackEngine {
         slot.element instanceof HTMLVideoElement
       ) {
         const clipId = slot.clipId;
+        const video = slot.element;
+        if (video.readyState < 2 || video.videoWidth === 0) {
+          waiting = true;
+        }
         layers.push({
-          source: slot.element,
+          source: video,
+          width: video.videoWidth,
+          height: video.videoHeight,
           clip: sequence.clips.find((candidate) => candidate.id === clipId),
         });
       }
     }
-    if (layers.some(({ source }) => source.readyState < 2 || source.videoWidth === 0)) {
+    if (waiting) {
       return; // keep the previous frame rather than flash a partial picture while loading
     }
     const { width, height } = this.canvas;
@@ -620,7 +685,7 @@ export class PlaybackEngine {
       readonly width: number;
       readonly height: number;
     },
-    layers: readonly { readonly source: HTMLVideoElement; readonly clip: Clip | undefined }[],
+    layers: readonly Layer[],
     graded: boolean,
     span: { readonly left: number; readonly right: number } | null,
   ): void {
@@ -632,7 +697,7 @@ export class PlaybackEngine {
     context.clip();
     context.fillStyle = '#000';
     context.fillRect(box.left, box.top, box.width, box.height);
-    for (const { source, clip } of layers) {
+    for (const { source, width, height, clip } of layers) {
       const clipId = clip?.id ?? '';
       const transform =
         this.previewTransform !== null && this.previewTransform.clipId === clipId
@@ -648,14 +713,14 @@ export class PlaybackEngine {
           : (clip?.opacity ?? 1);
       // Placed by the clip's transform (the same maths export uses); overhang is cropped.
       const rect = placement(
-        { width: source.videoWidth, height: source.videoHeight },
+        { width, height },
         { width: box.width, height: box.height },
         transform,
       );
       const picture =
         !graded || colour === undefined || isNeutral(colour)
           ? source
-          : this.graded(source, colour, rect);
+          : this.graded(source, { width, height }, colour, rect);
       context.globalAlpha = opacity;
       context.drawImage(picture, box.left + rect.left, box.top + rect.top, rect.width, rect.height);
     }
@@ -676,17 +741,18 @@ export class PlaybackEngine {
 
   /** The frame through its grade, rendered no larger than it's shown or than the video is. */
   private graded(
-    source: HTMLVideoElement,
+    source: LayerSource,
+    size: { readonly width: number; readonly height: number },
     colour: ColourParams,
     rect: { readonly width: number; readonly height: number },
-  ): HTMLVideoElement | HTMLCanvasElement {
+  ): LayerSource | HTMLCanvasElement {
     if (this.grader === undefined) {
       this.grader = GradeRenderer.create();
     }
     if (this.grader === null) {
       return source;
     }
-    const shrink = Math.min(1, source.videoWidth / rect.width, source.videoHeight / rect.height);
+    const shrink = Math.min(1, size.width / rect.width, size.height / rect.height);
     return this.grader.render(source, colour, rect.width * shrink, rect.height * shrink);
   }
 

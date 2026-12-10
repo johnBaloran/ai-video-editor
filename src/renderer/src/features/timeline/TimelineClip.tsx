@@ -48,6 +48,31 @@ function sourceRateOf(item: MediaItem): number {
   return audio?.sampleRate ?? 1;
 }
 
+/** A still's thumbnail repeated along the clip (the picture doesn't change over time). */
+function StillStrip({
+  item,
+  height,
+}: {
+  readonly item: MediaItem;
+  readonly height: number;
+}): ReactElement | null {
+  const thumbnail = item.derived.thumbnail;
+  if (thumbnail?.status !== 'ready') {
+    return null;
+  }
+  return (
+    <div
+      className="pointer-events-none absolute left-0 right-0 bottom-0.5 opacity-80"
+      style={{
+        height,
+        backgroundImage: `url("${mediaUrl('thumbnail', item.id, thumbnail.version)}")`,
+        backgroundRepeat: 'repeat-x',
+        backgroundSize: 'auto 100%',
+      }}
+    />
+  );
+}
+
 function Filmstrip(
   props: TimelineClipProps & {
     readonly item: MediaItem;
@@ -195,7 +220,10 @@ export function TimelineClip(props: TimelineClipProps): ReactElement {
         {clip.linkId !== null ? '⛓ ' : ''}
         {name}
       </div>
-      {item !== undefined && kind === 'video' ? (
+      {item !== undefined && kind === 'video' && item.kind === 'image' ? (
+        <StillStrip item={item} height={props.laneHeight - LABEL_HEIGHT - 4} />
+      ) : null}
+      {item !== undefined && kind === 'video' && item.kind !== 'image' ? (
         <Filmstrip {...props} item={item} left={left} width={width} />
       ) : null}
       {item !== undefined && kind === 'audio' ? (

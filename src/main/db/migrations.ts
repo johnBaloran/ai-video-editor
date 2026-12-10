@@ -214,6 +214,38 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN opacity REAL CHECK (opacity IS NULL OR (opacity >= 0 AND opacity <= 1));
     `,
   },
+  {
+    version: 12,
+    name: 'still images',
+    rebuildsParent: true,
+    sql: `
+      -- media.kind gains 'image' (photos, logos, transparent PNGs); the table is rebuilt because
+      -- SQLite can't change a CHECK constraint.
+      CREATE TABLE media_rebuilt (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL UNIQUE,
+        file_name TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        mtime_ms INTEGER NOT NULL,
+        content_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('video', 'audio', 'image')),
+        status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'missing')),
+        info_json TEXT NOT NULL,
+        probe_json TEXT NOT NULL,
+        recorded_at TEXT,
+        imported_at TEXT NOT NULL,
+        favourite INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0, 1)),
+        role TEXT NOT NULL DEFAULT 'footage' CHECK (role IN ('footage', 'reference'))
+      ) STRICT;
+      INSERT INTO media_rebuilt (id, path, file_name, size_bytes, mtime_ms, content_hash, kind,
+        status, info_json, probe_json, recorded_at, imported_at, favourite, role)
+      SELECT id, path, file_name, size_bytes, mtime_ms, content_hash, kind,
+        status, info_json, probe_json, recorded_at, imported_at, favourite, role FROM media;
+      DROP TABLE media;
+      ALTER TABLE media_rebuilt RENAME TO media;
+      CREATE INDEX media_content_hash ON media (content_hash);
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

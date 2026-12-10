@@ -117,7 +117,11 @@ function SingleMedia({
 
       <Section title="Details">
         <dl className="grid grid-cols-[6rem_1fr] gap-x-2 gap-y-0.5">
-          <Row label="Duration">{formatDuration(item.info.durationUs)}</Row>
+          <Row label="Duration">
+            {item.kind === 'image'
+              ? 'Still image — any length'
+              : formatDuration(item.info.durationUs)}
+          </Row>
           {video === null ? null : (
             <>
               <Row label="Resolution">

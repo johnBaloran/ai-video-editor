@@ -8,6 +8,7 @@ export type BrowserScope =
   | { readonly kind: 'missing' }
   | { readonly kind: 'video' }
   | { readonly kind: 'audio' }
+  | { readonly kind: 'images' }
   | { readonly kind: 'references' }
   | { readonly kind: 'collection'; readonly collectionId: string }
   | { readonly kind: 'folder'; readonly folder: string };
@@ -51,6 +52,8 @@ function inScope(
       return item.kind === 'video';
     case 'audio':
       return item.kind === 'audio';
+    case 'images':
+      return item.kind === 'image';
     case 'collection':
       return (
         collections
@@ -165,6 +168,7 @@ export function scopeToValue(scope: BrowserScope): string {
     case 'missing':
     case 'video':
     case 'audio':
+    case 'images':
     case 'references':
       return scope.kind;
   }
@@ -182,6 +186,7 @@ export function valueToScope(value: string): BrowserScope {
     case 'missing':
     case 'video':
     case 'audio':
+    case 'images':
     case 'references':
       return { kind: value };
     default:

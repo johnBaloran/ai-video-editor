@@ -146,7 +146,7 @@ export function MediaTile({
           ) : null}
         </span>
         <span className="absolute right-1 bottom-1 rounded bg-black/70 px-1 font-mono text-[10px] text-neutral-200 tabular-nums">
-          {formatDuration(item.info.durationUs)}
+          {item.kind === 'image' ? 'STILL' : formatDuration(item.info.durationUs)}
         </span>
       </div>
       <p className="mt-1 truncate px-0.5 text-xs text-neutral-300" title={item.path}>

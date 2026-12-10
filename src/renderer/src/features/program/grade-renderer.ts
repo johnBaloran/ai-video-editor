@@ -24,9 +24,11 @@ uniform float lutOffset;
 in vec2 uv;
 out vec4 colour;
 void main() {
-  vec3 rgb = texture(frame, uv).rgb;
-  // Sample LUT texel centres: grid point i sits at (i + 0.5) / N.
-  colour = vec4(texture(lut, rgb * lutScale + lutOffset).rgb, 1.0);
+  vec4 texel = texture(frame, uv);
+  // Sample LUT texel centres: grid point i sits at (i + 0.5) / N. The canvas is premultiplied,
+  // so the graded colour is scaled by alpha (video is opaque: alpha 1).
+  vec3 graded = texture(lut, texel.rgb * lutScale + lutOffset).rgb;
+  colour = vec4(graded * texel.a, texel.a);
 }`;
 
 /** Most LUTs to keep compiled (one per distinct grade on screen recently). */
@@ -44,7 +46,9 @@ export class GradeRenderer {
   static create(): GradeRenderer | null {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2', {
-      alpha: false,
+      // Transparent PNGs keep their transparency through the grade.
+      alpha: true,
+      premultipliedAlpha: true,
       antialias: false,
       preserveDrawingBuffer: true,
     });
@@ -107,7 +111,7 @@ export class GradeRenderer {
    * to the video's own size — grading more pixels than are shown is wasted work).
    */
   render(
-    video: HTMLVideoElement,
+    picture: HTMLVideoElement | HTMLImageElement,
     params: ColourParams,
     width: number,
     height: number,
@@ -125,7 +129,7 @@ export class GradeRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.frameTexture);
     // Video rows run top to bottom; texture coordinates run bottom to top.
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return this.canvas;
   }

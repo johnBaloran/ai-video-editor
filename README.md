@@ -39,7 +39,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 ### A real editor underneath
 
 - **Media library**
-  - **Import:** files or folders, with duplicate detection.
+  - **Import:** video, audio and still images (photos, logos, transparent PNGs), from files or folders, with duplicate detection.
   - **Metadata:** read from the files themselves (rotation, frame rate, HDR, recording date).
   - **Browsing:** hover-scrub previews, waveforms, search, favourites, tags and collections.
   - **Proxies and missing files:** hardware-encoded proxies, and relinking for missing files.
@@ -48,6 +48,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Tracks:** linked picture and sound; lock, hide and mute.
   - **Navigation:** snapping, markers with notes, keyboard-first editing.
   - **Sequences:** several per project, any aspect ratio including 9:16.
+  - **Layers:** every video track is composited, top over bottom, with opacity — so stills, logos and overlays sit over your footage.
   - **Reframing:** fit or fill the frame, scale, and drag the picture in the viewer to reposition it.
 - **Colour grading** per clip: exposure, contrast, highlights and shadows, white balance, saturation and vibrance, previewed live on the GPU. Start from seven gentle looks (natural, warm or moody cinematic, cool night, golden hour, muted, high contrast) and save your own as presets for every project. The grade compiles to a 3D LUT that's also written as a `.cube` file for FFmpeg, so the export will match the preview; a test checks FFmpeg's result against our own.
 - **Frame-accurate playback**, with picture and sound kept in sync across cuts.
@@ -123,7 +124,8 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Basic colour grading, with one LUT shared by preview and export
 - [x] Starting looks and saved grade presets
 - [ ] Curves, colour wheels, LUT import
-- [ ] Multi-track compositing, still images, transitions
+- [x] Multi-track compositing with opacity, still images
+- [ ] Transitions
 - [ ] Export, with text, captions and text animation
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection

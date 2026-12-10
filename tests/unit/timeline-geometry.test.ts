@@ -9,6 +9,7 @@ import {
   fillCommand,
   slotAt,
   slotFill,
+  sourceRange,
   libraryLookup,
   preview,
   trackOffset,
@@ -249,6 +250,25 @@ describe('recipe slots', () => {
         { num: 25, den: 1 },
       ),
     ).toEqual({ sourceIn: 0, duration: 100 });
+  });
+
+  it('holds a still for 5 seconds when first placed, whatever the marks say', () => {
+    const still: MediaItem = {
+      ...item,
+      id: uuid(32),
+      kind: 'image',
+      info: { ...item.info, durationUs: 0, audio: null },
+    };
+    const facts = libraryLookup([still])(still.id);
+    expect(facts?.still).toBe(true);
+    expect(facts?.length).toBe(25 * 24 * 60 * 60);
+    if (facts === undefined) {
+      throw new Error('no facts');
+    }
+    expect(sourceRange(still, facts, { in: 10, out: 20 }, { num: 25, den: 1 })).toEqual({
+      sourceIn: 0,
+      sourceOut: 125,
+    });
   });
 
   it('fills slots in order, one clip each, skipping sound-only media', () => {

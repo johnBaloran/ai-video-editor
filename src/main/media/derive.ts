@@ -3,7 +3,7 @@
  * builders are pure so they can be unit-tested; all outputs go into the project's cache folder.
  * Source files are only ever read (`-i`).
  */
-import { FILMSTRIP_FRAMES } from '../../shared/model/media';
+import { FILMSTRIP_FRAMES, isStill } from '../../shared/model/media';
 import type { DerivedKind, MediaInfo, MediaRole } from '../../shared/model/media';
 import type { Rational } from '../../shared/time';
 
@@ -28,6 +28,9 @@ export function automaticKinds(
   role: MediaRole = 'footage',
 ): DerivedKind[] {
   const kinds: DerivedKind[] = [];
+  if (isStill(info)) {
+    return ['thumbnail']; // nothing moves, so no filmstrip; no proxy needed
+  }
   if (info.video !== null) {
     kinds.push('thumbnail', 'filmstrip');
   }

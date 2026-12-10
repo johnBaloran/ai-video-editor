@@ -27,7 +27,9 @@ export const AUDIO_EXTENSIONS: readonly string[] = [
   'opus',
   'caf',
 ];
-const SUPPORTED = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]);
+/** Stills: photos, logos, transparent PNG stickers (formats Chromium can draw). */
+export const IMAGE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'webp'];
+const SUPPORTED = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ...IMAGE_EXTENSIONS]);
 
 const MAX_DEPTH = 20;
 const HASH_CHUNK = 1024 * 1024;

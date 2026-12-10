@@ -160,6 +160,47 @@ describe('reference and recipe migrations', () => {
     db.close();
   });
 
+  it('v12 rebuilds media for images without cascading away its tags, clips or caches', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    expect(migrate(db, PROJECT_MIGRATIONS.slice(0, 11), 'project').ok).toBe(true);
+    db.prepare(
+      `INSERT INTO media (id, path, file_name, size_bytes, mtime_ms, content_hash, kind, info_json, probe_json, imported_at, role)
+       VALUES ('m1', '/a.mp4', 'a.mp4', 1, 0, 'h', 'video', '{}', '{}', '2026-01-01T00:00:00.000Z', 'reference')`,
+    ).run();
+    db.prepare("INSERT INTO media_tags (media_id, tag) VALUES ('m1', 'woods')").run();
+    db.prepare(
+      "INSERT INTO derived_assets (media_id, kind, status, updated_at) VALUES ('m1', 'thumbnail', 'ready', 'x')",
+    ).run();
+    db.prepare(
+      "INSERT INTO sequences (id, name, settings_json, created_at) VALUES ('s1', 'S', '{}', 'x')",
+    ).run();
+    db.prepare(
+      "INSERT INTO tracks (id, sequence_id, kind, idx, name, locked, hidden, muted) VALUES ('t1', 's1', 'video', 0, 'V1', 0, 0, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO clips (id, track_id, media_id, start, duration, source_in) VALUES ('c1', 't1', 'm1', 0, 10, 0)",
+    ).run();
+
+    expect(migrate(db, PROJECT_MIGRATIONS, 'project').ok).toBe(true);
+    const count = (table: string): unknown =>
+      db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get();
+    for (const table of ['media', 'media_tags', 'derived_assets', 'clips']) {
+      expect(count(table)).toEqual({ n: 1 });
+    }
+    expect(db.prepare('SELECT role FROM media').get()).toEqual({ role: 'reference' });
+    // Images are now allowed, and foreign keys are enforced again afterwards.
+    db.prepare(
+      `INSERT INTO media (id, path, file_name, size_bytes, mtime_ms, content_hash, kind, info_json, probe_json, imported_at)
+       VALUES ('m2', '/logo.png', 'logo.png', 1, 0, 'h2', 'image', '{}', '{}', 'x')`,
+    ).run();
+    expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
+    expect(() =>
+      db.prepare("INSERT INTO media_tags (media_id, tag) VALUES ('nope', 'x')").run(),
+    ).toThrow(/FOREIGN KEY/);
+    db.close();
+  });
+
   it('app v2 adds templates to an existing app database, keeping its data', () => {
     const path = join(temp, 'old-app.sqlite');
     const old = new DatabaseSync(path);

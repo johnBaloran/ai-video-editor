@@ -8,6 +8,12 @@ export interface Migration {
   readonly version: number;
   readonly name: string;
   readonly sql: string;
+  /**
+   * Rebuilds a table other tables point to (SQLite can't alter a CHECK in place). Foreign keys
+   * are switched off around the transaction — otherwise dropping the old table would cascade
+   * deletes into its children — and checked before it commits.
+   */
+  readonly rebuildsParent?: boolean;
 }
 
 export interface MigrationOutcome {
@@ -59,10 +65,28 @@ export function migrate(
   const from = supported.value;
   for (const migration of migrations) {
     if (migration.version > from) {
-      transaction(db, () => {
-        db.exec(migration.sql);
-        db.exec(`PRAGMA user_version = ${String(migration.version)}`);
-      });
+      const rebuild = migration.rebuildsParent === true;
+      if (rebuild) {
+        db.exec('PRAGMA foreign_keys = OFF'); // no effect inside a transaction, so set it first
+      }
+      try {
+        transaction(db, () => {
+          db.exec(migration.sql);
+          if (rebuild) {
+            const broken = db.prepare('PRAGMA foreign_key_check').all();
+            if (broken.length > 0) {
+              throw new Error(
+                `Migration ${String(migration.version)} left ${String(broken.length)} broken references`,
+              );
+            }
+          }
+          db.exec(`PRAGMA user_version = ${String(migration.version)}`);
+        });
+      } finally {
+        if (rebuild) {
+          db.exec('PRAGMA foreign_keys = ON');
+        }
+      }
     }
   }
   return ok({ from, to: latestVersion(migrations) });

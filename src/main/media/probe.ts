@@ -249,6 +249,17 @@ export function normaliseProbe(raw: unknown): Result<NormalisedProbe> {
     return err(appError('UNSUPPORTED', 'No playable video or audio stream found.'));
   }
 
+  // Image demuxers (png_pipe, jpeg_pipe, image2, …) mean a single still picture.
+  const formatName = probe.format.format_name ?? '';
+  if (video !== null && audio === null && /^image2$|_pipe$/.test(formatName)) {
+    return ok({
+      kind: 'image',
+      info: { container: formatName, durationUs: 0, bitRate: null, video, audio: null },
+      recordedAt: creationTime(probe, videoStream),
+      proxyRecommended: false,
+    });
+  }
+
   const durationUs =
     parseDecimalMicros(probe.format.duration) ??
     parseDecimalMicros(videoStream?.duration) ??

@@ -6,6 +6,7 @@ import {
   launchApp,
   makeCard,
   makeRotatedClip,
+  makeSticker,
   makeTempDir,
   sendMenuAction,
   stubOpenDialog,
@@ -685,5 +686,79 @@ test('compositing: tracks stack with opacity; before/after splits the graded fra
   await expect.poll(() => warmth(0.55, 0.85)).toBeLessThan(ungraded + 2);
   await compare.click();
   await expect.poll(() => warmth(0.55, 0.85)).toBeGreaterThan(graded - 2);
+  await app.close();
+});
+
+test('still images: a transparent PNG placed over video for 5 seconds', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const sticker = join(makeTempDir('ave-e2e-still-'), 'sticker.png');
+  makeSticker(sticker);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Stills'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [join(card, 'DJI_0001.MP4'), sticker]);
+  await sendMenuAction(app, 'media.importFiles');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  const tile = page.getByRole('option', { name: 'sticker.png' });
+  await expect(tile).toContainText('STILL');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
+  await tile.dragTo(timeline.getByTestId('lane-V2'), { targetPosition: { x: 4, y: 20 } });
+  const still = timeline.getByRole('button', { name: 'Video clip sticker.png' });
+  await expect(still).toBeVisible();
+  // A still has no sound, and is held for 5 seconds.
+  await expect(timeline.getByRole('button', { name: 'Audio clip sticker.png' })).toHaveCount(0);
+  await still.click();
+  await expect(page.getByTestId('clip-inspector')).toContainText('00:00:05:00');
+
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  /** Mean RGB over the left or right half of the 16:9 frame (inset from the edges). */
+  const half = (side: 'left' | 'right'): Promise<number[]> =>
+    canvas.evaluate((element: HTMLCanvasElement, which: string) => {
+      const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+      const boxHeight = (boxWidth * 9) / 16;
+      const left = (element.width - boxWidth) / 2 + (which === 'left' ? 0.05 : 0.55) * boxWidth;
+      const top = (element.height - boxHeight) / 2 + 0.1 * boxHeight;
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round(left),
+          Math.round(top),
+          Math.round(boxWidth * 0.4),
+          Math.round(boxHeight * 0.8),
+        ).data;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 16) {
+        sum[0] = (sum[0] ?? 0) + (data?.[index] ?? 0);
+        sum[1] = (sum[1] ?? 0) + (data?.[index + 1] ?? 0);
+        sum[2] = (sum[2] ?? 0) + (data?.[index + 2] ?? 0);
+        n++;
+      }
+      return sum.map((v) => Math.round(v / Math.max(1, n)));
+    }, side);
+  // Left: the sticker's solid red covers the video.
+  await expect
+    .poll(
+      async () => {
+        const [r, g, b] = await half('left');
+        return (r ?? 0) > 230 && (g ?? 0) < 20 && (b ?? 0) < 20;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  // Right: transparent, so the video's colour bars show through (not red, not black).
+  const [r, g, b] = await half('right');
+  expect((g ?? 0) + (b ?? 0)).toBeGreaterThan(100);
+  expect(r).toBeLessThan(230);
   await app.close();
 });

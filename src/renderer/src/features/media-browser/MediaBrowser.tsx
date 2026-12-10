@@ -167,6 +167,7 @@ export function MediaBrowser(): ReactElement {
             <option value="favourites">Favourites</option>
             <option value="video">Video</option>
             <option value="audio">Audio</option>
+            <option value="images">Images</option>
             <option value="missing">Missing ({missingCount})</option>
             <option value="references">References ({referenceCount})</option>
             {library.collections.length > 0 ? (

@@ -126,6 +126,8 @@ describe('FFmpeg recipes', () => {
     });
     expect(automaticKinds(info(true, true), false)).toEqual(['thumbnail', 'filmstrip', 'waveform']);
     expect(automaticKinds(info(true, false), true)).toEqual(['thumbnail', 'filmstrip', 'proxy']);
+    // A still: only a thumbnail (nothing moves, nothing to proxy).
+    expect(automaticKinds({ ...info(true, false), durationUs: 0 }, true)).toEqual(['thumbnail']);
     expect(automaticKinds(info(false, true), true)).toEqual(['waveform']);
   });
 });
@@ -161,6 +163,8 @@ describe('misc', () => {
     expect(isSupportedExtension('/a/DJI_0001.MP4')).toBe(true);
     expect(isSupportedExtension('/a/song.FLAC')).toBe(true);
     expect(isSupportedExtension('/a/notes.txt')).toBe(false);
-    expect(isSupportedExtension('/a/photo.jpg')).toBe(false);
+    expect(isSupportedExtension('/a/photo.JPG')).toBe(true);
+    expect(isSupportedExtension('/a/sticker.png')).toBe(true);
+    expect(isSupportedExtension('/a/photo.heic')).toBe(false); // Chromium can't draw HEIC
   });
 });

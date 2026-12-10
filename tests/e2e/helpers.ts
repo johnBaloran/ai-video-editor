@@ -124,6 +124,14 @@ export function makeCard(root: string): void {
   run(['-f', 'lavfi', '-i', 'sine=frequency=220', '-t', '2', join(root, 'ambience.wav')]);
 }
 
+/** A 16:9 transparent PNG "sticker": the left half solid red, the right half fully transparent. */
+export function makeSticker(path: string): void {
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:s=640x360,format=rgba'],
+    ...['-vf', "geq=r='255':g='0':b='0':a='if(lt(X,W/2),255,0)'", '-frames:v', '1', path],
+  ]);
+}
+
 /** A phone-style vertical clip: landscape pixels with a 90° display rotation. */
 export function makeRotatedClip(path: string): void {
   const raw = `${path}.raw.mp4`;

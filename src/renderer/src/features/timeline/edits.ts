@@ -41,6 +41,9 @@ export interface SourceRange {
  * frames (the video rate, or the project rate for sound-only media); the result is in source
  * units (frames, or samples for sound-only media).
  */
+/** How long a still image is held when it's first placed on a timeline. */
+export const STILL_DEFAULT_SECONDS = 5;
+
 export function sourceRange(
   item: MediaItem,
   facts: MediaFacts,
@@ -50,6 +53,13 @@ export function sourceRange(
   const viewerRate = item.info.video?.frameRate ?? projectRate;
   const units = (frame: number): number =>
     convertFrames(toFrames(frame), viewerRate, facts.rate, 'floor');
+  if (facts.still === true) {
+    // A still has no in/out to mark: it's held for a default 5 seconds, then trimmed to taste.
+    return {
+      sourceIn: toFrames(0),
+      sourceOut: toFrames(Math.round((STILL_DEFAULT_SECONDS * facts.rate.num) / facts.rate.den)),
+    };
+  }
   const sourceIn = marks?.in === null || marks?.in === undefined ? 0 : units(marks.in);
   const sourceOut =
     marks?.out === null || marks?.out === undefined

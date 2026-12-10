@@ -282,6 +282,18 @@ function Player({
           <p className="text-sm text-red-300">
             The original file is missing. Relink it from the Inspector.
           </p>
+        ) : item.kind === 'image' ? (
+          <img
+            src={src}
+            alt={item.fileName}
+            draggable={false}
+            className="max-h-full max-w-full object-contain"
+            // A checkerboard behind the picture shows where a PNG is transparent.
+            style={{
+              backgroundImage: 'repeating-conic-gradient(#3a3a3a 0% 25%, #2a2a2a 0% 50%)',
+              backgroundSize: '16px 16px',
+            }}
+          />
         ) : (
           <video
             ref={videoRef}
