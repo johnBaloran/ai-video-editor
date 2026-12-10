@@ -14,7 +14,7 @@ import {
   activeSequence,
   getState,
   inform,
-  setViewerMode,
+  showSequenceInViewer,
   updateTimelineView,
 } from '../../state/store';
 import type { AppState } from '../../state/store';
@@ -56,7 +56,7 @@ export function splitAtPlayhead(
 }
 
 function seek(frame: number, limit: number): void {
-  setViewerMode('timeline');
+  showSequenceInViewer();
   updateTimelineView({ playing: false, playhead: Math.min(Math.max(0, frame), limit) });
 }
 
@@ -202,7 +202,7 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       if (duration === 0 || (action.type === 'play' && view.playing)) {
         return;
       }
-      setViewerMode('timeline');
+      showSequenceInViewer();
       if (view.playing) {
         updateTimelineView({ playing: false });
       } else {

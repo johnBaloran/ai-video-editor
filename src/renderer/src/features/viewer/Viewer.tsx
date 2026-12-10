@@ -2,12 +2,14 @@ import type { ReactElement } from 'react';
 
 import { setViewerMode, useAppState } from '../../state/store';
 import type { ViewerMode } from '../../state/store';
+import { ReferencePane } from '../compare/ReferencePane';
 import { ProgramViewer } from '../program/ProgramViewer';
 import { SourceViewer } from './SourceViewer';
 
 const TABS: readonly { readonly mode: ViewerMode; readonly label: string }[] = [
   { mode: 'source', label: 'Source' },
   { mode: 'timeline', label: 'Timeline' },
+  { mode: 'compare', label: 'Compare' },
 ];
 
 /** The viewer shows either a media item (Source) or the sequence (Timeline). */
@@ -36,7 +38,21 @@ export function Viewer(): ReactElement {
         ))}
       </div>
       <div className="min-h-0 flex-1">
-        {mode === 'source' ? <SourceViewer /> : <ProgramViewer />}
+        {mode === 'source' ? (
+          <SourceViewer />
+        ) : mode === 'timeline' ? (
+          <ProgramViewer />
+        ) : (
+          // Side by side: the reference follows the playhead slot by slot; play from either.
+          <div className="grid h-full grid-cols-2 gap-px bg-neutral-800">
+            <div className="min-w-0 bg-neutral-900">
+              <ReferencePane />
+            </div>
+            <div className="min-w-0 bg-neutral-900">
+              <ProgramViewer />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

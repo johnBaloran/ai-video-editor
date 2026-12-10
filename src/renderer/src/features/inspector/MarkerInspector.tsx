@@ -6,7 +6,12 @@ import { MARKER_COLOURS } from '../../../../shared/model/timeline';
 import type { Marker, SequenceTimeline } from '../../../../shared/model/timeline';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
-import { activeSequence, setViewerMode, updateTimelineView, useAppState } from '../../state/store';
+import {
+  activeSequence,
+  showSequenceInViewer,
+  updateTimelineView,
+  useAppState,
+} from '../../state/store';
 import { MARKER_CLASSES } from '../timeline/marker-colours';
 import { sendTimelineCommand } from '../timeline/run-action';
 
@@ -97,7 +102,7 @@ function MarkerDetails({
           type="button"
           className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
           onClick={() => {
-            setViewerMode('timeline');
+            showSequenceInViewer();
             updateTimelineView({ playing: false, playhead: marker.start });
           }}
         >

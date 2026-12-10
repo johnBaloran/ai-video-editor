@@ -12,7 +12,7 @@ import { applyEdit } from '../../state/actions';
 import {
   activeSequence,
   getState,
-  setViewerMode,
+  showSequenceInViewer,
   updateTimelineView,
   useAppState,
 } from '../../state/store';
@@ -340,7 +340,7 @@ function TimelineEditor({
       return;
     }
     // Scrubbing shows the sequence in the viewer and stops playback.
-    setViewerMode('timeline');
+    showSequenceInViewer();
     updateTimelineView({ playing: false });
     const setFrom = (clientX: number): void => {
       updateTimelineView({ playhead: xToFrame(contentX(clientX), live.current.view.pxPerFrame) });

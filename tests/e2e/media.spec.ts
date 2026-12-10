@@ -274,5 +274,23 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   await sendMenuAction(app, 'edit.undo');
   await expect(placed).toHaveCount(1);
 
+  // Compare: the reference follows the playhead slot by slot.
+  await page.getByRole('tab', { name: 'Compare' }).click();
+  const shotLabel = page.getByTestId('compare-shot');
+  await timeline.getByTestId('lane-V2').click({ position: { x: 2, y: 10 } });
+  await page.keyboard.press('Home');
+  await expect(shotLabel).toContainText('Shot 1 of 4');
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(shotLabel).toContainText('Shot 3 of 4');
+
+  // And it plays: from the start, the sequence and the reference advance together.
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'Play timeline' }).click();
+  await expect(shotLabel).toContainText('Shot 2 of 4', { timeout: 5_000 });
+  await page.getByRole('button', { name: 'Pause timeline' }).click();
+  const reference = page.getByTestId('compare-reference').locator('video');
+  expect(await reference.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.5);
+
   await app.close();
 });

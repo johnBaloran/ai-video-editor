@@ -46,7 +46,7 @@ const DEFAULT_TIMELINE_VIEW: TimelineView = {
   selectedMarkerId: null,
 };
 
-export type ViewerMode = 'source' | 'timeline';
+export type ViewerMode = 'source' | 'timeline' | 'compare';
 
 export interface AppState {
   /** False until the initial project:getCurrent call returns. */
@@ -253,12 +253,22 @@ export function setViewerMedia(mediaId: string | null): void {
   }));
 }
 
+/**
+ * Timeline actions (scrub, step, play) show the sequence: switch away from Source, but stay in
+ * Compare, which shows the sequence too.
+ */
+export function showSequenceInViewer(): void {
+  if (state.viewerMode === 'source') {
+    setViewerMode('timeline');
+  }
+}
+
 export function setViewerMode(viewerMode: ViewerMode): void {
   setState((previous) => ({
     ...previous,
     viewerMode,
     timelineView:
-      viewerMode === 'timeline'
+      viewerMode !== 'source'
         ? previous.timelineView
         : { ...previous.timelineView, playing: false },
   }));
