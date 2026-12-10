@@ -6,12 +6,16 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { writeTextFrames } from '../../src/main/export/export-service';
+import { renderChunked } from '../../src/main/export/chunked';
+import type { RunStep } from '../../src/main/export/chunked';
 import { buildExportGraph } from '../../src/main/export/graph';
 import type { ExportMedia } from '../../src/main/export/graph';
 import type { MediaTools } from '../../src/main/media/media-service';
 import { normaliseProbe, runFfprobe } from '../../src/main/media/probe';
 import { toFrames } from '../../src/shared/brand';
 import { applyLut, compileLut, NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
+import { appError } from '../../src/shared/errors';
+import { err, ok } from '../../src/shared/result';
 import type { ExportSettings } from '../../src/shared/export/settings';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import { NEUTRAL_AUDIO } from '../../src/shared/model/timeline';
@@ -443,4 +447,77 @@ describe('export through FFmpeg', () => {
     expect(sample(output, 32)[1]).toBeGreaterThan(200); // from item frame 15: green
     expect(sample(output, 45)[2]).toBeGreaterThan(200); // after it: blue again
   }, 60_000);
+});
+
+describe('chunked export with a render cache', () => {
+  const settings: ExportSettings = {
+    width: 320,
+    height: 180,
+    frameRate: { num: 30, den: 1 },
+    videoCodec: 'h264',
+    videoMbps: 8,
+    audioKbps: 192,
+    sampleRate: 48_000,
+    container: 'mp4',
+  };
+  const run: RunStep = (args) => {
+    try {
+      execFileSync(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...args]);
+      return Promise.resolve(ok(undefined));
+    } catch (caught) {
+      return Promise.resolve(
+        err(appError('INTERNAL', caught instanceof Error ? caught.message : 'failed')),
+      );
+    }
+  };
+  /** Built when used: the media map is only filled once the clips have been generated. */
+  const fingerprinted = (): Map<string, ExportMedia & { fingerprint: string }> =>
+    new Map([...media].map(([id, m]) => [id, { ...m, fingerprint: `${id}:1` }] as const));
+  // Ten seconds: red, then the pattern from frame 110 with a dissolve across ~120, then blue.
+  const timeline = (blueColour = NEUTRAL_COLOUR): SequenceTimeline =>
+    sequence([
+      clip(RED, V1, 0, 110),
+      clip(PATTERN, V1, 110, 100, {
+        sourceIn: toFrames(10),
+        transition: { kind: 'dissolve', duration: toFrames(20) },
+        // A flash straddling the 4-second mark: the chunk cut moves past it.
+        effects: [{ kind: 'flash' as const, at: toFrames(5), duration: toFrames(10), amount: 1 }],
+      }),
+      clip(BLUE, V1, 210, 90, { colour: blueColour }),
+      clip(RED, A1, 0, 300),
+    ]);
+
+  it('matches a whole render, reuses every chunk again, and re-renders only what changed', async () => {
+    const cacheDir = join(temp, 'render-cache');
+    const chunked = async (state: SequenceTimeline, name: string) =>
+      renderChunked({
+        sequence: state,
+        media: fingerprinted(),
+        settings,
+        output: join(temp, `${name}.mp4`),
+        cacheDir,
+        workDir: join(temp, `${name}-work`),
+        texts: new Map(),
+        run,
+        onProgress: () => undefined,
+      });
+    const first = await chunked(timeline(), 'chunked-1');
+    expect(first.ok && first.value.rendered).toBe(3);
+    const whole = render(timeline(), 'whole');
+    const out = join(temp, 'chunked-1.mp4');
+    expect(duration(out, 'v')).toBeCloseTo(10, 1);
+    expect(duration(out, 'a')).toBeCloseTo(10, 1);
+    for (const frame of [5, 100, 118, 125, 200, 250, 299]) {
+      const a = sample(out, frame);
+      const b = sample(whole, frame);
+      a.forEach((v, i) => {
+        expect(Math.abs(v - (b[i] ?? 0)), `frame ${String(frame)}`).toBeLessThan(6);
+      });
+    }
+    const again = await chunked(timeline(), 'chunked-2');
+    expect(again.ok && again.value).toEqual({ rendered: 0, reused: 3 });
+    // Grading the blue clip (frames 210–300) changes only the two chunks it appears in.
+    const graded = await chunked(timeline({ ...NEUTRAL_COLOUR, exposure: -1 }), 'chunked-3');
+    expect(graded.ok && graded.value).toEqual({ rendered: 2, reused: 1 });
+  }, 180_000);
 });

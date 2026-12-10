@@ -18,7 +18,7 @@ import type { JobQueue } from '../jobs/job-queue';
 import type { MediaTools } from '../media/media-service';
 import { getDerived, getMediaRecord } from '../media/media-repository';
 import type { ProjectService } from '../project/project-service';
-import { buildExportGraph } from './graph';
+import { renderChunked } from './chunked';
 import type { ExportMedia } from './graph';
 
 export interface ExportDeps {
@@ -93,7 +93,7 @@ export class ExportService {
     if (sequence.clips.length === 0 && sequence.texts.length === 0) {
       return err(appError('VALIDATION', 'The sequence is empty — there is nothing to export'));
     }
-    const media = new Map<string, ExportMedia>();
+    const media = new Map<string, ExportMedia & { readonly fingerprint: string }>();
     for (const clip of sequence.clips) {
       if (media.has(clip.mediaId)) {
         continue;
@@ -111,6 +111,8 @@ export class ExportService {
       }
       const denoised = getDerived(target.db, record.id, 'denoised');
       media.set(record.id, {
+        // Changes whenever the file does, so cached chunks of it are re-rendered.
+        fingerprint: `${record.contentHash}:${String(record.sizeBytes)}:${String(record.mtimeMs)}`,
         path: record.path,
         denoisedPath:
           denoised?.status === 'ready' && denoised.file !== null
@@ -139,36 +141,27 @@ export class ExportService {
           texts,
           rate.num / rate.den,
         );
-        const render = async (encoder: 'hardware' | 'software'): Promise<Result<void>> => {
-          const graph = buildExportGraph({
-            texts: textLists,
+        try {
+          // Picture in cached chunks (only changed ones re-render), sound in one pass, joined.
+          const result = await renderChunked({
             sequence,
             media,
             settings,
             output: partial,
-            lutDir,
+            cacheDir: join(dir, 'cache', 'render'),
+            workDir: lutDir,
             luts: (lutId) => getLut(db, lutId),
-            encoder,
-          });
-          for (const file of graph.files) {
-            mkdirSync(dirname(file.path), { recursive: true });
-            writeFileSync(file.path, file.content);
-          }
-          return runFfmpeg(tools.value.ffmpeg, graph.args, 'Export', {
-            signal: context.signal,
-            durationUs: Math.round(graph.durationSeconds * 1_000_000),
+            texts: textLists,
+            run: (args, durationSeconds, onProgress) =>
+              runFfmpeg(tools.value.ffmpeg, args, 'Export', {
+                signal: context.signal,
+                durationUs: Math.round(durationSeconds * 1_000_000),
+                onProgress,
+              }),
             onProgress: (fraction) => {
               context.progress(fraction);
             },
           });
-        };
-        try {
-          // VideoToolbox first; the software encoder if the hardware one can't do it.
-          let result = await render('hardware');
-          if (!result.ok && !context.signal.aborted) {
-            rmSync(partial, { force: true });
-            result = await render('software');
-          }
           if (!result.ok) {
             return result;
           }

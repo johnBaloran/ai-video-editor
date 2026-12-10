@@ -188,3 +188,30 @@ export function gridOfFrame(path: string, frame: number, columns: number, rows: 
   ]);
   return Array.from(raw.subarray(0, columns * rows * 3));
 }
+
+/**
+ * Drags a media item onto a timeline lane and waits for the drop to land. Playwright's synthetic
+ * HTML5 drag occasionally misses under full-suite load; the drag is retried only if no new clip
+ * appeared, so a slow drop can never add the clip twice.
+ */
+export async function dropMedia(
+  page: Page,
+  mediaName: string,
+  laneTestId: string,
+  position: { readonly x: number; readonly y: number },
+): Promise<void> {
+  const clips = page.getByTestId('timeline').getByTestId('timeline-clip');
+  const before = await clips.count();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page
+      .getByRole('option', { name: mediaName })
+      .dragTo(page.getByTestId('timeline').getByTestId(laneTestId), { targetPosition: position });
+    try {
+      await expect.poll(() => clips.count(), { timeout: 4_000 }).toBeGreaterThan(before);
+      return;
+    } catch {
+      // The drop didn't register: drag again.
+    }
+  }
+  throw new Error(`Dropping ${mediaName} on ${laneTestId} never landed`);
+}

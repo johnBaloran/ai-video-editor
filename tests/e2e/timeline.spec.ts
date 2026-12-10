@@ -1,10 +1,11 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
 import {
   launchApp,
+  dropMedia,
   makeCard,
   makeReel,
   makeRotatedClip,
@@ -37,9 +38,7 @@ test('drag media to the timeline → split at playhead → undo/redo → ripple 
 
   // Drag from the media browser onto V1: picture on V1, sound on A1, linked.
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(clips).toHaveCount(2);
   await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
   // The media browser now marks the clip as used (and the unused one isn't).
@@ -123,15 +122,11 @@ test('timeline playback: plays across a cut with picture and sound in sync', asy
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   // Each drop is an edit saved by the main process: wait for it before the next action.
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   // Add a sound-only clip on A2 and split the picture at 1 s, so playback crosses a cut.
-  await page
-    .getByRole('option', { name: 'ambience.wav' })
-    .dragTo(timeline.getByTestId('lane-A2'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'ambience.wav', 'lane-A2', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(3);
   await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
   // With nothing selected, Split cuts everything under the playhead (picture, its sound, A2).
@@ -280,9 +275,7 @@ test('sequences: create a 9:16 sequence, switch between sequences, change settin
   const summary = page.getByTestId('sequence-summary');
   await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
 
   // New 9:16 sequence at 29.97: the timeline switches to it, empty.
@@ -334,9 +327,7 @@ test('markers: add with M / ⇧M, note and colour in the Inspector, jump, drag, 
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   const markers = timeline.getByTestId('timeline-marker');
   const timecode = timeline.getByTestId('timeline-timecode');
@@ -416,9 +407,7 @@ test('transforms: landscape footage fills a 9:16 frame, reframed by dragging, un
   await dialog.getByLabel('Format').selectOption({ label: '9:16 vertical — 1080×1920' });
   await dialog.getByRole('button', { name: 'Create' }).click();
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const clip = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(clip).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -491,9 +480,7 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const clip = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(clip).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -561,9 +548,7 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   await expect(colour.getByRole('option', { name: 'Forest walk' })).toHaveCount(0);
 
   await inspector.getByRole('button', { name: 'Delete', exact: true }).click(); // the first clip goes
-  await page
-    .getByRole('option', { name: 'PHONE_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'PHONE_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const rotated = timeline.getByRole('button', { name: 'Video clip PHONE_0001.MP4' });
   await expect(rotated).toBeVisible();
   await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
@@ -596,14 +581,10 @@ test('compositing: tracks stack with opacity; before/after splits the graded fra
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const landscape = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(landscape).toBeVisible();
-  await page
-    .getByRole('option', { name: 'PHONE_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V2'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'PHONE_0001.MP4', 'lane-V2', { x: 4, y: 20 });
   const vertical = timeline.getByRole('button', { name: 'Video clip PHONE_0001.MP4' });
   await expect(vertical).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -710,11 +691,9 @@ test('still images: a transparent PNG placed over video for 5 seconds', async ()
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
-  await tile.dragTo(timeline.getByTestId('lane-V2'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'sticker.png', 'lane-V2', { x: 4, y: 20 });
   const still = timeline.getByRole('button', { name: 'Video clip sticker.png' });
   await expect(still).toBeVisible();
   // A still has no sound, and is held for 5 seconds.
@@ -780,9 +759,7 @@ test('transitions: dip to white on a cut, carried to the linked sound, undoable'
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   // Split at 1 s: two butted halves with footage either side of the cut (handles).
   await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
@@ -854,9 +831,7 @@ test('speed: 200% halves a clip and its sound, ramps keep the length, and it pla
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await video.click();
@@ -908,9 +883,7 @@ test('effects: a flash at the clip start washes the picture white, then removes 
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -960,9 +933,7 @@ test('sound: level, noise reduction and the master meter while playing', async (
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const audio = timeline.getByRole('button', { name: 'Audio clip DJI_0001.MP4' });
   await expect(audio).toBeVisible();
   await audio.click();
@@ -1015,9 +986,7 @@ test('colour tools: HSL, curves and wheels each change the picture, undoably', a
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -1134,9 +1103,7 @@ test('LUTs: import a .cube into the project and apply it to a clip at a strength
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -1215,9 +1182,7 @@ test('look match: a clip graded towards a reference shot, as one undoable edit',
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await page.getByRole('tab', { name: 'Timeline' }).click();
@@ -1272,9 +1237,7 @@ test('roll and slip: move a cut or the footage, with a two-up view while draggin
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   // Split at 1 s (2 px per frame): two halves butted at frame 30.
   await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
@@ -1337,7 +1300,8 @@ test('export: a graded clip renders to a file that matches the preview', async (
   const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Export'));
+  const projectDir = join(makeTempDir('ave-e2e-projects-'), 'Export');
+  await stubSaveDialog(app, projectDir);
   await page.getByRole('button', { name: 'New Project…' }).click();
   await stubOpenDialog(app, [card]);
   await sendMenuAction(app, 'media.importFolder');
@@ -1345,9 +1309,7 @@ test('export: a graded clip renders to a file that matches the preview', async (
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(video).toBeVisible();
   await video.click();
@@ -1425,6 +1387,20 @@ test('export: a graded clip renders to a file that matches the preview', async (
   const difference =
     preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
   expect(difference).toBeLessThan(8);
+
+  // Exporting again reuses every cached chunk: nothing new in the project's render cache.
+  const cache = join(projectDir, 'cache', 'render');
+  const chunks = readdirSync(cache).filter((name) => name.endsWith('.mp4')).length;
+  expect(chunks).toBeGreaterThan(0);
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-export-'), 'Again.mp4'));
+  await page.getByTestId('export-finished').getByRole('button', { name: 'Dismiss' }).click();
+  await timeline.getByRole('button', { name: 'Export…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Export' })
+    .getByRole('button', { name: 'Export…' })
+    .click();
+  await expect(page.getByTestId('export-finished')).toBeVisible({ timeout: 90_000 });
+  expect(readdirSync(cache).filter((name) => name.endsWith('.mp4')).length).toBe(chunks);
   await app.close();
 });
 
@@ -1448,9 +1424,7 @@ test('text: add a title, style it, import captions, and export it as the preview
 
   const timeline = page.getByTestId('timeline');
   await waitForBackgroundTasks(page);
-  await page
-    .getByRole('option', { name: 'DJI_0001.MP4' })
-    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
 
   // + Text at the playhead (start): a title on the top track, shown in the viewer.

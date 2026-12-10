@@ -44,6 +44,10 @@ export interface GraphInput {
   readonly encoder: 'hardware' | 'software';
   /** Each text item's ffconcat list of app-drawn pictures (see writeTextFrames). */
   readonly texts?: ReadonlyMap<string, string>;
+  /** Frames of a text item's pictures to skip (a chunk that starts partway through it). */
+  readonly textOffsets?: ReadonlyMap<string, number>;
+  /** Render the picture, the sound, or both (chunked export renders them separately). */
+  readonly parts?: 'both' | 'video' | 'audio';
 }
 
 export interface ExportGraph {
@@ -119,397 +123,424 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
   const label = (prefix: string): string => `${prefix}${String(labels++)}`;
   const seconds = (frames: number): number => frames / fpsValue;
 
-  // --- picture ------------------------------------------------------------------------------
-  const base = addInput([
-    '-f',
-    'lavfi',
-    '-i',
-    `color=c=black:s=${String(W)}x${String(H)}:r=${fps}:d=${num(totalSeconds)}`,
-  ]);
-  let composite = label('base');
-  filters.push(`[${String(base)}:v]format=gbrap[${composite}]`);
-
-  const hlgCube = `${input.lutDir}/hlg-to-rec709.cube`;
-  let hlgWritten = false;
-  const gradeCubes = new Map<string, string>();
-
-  const videoTracks = sequence.tracks
-    .filter((track) => track.kind === 'video' && !track.hidden)
-    .sort((a, b) => a.index - b.index);
-  for (const track of videoTracks) {
-    for (const run of runsOf(sequence, track)) {
-      let stream: string | null = null;
-      let streamFrames = 0;
-      for (const [index, clip] of run.clips.entries()) {
-        const media = input.media.get(clip.mediaId);
-        if (media === undefined) {
-          continue;
-        }
-        const { pre, post } = handles(run, index);
-        const length = pre + clip.duration + post;
-        const clipStream = videoClip(clip, media, pre, length);
-        if (stream === null) {
-          stream = clipStream;
-          streamFrames = length;
-          continue;
-        }
-        // The transition into this clip, overlapping the previous clip's tail.
-        const transition = clip.transition;
-        if (transition === undefined) {
-          continue;
-        }
-        const out = label('x');
-        filters.push(
-          `[${stream}][${clipStream}]xfade=transition=custom:duration=${num(seconds(transition.duration))}:offset=${num(seconds(streamFrames - transition.duration))}:expr='${transitionExpr(transition.kind)}'[${out}]`,
-        );
-        stream = out;
-        streamFrames = streamFrames - transition.duration + length;
-      }
-      if (stream === null) {
-        continue;
-      }
-      const first = run.clips[0];
-      const startFrame = first === undefined ? 0 : first.start;
-      const placed = label('at');
-      filters.push(`[${stream}]setpts=PTS+${num(seconds(startFrame))}/TB[${placed}]`);
-      const next = label('comp');
-      filters.push(`[${composite}][${placed}]overlay=eof_action=pass:format=gbrp[${next}]`);
-      composite = next;
-    }
-    // Text on this track, above its video (drawn by the app, so it matches the preview).
-    for (const item of sequence.texts) {
-      const list = input.texts?.get(item.id);
-      if (item.trackId !== track.id || list === undefined) {
-        continue;
-      }
-      const index = addInput(['-f', 'concat', '-safe', '0', '-i', list]);
-      const text = label('txt');
-      filters.push(
-        `[${String(index)}:v]fps=${fps}:round=down,trim=end_frame=${String(item.duration)},setpts=N/(${fps})/TB,format=gbrap,setpts=PTS+${num(seconds(item.start))}/TB[${text}]`,
-      );
-      const next = label('comp');
-      filters.push(`[${composite}][${text}]overlay=eof_action=pass:format=gbrp[${next}]`);
-      composite = next;
-    }
-  }
-
-  // To the output size (letterboxed if the shape differs) and Rec.709 4:2:0.
-  const scaled =
-    settings.width === W && settings.height === H
-      ? ''
-      : `scale=${String(settings.width)}:${String(settings.height)}:force_original_aspect_ratio=decrease,pad=${String(settings.width)}:${String(settings.height)}:(ow-iw)/2:(oh-ih)/2:color=black,`;
-  filters.push(
-    `[${composite}]trim=end_frame=${String(Math.max(1, totalFrames))},${scaled}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]`,
-  );
-
-  /** One clip as a full-frame transparent canvas stream of `length` frames. */
-  function videoClip(clip: Clip, media: ExportMedia, pre: number, length: number): string {
-    const video = media.info.video;
-    const still = media.facts.still === true;
-    const sourceRate = media.facts.rate;
-    const startSeconds =
-      framesToSeconds(clip.sourceIn, sourceRate) + playedFrames(clip.speed, -pre) / fpsValue;
-    const spanSeconds =
-      (playedFrames(clip.speed, clip.duration + (length - pre - clip.duration)) -
-        playedFrames(clip.speed, -pre)) /
-        fpsValue +
-      0.5;
-    const index = still
-      ? addInput([
-          '-loop',
-          '1',
-          '-framerate',
-          fps,
-          '-t',
-          num(seconds(length) + 0.5),
-          '-i',
-          media.path,
-        ])
-      : addInput(['-ss', num(Math.max(0, startSeconds)), '-t', num(spanSeconds), '-i', media.path]);
-    const chain: string[] = [`[${String(index)}:v]`];
-    const steps: string[] = [];
-    steps.push(speedFilter(clip, pre, length));
-    // round=down: a sequence frame shows the source frame at or before it, as the preview does.
-    steps.push(`fps=${fps}:round=down`, `trim=end_frame=${String(length)}`, `setpts=N/(${fps})/TB`);
-    // YUV → RGB with the source's matrix, in planar float (as for the preview's LUT parity).
-    const hlg = video?.colorTransfer === 'arib-std-b67';
-    steps.push(
-      `scale=in_color_matrix=${video === null ? 'bt709' : sourceMatrix(video)}:in_range=tv`,
-      'format=gbrapf32le',
-    );
-    if (hlg) {
-      if (!hlgWritten) {
-        files.push({ path: hlgCube, content: cubeFile(sampleLut(hlgToRec709)) });
-        hlgWritten = true;
-      }
-      steps.push(`lut3d=file=${escapeFilterValue(hlgCube)}:interp=trilinear`);
-    }
-    if (clip.colour !== undefined && !isNeutral(clip.colour)) {
-      const key = JSON.stringify(clip.colour);
-      let cube = gradeCubes.get(key);
-      if (cube === undefined) {
-        cube = `${input.lutDir}/grade-${String(gradeCubes.size + 1)}.cube`;
-        gradeCubes.set(key, cube);
-        files.push({
-          path: cube,
-          content: cubeFile(compileLut(clip.colour, undefined, input.luts)),
-        });
-      }
-      steps.push(`lut3d=file=${escapeFilterValue(cube)}:interp=trilinear`);
-    }
-    steps.push('format=gbrap');
-    // Placed by the clip's transform (the same maths as the preview); overhang is cropped.
-    const size = video === null ? { width: W, height: H } : displaySize(video);
-    const rect = placement(size, { width: W, height: H }, clip.transform);
-    steps.push(
-      `scale=${String(Math.max(2, Math.round(rect.width)))}:${String(Math.max(2, Math.round(rect.height)))}`,
-    );
-    const blurIn = effectBlurSteps(clip.effects, pre, W);
-    steps.push(...blurIn);
-    const flash = effectFlash(clip.effects, pre);
-    if (flash !== null) {
-      steps.push(flash);
-    }
-    const opacity = clip.opacity ?? 1;
-    if (opacity < 1) {
-      steps.push(`colorchannelmixer=aa=${num(opacity)}`);
-    }
-    const picture = label('pic');
-    filters.push(`${chain.join('')}${steps.join(',')}[${picture}]`);
-    const canvas = label('cv');
-    filters.push(
-      `color=c=black@0:s=${String(W)}x${String(H)}:r=${fps}:d=${num(seconds(length))},format=gbrap[${canvas}]`,
-    );
-    const placedClip = label('clip');
-    filters.push(
-      `[${canvas}][${picture}]overlay=x=${num(rect.left)}:y=${num(rect.top)}:format=gbrp:eof_action=pass,trim=end_frame=${String(length)}${zoomEffects(clip.effects, pre, W, H, fps)},fps=${fps},setpts=N/(${fps})/TB[${placedClip}]`,
-    );
-    return placedClip;
-  }
-
-  /** Speed: constant → scaled timestamps; a ramp → the inverse of its played-frames curve. */
-  function speedFilter(clip: Clip, pre: number, length: number): string {
-    const speed = clip.speed;
-    if (speed === undefined) {
-      return 'setpts=PTS-STARTPTS';
-    }
-    const [first] = speed.keys;
-    if (speed.keys.length === 1 && first !== undefined) {
-      return `setpts=(PTS-STARTPTS)/${num(first.speed)}`;
-    }
-    // Breakpoints (source seconds → output seconds), joined linearly.
-    const origin = playedFrames(speed, -pre);
-    const step = Math.max(1, Math.ceil(length / 48));
-    const points: { source: number; out: number }[] = [];
-    for (let frame = 0; frame <= length + step; frame += step) {
-      points.push({
-        source: (playedFrames(speed, frame - pre) - origin) / fpsValue,
-        out: frame / fpsValue,
-      });
-    }
-    let expr = num(points[points.length - 1]?.out ?? 0);
-    for (let i = points.length - 2; i >= 0; i--) {
-      const a = points[i];
-      const b = points[i + 1];
-      if (a === undefined || b === undefined || b.source <= a.source) {
-        continue;
-      }
-      const slope = (b.out - a.out) / (b.source - a.source);
-      expr = `if(lt(T,${num(b.source)}),${num(a.out)}+(T-${num(a.source)})*${num(slope)},${expr})`;
-    }
-    return `setpts='(${expr})/TB'`;
-  }
-
-  // --- sound --------------------------------------------------------------------------------
-  const audioStreams: { label: string; ducking: number; trackId: string }[] = [];
-  const audioTracks = sequence.tracks.filter((track) => track.kind === 'audio' && !track.muted);
-  for (const track of audioTracks) {
-    for (const run of runsOf(sequence, track)) {
-      let stream: string | null = null;
-      let ducking = 0;
-      for (const [index, clip] of run.clips.entries()) {
-        const media = input.media.get(clip.mediaId);
-        if (media === undefined || media.info.audio === null) {
-          continue;
-        }
-        const { pre, post } = handles(run, index);
-        const length = pre + clip.duration + post;
-        ducking = Math.max(ducking, clip.audio?.duckDb ?? 0);
-        const clipStream = audioClip(clip, media, pre, length);
-        if (stream === null) {
-          stream = clipStream;
-          continue;
-        }
-        if (clip.transition === undefined) {
-          continue;
-        }
-        const out = label('ax');
-        filters.push(
-          `[${stream}][${clipStream}]acrossfade=d=${num(seconds(clip.transition.duration))}:c1=qsin:c2=qsin[${out}]`,
-        );
-        stream = out;
-      }
-      if (stream === null) {
-        continue;
-      }
-      const first = run.clips[0];
-      const delayed = label('ad');
-      const delayMs = Math.round(seconds(first?.start ?? 0) * 1000);
-      filters.push(`[${stream}]adelay=delays=${String(delayMs)}:all=1[${delayed}]`);
-      audioStreams.push({ label: delayed, ducking, trackId: track.id });
-    }
-  }
-
-  function audioClip(clip: Clip, media: ExportMedia, pre: number, length: number): string {
-    const sourceRate = media.facts.rate;
-    const startSeconds =
-      framesToSeconds(clip.sourceIn, sourceRate) + playedFrames(clip.speed, -pre) / fpsValue;
-    const spanSeconds =
-      (playedFrames(clip.speed, length - pre) - playedFrames(clip.speed, -pre)) / fpsValue + 0.5;
-    // Noise reduction: the cleaned copy is the input (the same file the preview plays).
-    const source = clip.audio?.denoise === true ? (media.denoisedPath ?? media.path) : media.path;
-    const index = addInput([
-      '-ss',
-      num(Math.max(0, startSeconds)),
-      '-t',
-      num(spanSeconds),
-      '-i',
-      source,
-    ]);
-    const steps = ['asetpts=PTS-STARTPTS'];
-    const averageSpeed =
-      clip.speed === undefined ? 1 : playedFrames(clip.speed, clip.duration) / clip.duration;
-    steps.push(...atempo(averageSpeed));
-    steps.push(
-      `aresample=${String(settings.sampleRate)}`,
-      'aformat=channel_layouts=stereo',
-      `atrim=end=${num(seconds(length))}`,
-      'asetpts=PTS-STARTPTS',
-    );
-    const audio = clip.audio;
-    if (audio !== undefined) {
-      steps.push(`volume=volume='${gainExpr(audio, pre, clip.duration)}':eval=frame`);
-      if (audio.eq.low !== 0) {
-        steps.push(`lowshelf=f=120:g=${num(audio.eq.low)}`);
-      }
-      if (audio.eq.mid !== 0) {
-        steps.push(`equalizer=f=1000:t=q:w=0.9:g=${num(audio.eq.mid)}`);
-      }
-      if (audio.eq.high !== 0) {
-        steps.push(`highshelf=f=8000:g=${num(audio.eq.high)}`);
-      }
-    }
-    const out = label('a');
-    filters.push(`[${String(index)}:a]${steps.join(',')}[${out}]`);
-    return out;
-  }
-
-  /** Clip level over time: gain + level keyframes (dB), with equal-power fades. */
-  function gainExpr(audio: AudioParams, pre: number, duration: number): string {
-    const frame = `(t*${num(fpsValue)}-${String(pre)})`;
-    let keys = '0';
-    const sorted = [...audio.keys].sort((a, b) => a.frame - b.frame);
-    const last = sorted[sorted.length - 1];
-    if (last !== undefined) {
-      keys = num(last.gainDb);
-      for (let i = sorted.length - 2; i >= 0; i--) {
-        const a = sorted[i];
-        const b = sorted[i + 1];
-        if (a === undefined || b === undefined) {
-          continue;
-        }
-        keys = `if(lt(${frame},${String(b.frame)}),${num(a.gainDb)}+(${frame}-${String(a.frame)})*${num((b.gainDb - a.gainDb) / (b.frame - a.frame))},${keys})`;
-      }
-      const firstKey = sorted[0];
-      if (firstKey !== undefined) {
-        keys = `if(lt(${frame},${String(firstKey.frame)}),${num(firstKey.gainDb)},${keys})`;
-      }
-    }
-    const level = `pow(10,(${num(audio.gainDb)}+${keys})/20)`;
-    const fadeIn =
-      audio.fadeIn > 0
-        ? `if(lt(${frame},${String(audio.fadeIn)}),sin(max(0,(${frame}+0.5)/${String(audio.fadeIn)})*PI/2),1)`
-        : '1';
-    const fadeOut =
-      audio.fadeOut > 0
-        ? `if(lte(${String(duration)}-${frame},${String(audio.fadeOut)}),sin(max(0,(${String(duration)}-${frame}-0.5)/${String(audio.fadeOut)})*PI/2),1)`
-        : '1';
-    return `${level}*${fadeIn}*${fadeOut}`;
-  }
-
-  // Mix: ducking tracks are compressed by the rest; then everything is summed (no normalising).
-  let mixed: string;
-  if (audioStreams.length === 0) {
-    const silence = addInput([
+  const parts = input.parts ?? 'both';
+  if (parts !== 'audio') {
+    // --- picture ------------------------------------------------------------------------------
+    const base = addInput([
       '-f',
       'lavfi',
       '-i',
-      `anullsrc=r=${String(settings.sampleRate)}:cl=stereo`,
+      `color=c=black:s=${String(W)}x${String(H)}:r=${fps}:d=${num(totalSeconds)}`,
     ]);
-    mixed = `${String(silence)}:a`;
-  } else {
-    const ducked = audioStreams.filter((stream) => stream.ducking > 0);
-    const others = audioStreams.filter((stream) => stream.ducking === 0);
-    let parts: string[];
-    if (ducked.length > 0 && others.length > 0) {
-      const [forMix, forKey] = [label('omx'), label('omk')];
-      filters.push(
-        `${others.map((s) => `[${s.label}]`).join('')}amix=inputs=${String(others.length)}:normalize=0:duration=longest,asplit=2[${forMix}][${forKey}]`,
-      );
-      parts = [forMix];
-      const duckMix = label('dm');
-      const depth = Math.max(...ducked.map((stream) => stream.ducking));
-      // Lowers the ducked tracks by about `depth` dB under typical speech (−20 dBFS).
-      const ratio = 1 / Math.max(0.05, 1 - depth / 25);
-      filters.push(
-        `${ducked.map((s) => `[${s.label}]`).join('')}amix=inputs=${String(ducked.length)}:normalize=0:duration=longest[${duckMix}]`,
-      );
-      const duckedOut = label('do');
-      filters.push(
-        `[${duckMix}][${forKey}]sidechaincompress=threshold=0.0056:ratio=${num(Math.min(20, ratio))}:attack=20:release=250[${duckedOut}]`,
-      );
-      parts.push(duckedOut);
-    } else {
-      parts = audioStreams.map((stream) => stream.label);
-    }
-    const out = label('mix');
-    filters.push(
-      `${parts.map((part) => `[${part}]`).join('')}amix=inputs=${String(parts.length)}:normalize=0:duration=longest[${out}]`,
-    );
-    mixed = out;
-  }
-  filters.push(
-    `[${mixed}]apad=whole_dur=${num(totalSeconds)},atrim=end=${num(totalSeconds)},aresample=${String(settings.sampleRate)}[aout]`,
-  );
+    let composite = label('base');
+    filters.push(`[${String(base)}:v]format=gbrap[${composite}]`);
 
+    const hlgCube = `${input.lutDir}/hlg-to-rec709.cube`;
+    let hlgWritten = false;
+    const gradeCubes = new Map<string, string>();
+
+    const videoTracks = sequence.tracks
+      .filter((track) => track.kind === 'video' && !track.hidden)
+      .sort((a, b) => a.index - b.index);
+    for (const track of videoTracks) {
+      for (const run of runsOf(sequence, track)) {
+        let stream: string | null = null;
+        let streamFrames = 0;
+        for (const [index, clip] of run.clips.entries()) {
+          const media = input.media.get(clip.mediaId);
+          if (media === undefined) {
+            continue;
+          }
+          const { pre, post } = handles(run, index);
+          const length = pre + clip.duration + post;
+          const clipStream = videoClip(clip, media, pre, length);
+          if (stream === null) {
+            stream = clipStream;
+            streamFrames = length;
+            continue;
+          }
+          // The transition into this clip, overlapping the previous clip's tail.
+          const transition = clip.transition;
+          if (transition === undefined) {
+            continue;
+          }
+          const out = label('x');
+          filters.push(
+            `[${stream}][${clipStream}]xfade=transition=custom:duration=${num(seconds(transition.duration))}:offset=${num(seconds(streamFrames - transition.duration))}:expr='${transitionExpr(transition.kind)}'[${out}]`,
+          );
+          stream = out;
+          streamFrames = streamFrames - transition.duration + length;
+        }
+        if (stream === null) {
+          continue;
+        }
+        const first = run.clips[0];
+        const startFrame = first === undefined ? 0 : first.start;
+        const placed = label('at');
+        filters.push(`[${stream}]setpts=PTS+${num(seconds(startFrame))}/TB[${placed}]`);
+        const next = label('comp');
+        filters.push(`[${composite}][${placed}]overlay=eof_action=pass:format=gbrp[${next}]`);
+        composite = next;
+      }
+      // Text on this track, above its video (drawn by the app, so it matches the preview).
+      for (const item of sequence.texts) {
+        const list = input.texts?.get(item.id);
+        if (item.trackId !== track.id || list === undefined) {
+          continue;
+        }
+        const index = addInput(['-f', 'concat', '-safe', '0', '-i', list]);
+        const text = label('txt');
+        const skip = input.textOffsets?.get(item.id) ?? 0;
+        filters.push(
+          `[${String(index)}:v]fps=${fps}:round=down,trim=start_frame=${String(skip)}:end_frame=${String(skip + item.duration)},setpts=N/(${fps})/TB,format=gbrap,setpts=PTS+${num(seconds(item.start))}/TB[${text}]`,
+        );
+        const next = label('comp');
+        filters.push(`[${composite}][${text}]overlay=eof_action=pass:format=gbrp[${next}]`);
+        composite = next;
+      }
+    }
+
+    // To the output size (letterboxed if the shape differs) and Rec.709 4:2:0.
+    const scaled =
+      settings.width === W && settings.height === H
+        ? ''
+        : `scale=${String(settings.width)}:${String(settings.height)}:force_original_aspect_ratio=decrease,pad=${String(settings.width)}:${String(settings.height)}:(ow-iw)/2:(oh-ih)/2:color=black,`;
+    filters.push(
+      `[${composite}]trim=end_frame=${String(Math.max(1, totalFrames))},${scaled}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]`,
+    );
+
+    /** One clip as a full-frame transparent canvas stream of `length` frames. */
+    function videoClip(clip: Clip, media: ExportMedia, pre: number, length: number): string {
+      const video = media.info.video;
+      const still = media.facts.still === true;
+      const sourceRate = media.facts.rate;
+      const startSeconds =
+        framesToSeconds(clip.sourceIn, sourceRate) + playedFrames(clip.speed, -pre) / fpsValue;
+      const spanSeconds =
+        (playedFrames(clip.speed, clip.duration + (length - pre - clip.duration)) -
+          playedFrames(clip.speed, -pre)) /
+          fpsValue +
+        0.5;
+      const index = still
+        ? addInput([
+            '-loop',
+            '1',
+            '-framerate',
+            fps,
+            '-t',
+            num(seconds(length) + 0.5),
+            '-i',
+            media.path,
+          ])
+        : addInput([
+            '-ss',
+            num(Math.max(0, startSeconds)),
+            '-t',
+            num(spanSeconds),
+            '-i',
+            media.path,
+          ]);
+      const chain: string[] = [`[${String(index)}:v]`];
+      const steps: string[] = [];
+      steps.push(speedFilter(clip, pre, length));
+      // round=down: a sequence frame shows the source frame at or before it, as the preview does.
+      steps.push(
+        `fps=${fps}:round=down`,
+        `trim=end_frame=${String(length)}`,
+        `setpts=N/(${fps})/TB`,
+      );
+      // YUV → RGB with the source's matrix, in planar float (as for the preview's LUT parity).
+      const hlg = video?.colorTransfer === 'arib-std-b67';
+      steps.push(
+        `scale=in_color_matrix=${video === null ? 'bt709' : sourceMatrix(video)}:in_range=tv`,
+        'format=gbrapf32le',
+      );
+      if (hlg) {
+        if (!hlgWritten) {
+          files.push({ path: hlgCube, content: cubeFile(sampleLut(hlgToRec709)) });
+          hlgWritten = true;
+        }
+        steps.push(`lut3d=file=${escapeFilterValue(hlgCube)}:interp=trilinear`);
+      }
+      if (clip.colour !== undefined && !isNeutral(clip.colour)) {
+        const key = JSON.stringify(clip.colour);
+        let cube = gradeCubes.get(key);
+        if (cube === undefined) {
+          cube = `${input.lutDir}/grade-${String(gradeCubes.size + 1)}.cube`;
+          gradeCubes.set(key, cube);
+          files.push({
+            path: cube,
+            content: cubeFile(compileLut(clip.colour, undefined, input.luts)),
+          });
+        }
+        steps.push(`lut3d=file=${escapeFilterValue(cube)}:interp=trilinear`);
+      }
+      steps.push('format=gbrap');
+      // Placed by the clip's transform (the same maths as the preview); overhang is cropped.
+      const size = video === null ? { width: W, height: H } : displaySize(video);
+      const rect = placement(size, { width: W, height: H }, clip.transform);
+      steps.push(
+        `scale=${String(Math.max(2, Math.round(rect.width)))}:${String(Math.max(2, Math.round(rect.height)))}`,
+      );
+      const blurIn = effectBlurSteps(clip.effects, pre, W);
+      steps.push(...blurIn);
+      const flash = effectFlash(clip.effects, pre);
+      if (flash !== null) {
+        steps.push(flash);
+      }
+      const opacity = clip.opacity ?? 1;
+      if (opacity < 1) {
+        steps.push(`colorchannelmixer=aa=${num(opacity)}`);
+      }
+      const picture = label('pic');
+      filters.push(`${chain.join('')}${steps.join(',')}[${picture}]`);
+      const canvas = label('cv');
+      filters.push(
+        `color=c=black@0:s=${String(W)}x${String(H)}:r=${fps}:d=${num(seconds(length))},format=gbrap[${canvas}]`,
+      );
+      const placedClip = label('clip');
+      filters.push(
+        `[${canvas}][${picture}]overlay=x=${num(rect.left)}:y=${num(rect.top)}:format=gbrp:eof_action=pass,trim=end_frame=${String(length)}${zoomEffects(clip.effects, pre, W, H, fps)},fps=${fps},setpts=N/(${fps})/TB[${placedClip}]`,
+      );
+      return placedClip;
+    }
+
+    /** Speed: constant → scaled timestamps; a ramp → the inverse of its played-frames curve. */
+    function speedFilter(clip: Clip, pre: number, length: number): string {
+      const speed = clip.speed;
+      if (speed === undefined) {
+        return 'setpts=PTS-STARTPTS';
+      }
+      const [first] = speed.keys;
+      if (speed.keys.length === 1 && first !== undefined) {
+        return `setpts=(PTS-STARTPTS)/${num(first.speed)}`;
+      }
+      // Breakpoints (source seconds → output seconds), joined linearly.
+      const origin = playedFrames(speed, -pre);
+      const step = Math.max(1, Math.ceil(length / 48));
+      const points: { source: number; out: number }[] = [];
+      for (let frame = 0; frame <= length + step; frame += step) {
+        points.push({
+          source: (playedFrames(speed, frame - pre) - origin) / fpsValue,
+          out: frame / fpsValue,
+        });
+      }
+      let expr = num(points[points.length - 1]?.out ?? 0);
+      for (let i = points.length - 2; i >= 0; i--) {
+        const a = points[i];
+        const b = points[i + 1];
+        if (a === undefined || b === undefined || b.source <= a.source) {
+          continue;
+        }
+        const slope = (b.out - a.out) / (b.source - a.source);
+        expr = `if(lt(T,${num(b.source)}),${num(a.out)}+(T-${num(a.source)})*${num(slope)},${expr})`;
+      }
+      return `setpts='(${expr})/TB'`;
+    }
+  }
+  if (parts !== 'video') {
+    // --- sound --------------------------------------------------------------------------------
+    const audioStreams: { label: string; ducking: number; trackId: string }[] = [];
+    const audioTracks = sequence.tracks.filter((track) => track.kind === 'audio' && !track.muted);
+    for (const track of audioTracks) {
+      for (const run of runsOf(sequence, track)) {
+        let stream: string | null = null;
+        let ducking = 0;
+        for (const [index, clip] of run.clips.entries()) {
+          const media = input.media.get(clip.mediaId);
+          if (media === undefined || media.info.audio === null) {
+            continue;
+          }
+          const { pre, post } = handles(run, index);
+          const length = pre + clip.duration + post;
+          ducking = Math.max(ducking, clip.audio?.duckDb ?? 0);
+          const clipStream = audioClip(clip, media, pre, length);
+          if (stream === null) {
+            stream = clipStream;
+            continue;
+          }
+          if (clip.transition === undefined) {
+            continue;
+          }
+          const out = label('ax');
+          filters.push(
+            `[${stream}][${clipStream}]acrossfade=d=${num(seconds(clip.transition.duration))}:c1=qsin:c2=qsin[${out}]`,
+          );
+          stream = out;
+        }
+        if (stream === null) {
+          continue;
+        }
+        const first = run.clips[0];
+        const delayed = label('ad');
+        const delayMs = Math.round(seconds(first?.start ?? 0) * 1000);
+        filters.push(`[${stream}]adelay=delays=${String(delayMs)}:all=1[${delayed}]`);
+        audioStreams.push({ label: delayed, ducking, trackId: track.id });
+      }
+    }
+
+    function audioClip(clip: Clip, media: ExportMedia, pre: number, length: number): string {
+      const sourceRate = media.facts.rate;
+      const startSeconds =
+        framesToSeconds(clip.sourceIn, sourceRate) + playedFrames(clip.speed, -pre) / fpsValue;
+      const spanSeconds =
+        (playedFrames(clip.speed, length - pre) - playedFrames(clip.speed, -pre)) / fpsValue + 0.5;
+      // Noise reduction: the cleaned copy is the input (the same file the preview plays).
+      const source = clip.audio?.denoise === true ? (media.denoisedPath ?? media.path) : media.path;
+      const index = addInput([
+        '-ss',
+        num(Math.max(0, startSeconds)),
+        '-t',
+        num(spanSeconds),
+        '-i',
+        source,
+      ]);
+      const steps = ['asetpts=PTS-STARTPTS'];
+      const averageSpeed =
+        clip.speed === undefined ? 1 : playedFrames(clip.speed, clip.duration) / clip.duration;
+      steps.push(...atempo(averageSpeed));
+      steps.push(
+        `aresample=${String(settings.sampleRate)}`,
+        'aformat=channel_layouts=stereo',
+        `atrim=end=${num(seconds(length))}`,
+        'asetpts=PTS-STARTPTS',
+      );
+      const audio = clip.audio;
+      if (audio !== undefined) {
+        steps.push(`volume=volume='${gainExpr(audio, pre, clip.duration)}':eval=frame`);
+        if (audio.eq.low !== 0) {
+          steps.push(`lowshelf=f=120:g=${num(audio.eq.low)}`);
+        }
+        if (audio.eq.mid !== 0) {
+          steps.push(`equalizer=f=1000:t=q:w=0.9:g=${num(audio.eq.mid)}`);
+        }
+        if (audio.eq.high !== 0) {
+          steps.push(`highshelf=f=8000:g=${num(audio.eq.high)}`);
+        }
+      }
+      const out = label('a');
+      filters.push(`[${String(index)}:a]${steps.join(',')}[${out}]`);
+      return out;
+    }
+
+    /** Clip level over time: gain + level keyframes (dB), with equal-power fades. */
+    function gainExpr(audio: AudioParams, pre: number, duration: number): string {
+      const frame = `(t*${num(fpsValue)}-${String(pre)})`;
+      let keys = '0';
+      const sorted = [...audio.keys].sort((a, b) => a.frame - b.frame);
+      const last = sorted[sorted.length - 1];
+      if (last !== undefined) {
+        keys = num(last.gainDb);
+        for (let i = sorted.length - 2; i >= 0; i--) {
+          const a = sorted[i];
+          const b = sorted[i + 1];
+          if (a === undefined || b === undefined) {
+            continue;
+          }
+          keys = `if(lt(${frame},${String(b.frame)}),${num(a.gainDb)}+(${frame}-${String(a.frame)})*${num((b.gainDb - a.gainDb) / (b.frame - a.frame))},${keys})`;
+        }
+        const firstKey = sorted[0];
+        if (firstKey !== undefined) {
+          keys = `if(lt(${frame},${String(firstKey.frame)}),${num(firstKey.gainDb)},${keys})`;
+        }
+      }
+      const level = `pow(10,(${num(audio.gainDb)}+${keys})/20)`;
+      const fadeIn =
+        audio.fadeIn > 0
+          ? `if(lt(${frame},${String(audio.fadeIn)}),sin(max(0,(${frame}+0.5)/${String(audio.fadeIn)})*PI/2),1)`
+          : '1';
+      const fadeOut =
+        audio.fadeOut > 0
+          ? `if(lte(${String(duration)}-${frame},${String(audio.fadeOut)}),sin(max(0,(${String(duration)}-${frame}-0.5)/${String(audio.fadeOut)})*PI/2),1)`
+          : '1';
+      return `${level}*${fadeIn}*${fadeOut}`;
+    }
+
+    // Mix: ducking tracks are compressed by the rest; then everything is summed (no normalising).
+    let mixed: string;
+    if (audioStreams.length === 0) {
+      const silence = addInput([
+        '-f',
+        'lavfi',
+        '-i',
+        `anullsrc=r=${String(settings.sampleRate)}:cl=stereo`,
+      ]);
+      mixed = `${String(silence)}:a`;
+    } else {
+      const ducked = audioStreams.filter((stream) => stream.ducking > 0);
+      const others = audioStreams.filter((stream) => stream.ducking === 0);
+      let parts: string[];
+      if (ducked.length > 0 && others.length > 0) {
+        const [forMix, forKey] = [label('omx'), label('omk')];
+        filters.push(
+          `${others.map((s) => `[${s.label}]`).join('')}amix=inputs=${String(others.length)}:normalize=0:duration=longest,asplit=2[${forMix}][${forKey}]`,
+        );
+        parts = [forMix];
+        const duckMix = label('dm');
+        const depth = Math.max(...ducked.map((stream) => stream.ducking));
+        // Lowers the ducked tracks by about `depth` dB under typical speech (−20 dBFS).
+        const ratio = 1 / Math.max(0.05, 1 - depth / 25);
+        filters.push(
+          `${ducked.map((s) => `[${s.label}]`).join('')}amix=inputs=${String(ducked.length)}:normalize=0:duration=longest[${duckMix}]`,
+        );
+        const duckedOut = label('do');
+        filters.push(
+          `[${duckMix}][${forKey}]sidechaincompress=threshold=0.0056:ratio=${num(Math.min(20, ratio))}:attack=20:release=250[${duckedOut}]`,
+        );
+        parts.push(duckedOut);
+      } else {
+        parts = audioStreams.map((stream) => stream.label);
+      }
+      const out = label('mix');
+      filters.push(
+        `${parts.map((part) => `[${part}]`).join('')}amix=inputs=${String(parts.length)}:normalize=0:duration=longest[${out}]`,
+      );
+      mixed = out;
+    }
+    filters.push(
+      `[${mixed}]apad=whole_dur=${num(totalSeconds)},atrim=end=${num(totalSeconds)},aresample=${String(settings.sampleRate)}[aout]`,
+    );
+  }
+  const videoOut =
+    parts === 'audio'
+      ? ['-vn']
+      : [
+          '-map',
+          '[vout]',
+          '-r',
+          fps,
+          ...videoEncoder(settings, input.encoder),
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
+          '-colorspace',
+          'bt709',
+          '-color_range',
+          'tv',
+        ];
+  const audioOut =
+    parts === 'video'
+      ? ['-an']
+      : [
+          '-map',
+          '[aout]',
+          '-c:a',
+          'aac',
+          '-b:a',
+          `${String(settings.audioKbps)}k`,
+          '-ar',
+          String(settings.sampleRate),
+        ];
   args.push(
     '-filter_complex',
     filters.join(';'),
-    '-map',
-    '[vout]',
-    '-map',
-    '[aout]',
-    '-r',
-    fps,
-    ...videoEncoder(settings, input.encoder),
-    '-color_primaries',
-    'bt709',
-    '-color_trc',
-    'bt709',
-    '-colorspace',
-    'bt709',
-    '-color_range',
-    'tv',
-    '-c:a',
-    'aac',
-    '-b:a',
-    `${String(settings.audioKbps)}k`,
-    '-ar',
-    String(settings.sampleRate),
+    ...videoOut,
+    ...audioOut,
     '-movflags',
     '+faststart',
     '-f',
-    settings.container,
+    parts === 'both' ? settings.container : 'mp4',
     '-y',
     input.output,
   );
@@ -691,14 +722,18 @@ function zoomEffects(
         : `if(${within(effect)},1+0.06*${num(effect.amount)},1)`,
     )
     .join('*');
-  const wobble = (channel: number): string =>
-    `(2*(sin(floor(on-${String(pre)})*12.9898+${String(channel)}*78.233)*43758.5453-floor(sin(floor(on-${String(pre)})*12.9898+${String(channel)}*78.233)*43758.5453))-1)`;
+  // The same jitter as effects.ts: by frame from the effect's start, so it matches the preview.
+  const wobble = (effect: Effect, channel: number): string => {
+    const n = `floor(on-${String(pre + effect.at)})`;
+    const v = `sin(${n}*12.9898+${String(channel)}*78.233)*43758.5453`;
+    return `(2*(${v}-floor(${v}))-1)`;
+  };
   const shift = (channel: number, size: number): string =>
     moving
       .filter((effect) => effect.kind === 'shake')
       .map(
         (effect) =>
-          `if(${within(effect)},0.03*${num(effect.amount)}*(1-${u(effect)})*${wobble(channel)}*${String(size)},0)`,
+          `if(${within(effect)},0.03*${num(effect.amount)}*(1-${u(effect)})*${wobble(effect, channel)}*${String(size)},0)`,
       )
       .join('+');
   const z = `(${scale})`;
