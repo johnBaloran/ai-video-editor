@@ -22,11 +22,13 @@ import {
   withoutTransition,
 } from './transitions';
 import { isNeutral } from '../colour/grade';
+import { audioFrom, audioUntil, isNeutralAudio } from './audio-mix';
 import { effectsFrom, effectsUntil } from './effects';
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
 import { appError } from '../errors';
 import type {
+  AudioParams,
   Clip,
   Effect,
   Marker,
@@ -104,6 +106,14 @@ function withEffects(clip: Clip, effects: readonly Effect[] | undefined): Clip {
   return effects === undefined ? kept : { ...kept, effects };
 }
 
+/** The clip with its sound mix replaced (undefined = as recorded, stored as no field). */
+function withAudio(clip: Clip, audio: AudioParams | undefined): Clip {
+  const { transition } = clip;
+  const base = withEffects(withoutTransition({ ...clip, audio: undefined }), clip.effects);
+  const kept = transition === undefined ? base : { ...base, transition };
+  return audio === undefined || isNeutralAudio(audio) ? kept : { ...kept, audio };
+}
+
 function requireClips(context: Context, clipIds: readonly string[]): void {
   const known = new Set(context.state.clips.map((clip) => clip.id));
   if (clipIds.some((id) => !known.has(id))) {
@@ -143,7 +153,11 @@ function trimHead(context: Context, clip: Clip, newStart: number): Clip {
     },
     speedFrom(clip.speed, offset),
   );
-  return withEffects(moved, effectsFrom(clip.effects, offset));
+  // trimHead is used where a clip is cut inside (splits, overwrites): the new head has no fade in.
+  return withAudio(
+    withEffects(moved, effectsFrom(clip.effects, offset)),
+    audioFrom(clip.audio, offset, true),
+  );
 }
 
 function splitClip(
@@ -160,13 +174,14 @@ function splitClip(
     ),
     effectsUntil(clip.effects, at - clip.start),
   );
+  const leftMixed = withAudio(left, audioUntil(clip.audio, at - clip.start, true));
   // The right half starts at a fresh cut inside the clip: it has no transition into it.
   const right = trimHead(
     context,
     { ...withoutTransition(clip), id: rightId, linkId: rightLinkId },
     at,
   );
-  return [left, right];
+  return [leftMixed, right];
 }
 
 /** Gives the right halves of one link group a shared new link id. */
@@ -436,6 +451,7 @@ function withLook(
     ...(clip.transition === undefined ? {} : { transition: clip.transition }),
     ...(clip.speed === undefined ? {} : { speed: clip.speed }),
     ...(clip.effects === undefined ? {} : { effects: clip.effects }),
+    ...(clip.audio === undefined ? {} : { audio: clip.audio }),
   };
 }
 
@@ -505,6 +521,23 @@ function setEffects(context: Context, command: TimelineCommandOf<'clip.effects'>
       return fail('Effects must start inside the clip');
     }
     return withEffects(clip, effects);
+  });
+}
+
+function mixClips(context: Context, command: TimelineCommandOf<'clip.audio'>): Clip[] {
+  requireClips(context, command.clipIds);
+  const ids = new Set(command.clipIds);
+  const audioTracks = new Set(
+    context.state.tracks.filter((track) => track.kind === 'audio').map((track) => track.id),
+  );
+  return context.state.clips.map((clip) => {
+    if (!ids.has(clip.id)) {
+      return clip;
+    }
+    if (!audioTracks.has(clip.trackId)) {
+      return fail('Sound settings are for clips on audio tracks');
+    }
+    return withAudio(clip, command.audio ?? undefined);
   });
 }
 
@@ -580,9 +613,15 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
         }
         return [
           clip.id,
-          withEffects(
-            withSpeed({ ...clip, duration: toFrames(duration) }, speedUntil(clip.speed, duration)),
-            effectsUntil(clip.effects, duration),
+          withAudio(
+            withEffects(
+              withSpeed(
+                { ...clip, duration: toFrames(duration) },
+                speedUntil(clip.speed, duration),
+              ),
+              effectsUntil(clip.effects, duration),
+            ),
+            audioUntil(clip.audio, duration, false),
           ),
         ];
       }
@@ -607,7 +646,13 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
         },
         speedFrom(clip.speed, delta),
       );
-      return [clip.id, withEffects(retimed, effectsFrom(clip.effects, delta))];
+      return [
+        clip.id,
+        withAudio(
+          withEffects(retimed, effectsFrom(clip.effects, delta)),
+          audioFrom(clip.audio, delta, false),
+        ),
+      ];
     }),
   );
   const next = clips.map((clip) => trimmed.get(clip.id) ?? clip);
@@ -857,6 +902,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, retimeClips(context, command));
     case 'clip.effects':
       return withClips(state, setEffects(context, command));
+    case 'clip.audio':
+      return withClips(state, mixClips(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

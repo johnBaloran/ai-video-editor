@@ -71,7 +71,15 @@ export type MediaRole = z.infer<typeof MediaRoleSchema>;
 export const FILMSTRIP_FRAMES = 10;
 
 /** `analysis` (references only): the style profile, with a contact sheet as its file. */
-export const DERIVED_KINDS = ['thumbnail', 'filmstrip', 'waveform', 'proxy', 'analysis'] as const;
+/** `denoised` is a noise-reduced copy of the sound, made when a clip asks for it. */
+export const DERIVED_KINDS = [
+  'thumbnail',
+  'filmstrip',
+  'waveform',
+  'proxy',
+  'analysis',
+  'denoised',
+] as const;
 export const DerivedKindSchema = z.enum(DERIVED_KINDS);
 export type DerivedKind = z.infer<typeof DerivedKindSchema>;
 

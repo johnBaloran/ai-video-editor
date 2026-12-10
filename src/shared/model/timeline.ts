@@ -165,6 +165,41 @@ export const EffectSchema = z
   .readonly();
 export type Effect = z.infer<typeof EffectSchema>;
 
+const Db = (min: number, max: number): z.ZodNumber => z.number().min(min).max(max);
+
+/** A sound clip's mix: level, fades, level keyframes, tone, clean-up and ducking. */
+export const AudioParamsSchema = z
+  .object({
+    /** Clip level in dB (0 = as recorded). */
+    gainDb: Db(-60, 12),
+    /** Fade in/out lengths in sequence frames. */
+    fadeIn: FramesSchema,
+    fadeOut: FramesSchema,
+    /** Level keyframes (dB, added to gainDb) at frame offsets into the clip, in order. */
+    keys: z
+      .array(z.object({ frame: FramesSchema, gainDb: Db(-60, 12) }).readonly())
+      .max(64)
+      .readonly(),
+    /** Three-band EQ in dB: low shelf 120 Hz, peak 1 kHz, high shelf 8 kHz. */
+    eq: z.object({ low: Db(-12, 12), mid: Db(-12, 12), high: Db(-12, 12) }).readonly(),
+    /** Background-noise reduction (FFmpeg afftdn; previewed from a cleaned copy). */
+    denoise: z.boolean(),
+    /** How far to lower this clip while other tracks have sound (dB, 0 = off): music under voice. */
+    duckDb: Db(0, 24),
+  })
+  .readonly();
+export type AudioParams = z.infer<typeof AudioParamsSchema>;
+
+export const NEUTRAL_AUDIO: AudioParams = {
+  gainDb: 0,
+  fadeIn: toFrames(0),
+  fadeOut: toFrames(0),
+  keys: [],
+  eq: { low: 0, mid: 0, high: 0 },
+  denoise: false,
+  duckDb: 0,
+};
+
 export const ClipSchema = z
   .object({
     id: z.uuid(),
@@ -190,6 +225,8 @@ export const ClipSchema = z
     speed: SpeedSchema.optional(),
     /** Animated effects, in time order; absent = none. */
     effects: z.array(EffectSchema).min(1).max(64).readonly().optional(),
+    /** The sound mix (sound clips only); absent = as recorded. */
+    audio: AudioParamsSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

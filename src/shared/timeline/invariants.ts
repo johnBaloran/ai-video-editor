@@ -59,6 +59,9 @@ function checkClip(
   if (track.kind === 'video' ? !facts.hasVideo : !facts.hasAudio) {
     return invalid(`A clip on ${track.name} has no ${track.kind} to play there`);
   }
+  if (clip.audio !== undefined && track.kind !== 'audio') {
+    return invalid(`A clip on ${track.name} has sound settings, which only sound clips can have`);
+  }
   if (clip.duration < 1) {
     return invalid('Clips must be at least one frame long');
   }

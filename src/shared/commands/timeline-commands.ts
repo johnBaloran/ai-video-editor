@@ -25,6 +25,7 @@ import {
   TransitionSchema,
   SpeedSchema,
   EffectSchema,
+  AudioParamsSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -159,6 +160,16 @@ export const EffectsClipCommandSchema = z
     sequenceId: z.uuid(),
     clipId: z.uuid(),
     effects: z.array(EffectSchema).min(1).max(64).readonly().nullable(),
+  })
+  .readonly();
+
+/** Sets sound clips' mix (null = as recorded). */
+export const AudioClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.audio'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    audio: AudioParamsSchema.nullable(),
   })
   .readonly();
 
@@ -376,6 +387,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   TransitionClipsCommandSchema,
   SpeedClipsCommandSchema,
   EffectsClipCommandSchema,
+  AudioClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

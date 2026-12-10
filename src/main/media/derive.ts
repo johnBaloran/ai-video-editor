@@ -19,6 +19,7 @@ export const DERIVED_FILES: Readonly<Record<DerivedKind, (mediaId: string) => st
   waveform: (id) => `cache/waveforms/${id}.bin`,
   proxy: (id) => `cache/proxies/${id}.mp4`,
   analysis: (id) => `cache/analysis/${id}.jpg`,
+  denoised: (id) => `cache/denoised/${id}.m4a`,
 };
 
 /** Kinds generated automatically after import. Proxies are only automatic when recommended. */
@@ -203,4 +204,14 @@ export class WaveformBuilder {
     this.current = 0;
     this.count = 0;
   }
+}
+
+/**
+ * Background-noise reduction (FFmpeg afftdn, an FFT denoiser): a cleaned copy of the sound that
+ * the preview plays. Export applies the same filter, so what you hear is what you get.
+ */
+export const DENOISE_FILTER = 'afftdn=nr=12:nf=-30:tn=1';
+
+export function denoiseArgs(source: string, output: string): string[] {
+  return ['-i', source, '-vn', '-af', DENOISE_FILTER, '-c:a', 'aac', '-b:a', '192k', '-y', output];
 }

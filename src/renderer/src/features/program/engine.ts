@@ -12,7 +12,9 @@ import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
+import { clipGain, dbToGain } from '../../../../shared/timeline/audio-mix';
 import { effectState, NO_EFFECT } from '../../../../shared/timeline/effects';
+import { AudioMixer } from './audio-graph';
 import { playedFrames, speedAt } from '../../../../shared/timeline/speed';
 import { framesBeforeCut, transitionWindow } from '../../../../shared/timeline/transitions';
 import {
@@ -55,6 +57,11 @@ const MAX_NUDGE = 0.05;
  * running at the cut (play() takes ~0.1 s to get going). Meanwhile it may change speed freely.
  */
 const LEAD_SECONDS = 0.5;
+/** Other tracks louder than this make a ducking clip duck. */
+const DUCK_THRESHOLD_DB = -45;
+/** How quickly ducking moves (seconds to settle). */
+const DUCK_SECONDS = 0.25;
+const FLAT_EQ = { low: 0, mid: 0, high: 0 } as const;
 const MAX_LEAD_NUDGE = 0.3;
 
 type LayerSource = HTMLVideoElement | HTMLImageElement;
@@ -135,6 +142,8 @@ export class PlaybackEngine {
   private previewTransform: { clipId: string; transform: Transform } | null = null;
   private previewColour: { clipId: string; colour: ColourParams } | null = null;
   private previewOpacity: { clipId: string; opacity: number } | null = null;
+  private readonly mixer = new AudioMixer();
+  private readonly ducks = new WeakMap<HTMLMediaElement, { factor: number; at: number }>();
   private compareSplit: number | null = null;
   /** Created on first use; null if WebGL 2 is unavailable (clips then show ungraded). */
   private grader: GradeRenderer | null | undefined = undefined;
@@ -209,6 +218,15 @@ export class PlaybackEngine {
       return;
     }
     this.stopElements();
+    // Sound runs through the mix graph from the first play (a user action starts audio).
+    this.mixer.start();
+    for (const player of this.players.values()) {
+      if (player.track.kind === 'audio') {
+        for (const slot of player.slots) {
+          this.mixer.route(slot.element);
+        }
+      }
+    }
     this.playing = true;
     this.frame = fromFrame;
     this.startFrame = fromFrame;
@@ -257,6 +275,7 @@ export class PlaybackEngine {
   }
 
   destroy(): void {
+    this.mixer.close();
     this.playing = false;
     if (this.raf !== null) {
       cancelAnimationFrame(this.raf);
@@ -302,25 +321,70 @@ export class PlaybackEngine {
 
   /** Pictures are silent; sound comes from the active slot of an unmuted audio track. */
   /** Crossfades: both sides audible, at equal-power levels, while a crossfade plays. */
-  private mixSound(player: TrackPlayer, frame: number): void {
-    if (player.track.kind !== 'audio' || this.sequence === null) {
+  /**
+   * Sound levels for this frame: each player's clip gain, level keyframes and fades, times any
+   * crossfade, lowered while other tracks have sound if the clip ducks; EQ from the clip.
+   */
+  private mixSound(player: TrackPlayer, frame: number, now: number): void {
+    const sequence = this.sequence;
+    if (player.track.kind !== 'audio' || sequence === null) {
       return;
     }
-    const transition = transitionAt(this.sequence, player.track.id, frame);
-    if (transition === null) {
-      for (const slot of player.slots) {
-        slot.element.volume = 1;
+    const transition = transitionAt(sequence, player.track.id, frame);
+    const gains = transition === null ? null : crossfadeGains(transition.progress);
+    player.slots.forEach((slot, index) => {
+      const clip = sequence.clips.find((candidate) => candidate.id === slot.clipId);
+      let base: number;
+      if (transition !== null && gains !== null) {
+        base =
+          slot.clipId === transition.outgoing.id
+            ? gains.from
+            : slot.clipId === transition.incoming.id
+              ? gains.to
+              : 0;
+      } else {
+        base = index === player.active ? 1 : 0;
       }
-      this.applyMute(player);
-      return;
+      slot.element.muted = player.track.muted || base === 0;
+      const level =
+        clip === undefined ? 0 : base * clipGain(clip.audio, frame - clip.start, clip.duration);
+      const duck = this.duckFactor(slot, player, clip, now);
+      const eq = clip?.audio?.eq ?? FLAT_EQ;
+      slot.element.volume = this.mixer.isRouted(slot.element) ? 1 : Math.min(1, level * duck);
+      this.mixer.set(slot.element, level * duck, eq);
+    });
+  }
+
+  /** Smoothed ducking for a player: towards -duckDb while other tracks have sound, else 1. */
+  private duckFactor(slot: Slot, player: TrackPlayer, clip: Clip | undefined, now: number): number {
+    const duckDb = clip?.audio?.duckDb ?? 0;
+    const previous = this.ducks.get(slot.element) ?? { factor: 1, at: now };
+    let target = 1;
+    if (duckDb > 0) {
+      const others = [...this.players.values()].filter(
+        (other) => other !== player && other.track.kind === 'audio' && !other.track.muted,
+      );
+      const loudest = Math.max(
+        -Infinity,
+        ...others.flatMap((other) =>
+          other.slots.map((candidate) => this.mixer.level(candidate.element)),
+        ),
+      );
+      target = loudest > DUCK_THRESHOLD_DB ? dbToGain(0 - duckDb) : 1;
     }
-    const gains = crossfadeGains(transition.progress);
-    for (const slot of player.slots) {
-      const outgoing = slot.clipId === transition.outgoing.id;
-      const incoming = slot.clipId === transition.incoming.id;
-      slot.element.muted = player.track.muted || (!outgoing && !incoming);
-      slot.element.volume = outgoing ? gains.from : incoming ? gains.to : 0;
-    }
+    const step = Math.min(1, Math.max(0, now - previous.at) / 1000 / DUCK_SECONDS);
+    const factor = previous.factor + (target - previous.factor) * step;
+    this.ducks.set(slot.element, { factor, at: now });
+    return factor;
+  }
+
+  /** The master meter: peak level (dBFS) and whether it has clipped since the last reset. */
+  meterReading(): { readonly peakDb: number; readonly clipped: boolean } {
+    return this.mixer.readMeter();
+  }
+
+  resetClipWarning(): void {
+    this.mixer.resetClip();
   }
 
   private applyMute(player: TrackPlayer): void {
@@ -452,6 +516,13 @@ export class PlaybackEngine {
     const item = this.items.get(clip.mediaId);
     if (item === undefined || item.status === 'missing') {
       return null;
+    }
+    // Sound clips set to reduce noise play the cleaned copy once it's ready.
+    const denoised = item.derived.denoised;
+    const onAudioTrack =
+      this.sequence?.tracks.find((track) => track.id === clip.trackId)?.kind === 'audio';
+    if (onAudioTrack && clip.audio?.denoise === true && denoised?.status === 'ready') {
+      return mediaUrl('denoised', item.id, denoised.version);
     }
     const proxy = item.derived.proxy;
     // Proxies only where the original may not play well.
@@ -596,7 +667,7 @@ export class PlaybackEngine {
     }
     for (const player of this.players.values()) {
       this.advance(player, frame, now, checkDrift);
-      this.mixSound(player, frame);
+      this.mixSound(player, frame, now);
     }
     // Never step backwards (calibration can move the clock back a few frames).
     if (frame > this.frame) {

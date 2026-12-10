@@ -48,6 +48,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'clip.transition':
     case 'clip.speed':
     case 'clip.effects':
+    case 'clip.audio':
     case 'timeline.move':
     case 'timeline.trim':
     case 'timeline.split':

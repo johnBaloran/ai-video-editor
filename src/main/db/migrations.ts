@@ -270,6 +270,35 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN effects_json TEXT;
     `,
   },
+  {
+    version: 16,
+    name: 'clip sound mix',
+    sql: `
+      -- Gain, fades, level keyframes, EQ, noise reduction and ducking; NULL = as recorded.
+      ALTER TABLE clips ADD COLUMN audio_json TEXT;
+    `,
+  },
+  {
+    version: 17,
+    name: 'noise-reduced sound',
+    sql: `
+      -- derived_assets gains the 'denoised' kind; SQLite can't alter a CHECK, so rebuild it.
+      CREATE TABLE derived_assets_v17 (
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL
+          CHECK (kind IN ('thumbnail', 'filmstrip', 'waveform', 'proxy', 'analysis', 'denoised')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed')),
+        file TEXT,
+        error TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (media_id, kind)
+      ) STRICT;
+      INSERT INTO derived_assets_v17 SELECT media_id, kind, status, file, error, updated_at
+        FROM derived_assets;
+      DROP TABLE derived_assets;
+      ALTER TABLE derived_assets_v17 RENAME TO derived_assets;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

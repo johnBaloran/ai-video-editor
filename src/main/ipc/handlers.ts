@@ -335,6 +335,10 @@ export function createInvokeHandlers({
       return result.ok ? ok({ removed: true }) : result;
     },
 
+    'media:denoise': (request) => {
+      const result = media.createDenoised(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
+    },
     'media:createProxies': (request) => {
       const result = media.createProxies(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);

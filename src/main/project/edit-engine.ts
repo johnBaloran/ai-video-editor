@@ -90,6 +90,7 @@ function handlersFor(target: EditTarget): HandlerTable {
     'clip.transition': timelineHandler(),
     'clip.speed': timelineHandler(),
     'clip.effects': timelineHandler(),
+    'clip.audio': timelineHandler(),
     'timeline.move': timelineHandler(),
     'timeline.trim': timelineHandler(),
     'timeline.split': timelineHandler(),

@@ -36,6 +36,7 @@ import {
   thumbnailArgs,
   WaveformBuilder,
   waveformArgs,
+  denoiseArgs,
 } from './derive';
 import {
   findMediaIdByHash,
@@ -311,6 +312,19 @@ export class MediaService {
     return this.queueKinds(mediaIds, () => ['proxy']);
   }
 
+  /** Makes noise-reduced copies of the sound (for clips set to reduce noise). */
+  createDenoised(mediaIds: readonly string[]): Result<void> {
+    const target = this.deps.projects.currentTarget();
+    return this.queueKinds(mediaIds, (record) => {
+      const existing = target === null ? undefined : getDerived(target.db, record.id, 'denoised');
+      return record.info.audio === null ||
+        existing?.status === 'ready' ||
+        existing?.status === 'pending'
+        ? []
+        : ['denoised'];
+    });
+  }
+
   regenerate(mediaIds: readonly string[]): Result<void> {
     const queued = this.queueKinds(mediaIds, (record) =>
       automaticKinds(record.info, false, record.role),
@@ -455,6 +469,7 @@ export class MediaService {
       waveform: 'Waveform',
       proxy: 'Proxy',
       analysis: 'Analysing reference',
+      denoised: 'Reducing noise',
     };
     this.deps.jobs.enqueue({
       kind,
@@ -571,6 +586,18 @@ export class MediaService {
           ),
         );
       }
+      case 'denoised':
+        if (record.info.audio === null) {
+          return err(appError('UNSUPPORTED', 'This media has no sound to clean up'));
+        }
+        return noProfile(
+          await runFfmpeg(
+            tools.ffmpeg,
+            denoiseArgs(record.path, output),
+            'Noise reduction',
+            options,
+          ),
+        );
       case 'waveform': {
         const builder = new WaveformBuilder();
         const result = await runFfmpegToStream(

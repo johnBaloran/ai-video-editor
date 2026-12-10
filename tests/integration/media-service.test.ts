@@ -324,6 +324,35 @@ describe('proxies', () => {
   }, 60_000);
 });
 
+describe('noise reduction', () => {
+  it('makes a cleaned copy of the sound only, and never for media without sound', async () => {
+    const sound = item('ambience.wav');
+    unwrap(media.createDenoised([sound.id]));
+    await settle();
+    expect(item('ambience.wav').derived.denoised?.status).toBe('ready');
+    const copy = media.resolveAsset('denoised', sound.id);
+    expect(copy?.contentType).toBe('audio/mp4');
+    const streams = execFileSync(tools.ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=codec_type,codec_name',
+      '-of',
+      'csv=p=0',
+      copy?.path ?? '',
+    ])
+      .toString()
+      .trim();
+    expect(streams).toBe('aac,audio');
+    // Asking again while it's ready queues nothing; picture-only media gets nothing.
+    unwrap(media.createDenoised([sound.id]));
+    const picture = item('DJI_0002.MP4');
+    unwrap(media.createDenoised([picture.id]));
+    await settle();
+    expect(item('DJI_0002.MP4').derived.denoised).toBeUndefined();
+  }, 60_000);
+});
+
 describe('safety', () => {
   it('never modified any source file', () => {
     for (const [path, hash] of sourceHashes) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
 
 import { toFrames } from '../../../../shared/brand';
@@ -16,6 +16,7 @@ import {
   useAppState,
 } from '../../state/store';
 import { keyInput, timelineAction } from '../timeline/keymap';
+import { MasterMeter } from './MasterMeter';
 import { runTimelineAction, sendTimelineCommand } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
 
@@ -46,6 +47,10 @@ function Program({
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PlaybackEngine | null>(null);
+  const readMeter = useCallback(
+    () => engineRef.current?.meterReading() ?? { peakDb: -Infinity, clipped: false },
+    [],
+  );
   /** The last frame the engine reported, so its own updates aren't mistaken for user seeks. */
   const reported = useRef(-1);
   const [driftMs, setDriftMs] = useState(0);
@@ -312,6 +317,13 @@ function Program({
         <span className="font-mono text-xs text-neutral-500">
           / {formatTimecode(duration, rate)}
         </span>
+        <MasterMeter
+          playing={playing}
+          read={readMeter}
+          onReset={() => {
+            engineRef.current?.resetClipWarning();
+          }}
+        />
       </div>
     </div>
   );

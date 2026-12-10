@@ -3,6 +3,7 @@ import type { z } from 'zod';
 
 import { toFrames } from '../../src/shared/brand';
 import { NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
+import { NEUTRAL_AUDIO } from '../../src/shared/model/timeline';
 import { TimelineCommandSchema } from '../../src/shared/commands/timeline-commands';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import { applyTimelineCommand } from '../../src/shared/timeline/edit';
@@ -707,6 +708,41 @@ describe('clip.effects', () => {
   });
 });
 
+describe('clip.audio', () => {
+  it('sets a sound clip’s mix, refuses it on pictures, and splits fades between halves', () => {
+    let state = add(emptySequence(), 0, AV, 0, 100);
+    const sound = clipAt(state, A1, 0).id;
+    const picture = clipAt(state, V1, 0).id;
+    const audio = { ...NEUTRAL_AUDIO, gainDb: -6, fadeIn: 10, fadeOut: 10 };
+    state = apply(state, { type: 'clip.audio', sequenceId: SEQ, clipIds: [sound], audio });
+    expect(clipAt(state, A1, 0).audio?.gainDb).toBe(-6);
+    expect(
+      failure(state, { type: 'clip.audio', sequenceId: SEQ, clipIds: [picture], audio }),
+    ).toMatch(/audio tracks/);
+    const split = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 50,
+      clipIds: [sound],
+      newIds: ids(8000),
+    });
+    expect([clipAt(split, A1, 0).audio?.fadeIn, clipAt(split, A1, 0).audio?.fadeOut]).toEqual([
+      10, 0,
+    ]);
+    expect([clipAt(split, A1, 50).audio?.fadeIn, clipAt(split, A1, 50).audio?.fadeOut]).toEqual([
+      0, 10,
+    ]);
+    // Back to as recorded: no mix stored.
+    const reset = apply(state, {
+      type: 'clip.audio',
+      sequenceId: SEQ,
+      clipIds: [sound],
+      audio: null,
+    });
+    expect('audio' in clipAt(reset, A1, 0)).toBe(false);
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -1209,7 +1245,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(18);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(19);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1290,6 +1326,24 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 18:
+        return {
+          type: 'clip.audio',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          audio:
+            pick(3) === 0
+              ? null
+              : {
+                  gainDb: pick(13) - 6,
+                  fadeIn: pick(10),
+                  fadeOut: pick(10),
+                  keys: pick(2) === 0 ? [] : [{ frame: pick(20), gainDb: -pick(12) }],
+                  eq: { low: pick(5) - 2, mid: 0, high: pick(5) - 2 },
+                  denoise: pick(2) === 0,
+                  duckDb: pick(13),
+                },
         };
       case 17:
         return {

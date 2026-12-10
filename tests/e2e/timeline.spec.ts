@@ -942,3 +942,57 @@ test('effects: a flash at the clip start washes the picture white, then removes 
   await expect.poll(async () => Math.abs((await brightness()) - plain)).toBeLessThan(3);
   await app.close();
 });
+
+test('sound: level, noise reduction and the master meter while playing', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Sound'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const audio = timeline.getByRole('button', { name: 'Audio clip DJI_0001.MP4' });
+  await expect(audio).toBeVisible();
+  await audio.click();
+  const sound = page.getByTestId('clip-inspector').getByRole('region', { name: 'Sound' });
+  // Pictures get Effects; sound clips get Sound.
+  await expect(
+    page.getByTestId('clip-inspector').getByRole('region', { name: 'Effects' }),
+  ).toHaveCount(0);
+
+  await sound.getByRole('slider', { name: 'Level' }).fill('-6');
+  await sound.getByRole('slider', { name: 'Level' }).blur();
+  await expect(sound).toContainText('-6 dB');
+  await sound.getByRole('checkbox').check();
+  await expect(sound).toContainText('preparing');
+  await expect(sound).not.toContainText('preparing', { timeout: 30_000 });
+
+  // Playing: the meter shows the mix (a 440 Hz test tone, well above the floor).
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const program = page.getByTestId('program-viewer');
+  await program.getByRole('button', { name: 'Go to start' }).click();
+  await program.getByRole('button', { name: 'Play timeline' }).click();
+  const meter = program.getByLabel('Master level');
+  await expect
+    .poll(async () => {
+      const text = await meter.innerText();
+      const match = /(-?\d+\.\d) dB/.exec(text);
+      return match === null ? -Infinity : Number(match[1]);
+    })
+    .toBeGreaterThan(-40);
+  await program.getByRole('button', { name: 'Pause timeline' }).click();
+
+  await sendMenuAction(app, 'edit.undo');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(sound).toContainText('0 dB');
+  await expect(sound.getByRole('checkbox')).not.toBeChecked();
+  await app.close();
+});

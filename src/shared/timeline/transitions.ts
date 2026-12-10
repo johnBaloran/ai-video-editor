@@ -92,6 +92,7 @@ export function withoutTransition(clip: Clip): Clip {
     ...(clip.opacity === undefined ? {} : { opacity: clip.opacity }),
     ...(clip.speed === undefined ? {} : { speed: clip.speed }),
     ...(clip.effects === undefined ? {} : { effects: clip.effects }),
+    ...(clip.audio === undefined ? {} : { audio: clip.audio }),
   };
 }
 

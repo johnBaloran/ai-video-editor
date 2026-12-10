@@ -8,6 +8,7 @@ export const JOB_KINDS = [
   'proxy',
   'analysis',
   'rhythm',
+  'denoised',
 ] as const;
 export const JobKindSchema = z.enum(JOB_KINDS);
 export type JobKind = z.infer<typeof JobKindSchema>;

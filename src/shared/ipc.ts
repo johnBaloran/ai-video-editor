@@ -104,6 +104,8 @@ export const INVOKE_CHANNELS = {
   /** Asks for confirmation, then removes items from the project (never touches the files). */
   'media:remove': channel(MediaIdsRequest, z.object({ removed: z.boolean() }).readonly()),
   'media:createProxies': channel(MediaIdsRequest, Nothing),
+  /** Noise-reduced copies of the sound, for clips set to reduce noise. */
+  'media:denoise': channel(MediaIdsRequest, Nothing),
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
