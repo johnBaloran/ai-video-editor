@@ -229,6 +229,48 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
         </label>
       ))}
       <div className={row}>
+        Corner pin
+        <span className="flex items-center gap-2">
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              aria-label="Corner pin"
+              checked={item.corners !== null}
+              onChange={(event) => {
+                if (!event.target.checked) {
+                  send({ ...item, corners: null });
+                  return;
+                }
+                // Start from a flat rectangle around the text; drag the corners in the viewer.
+                const halfWidth = s.maxWidth * 0.35;
+                const halfHeight = s.size * 0.9;
+                send({
+                  ...item,
+                  corners: [
+                    {
+                      frame: toFrames(0),
+                      corners: [
+                        { x: s.x - halfWidth, y: s.y - halfHeight },
+                        { x: s.x + halfWidth, y: s.y - halfHeight },
+                        { x: s.x + halfWidth, y: s.y + halfHeight },
+                        { x: s.x - halfWidth, y: s.y + halfHeight },
+                      ],
+                    },
+                  ],
+                });
+              }}
+            />
+            On
+          </label>
+          {item.corners === null ? null : (
+            <span className="text-[11px] text-neutral-500">
+              {item.corners.length} keyframe{item.corners.length === 1 ? '' : 's'} — drag the
+              corners in the viewer
+            </span>
+          )}
+        </span>
+      </div>
+      <div className={row}>
         Animate
         <span className="flex items-center gap-1">
           <select

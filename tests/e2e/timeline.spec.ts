@@ -1550,3 +1550,58 @@ test('text: add a title, style it, import captions, and export it as the preview
   expect(difference).toBeLessThan(10);
   await app.close();
 });
+
+test('corner-pin text: drag corners at two moments to make keyframes', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Pin'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  const timeline = page.getByTestId('timeline');
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await timeline.getByRole('button', { name: '+ Text' }).click();
+  const inspector = page.getByTestId('text-inspector');
+  await inspector.getByLabel('Corner pin').check();
+  await expect(inspector).toContainText('1 keyframe');
+
+  const drag = async (name: string, dx: number, dy: number): Promise<void> => {
+    const handle = page.getByRole('slider', { name });
+    const box = await handle.boundingBox();
+    if (box === null) {
+      throw new Error('no handle');
+    }
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  // At the start: tilt the top right corner up (replaces the keyframe at frame 0).
+  await drag('Top right corner', 20, -40);
+  await expect(inspector).toContainText('1 keyframe');
+  // Later: move the bottom left corner — a second keyframe, so the text moves between them.
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 121, y: 10 } });
+  await drag('Bottom left corner', -30, 30);
+  await expect(inspector).toContainText('2 keyframes');
+  // The pinned text still draws (white letters near the middle of the frame).
+  const canvas = page.getByTestId('program-canvas');
+  const white = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const data = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
+      let count = 0;
+      for (let i = 0; i < (data?.length ?? 0); i += 16) {
+        if ((data?.[i] ?? 0) > 240 && (data?.[i + 1] ?? 0) > 240 && (data?.[i + 2] ?? 0) > 240) {
+          count++;
+        }
+      }
+      return count;
+    });
+  await expect.poll(white).toBeGreaterThan(100);
+  await sendMenuAction(app, 'edit.undo');
+  await expect(inspector).toContainText('1 keyframe');
+  await app.close();
+});

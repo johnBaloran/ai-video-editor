@@ -17,6 +17,7 @@ import {
 } from '../../state/store';
 import { keyInput, timelineAction } from '../timeline/keymap';
 import { MasterMeter } from './MasterMeter';
+import { CornerPinHandles } from './CornerPinHandles';
 import { TwoUpView } from './TwoUpView';
 import { runTimelineAction, sendTimelineCommand } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
@@ -44,6 +45,25 @@ function Program({
   const colourPreview = useAppState((state) => state.colourPreview);
   const opacityPreview = useAppState((state) => state.opacityPreview);
   const trimFrames = useAppState((state) => state.trimFrames);
+  const selection = useAppState((state) => state.timelineView.selection);
+  /** The selected text, when it's corner-pinned (its handles show over the viewer). */
+  const pinned = sequence.texts.find(
+    (text) => text.corners !== null && selection.includes(text.id),
+  );
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      setCanvasSize({ width: canvas.clientWidth, height: canvas.clientHeight });
+    });
+    observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
   /** Before/after divider position (0–1 of the frame width), or null when off. */
   const [split, setSplit] = useState<number | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -256,6 +276,14 @@ function Program({
           aria-hidden
           className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
         />
+        {pinned !== undefined && canvasSize !== null ? (
+          <CornerPinHandles
+            sequence={sequence}
+            item={pinned}
+            playhead={playhead}
+            bounds={canvasSize}
+          />
+        ) : null}
         {trimFrames === null ? null : (
           <TwoUpView left={trimFrames.left} right={trimFrames.right} media={media} />
         )}
