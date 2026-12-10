@@ -9,6 +9,7 @@ import {
   sendMenuAction,
   stubOpenDialog,
   stubSaveDialog,
+  waitForBackgroundTasks,
 } from './helpers';
 
 test('drag media to the timeline → split at playhead → undo/redo → ripple delete → lock', async () => {
@@ -29,6 +30,7 @@ test('drag media to the timeline → split at playhead → undo/redo → ripple 
   await expect(clips).toHaveCount(0);
 
   // Drag from the media browser onto V1: picture on V1, sound on A1, linked.
+  await waitForBackgroundTasks(page);
   await page
     .getByRole('option', { name: 'DJI_0001.MP4' })
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
@@ -107,13 +109,17 @@ test('timeline playback: plays across a cut with picture and sound in sync', asy
   await expect(page.getByRole('status')).toContainText('Imported 2 items');
 
   const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
   await page
     .getByRole('option', { name: 'DJI_0001.MP4' })
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  // Each drop is an edit saved by the main process: wait for it before the next action.
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   // Add a sound-only clip on A2 and split the picture at 1 s, so playback crosses a cut.
   await page
     .getByRole('option', { name: 'ambience.wav' })
     .dragTo(timeline.getByTestId('lane-A2'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(3);
   await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
   // With nothing selected, Split cuts everything under the playhead (picture, its sound, A2).
   await timeline.getByRole('button', { name: 'Split at playhead' }).click();
@@ -260,6 +266,7 @@ test('sequences: create a 9:16 sequence, switch between sequences, change settin
   const timeline = page.getByTestId('timeline');
   const summary = page.getByTestId('sequence-summary');
   await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
+  await waitForBackgroundTasks(page);
   await page
     .getByRole('option', { name: 'DJI_0001.MP4' })
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
@@ -313,9 +320,11 @@ test('markers: add with M / ⇧M, note and colour in the Inspector, jump, drag, 
   await expect(page.getByRole('status')).toContainText('Imported 2 items');
 
   const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
   await page
     .getByRole('option', { name: 'DJI_0001.MP4' })
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
   const markers = timeline.getByTestId('timeline-marker');
   const timecode = timeline.getByTestId('timeline-timecode');
 

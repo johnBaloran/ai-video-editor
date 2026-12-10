@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { _electron as electron } from '@playwright/test';
-import type { ElectronApplication } from '@playwright/test';
+import { _electron as electron, expect } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 
 import type { MenuAction } from '../../src/shared/ipc';
 
@@ -122,4 +122,13 @@ export function makeCard(root: string): void {
     join(root, 'DJI_0001.MP4'),
   ]);
   run(['-f', 'lavfi', '-i', 'sine=frequency=220', '-t', '2', join(root, 'ambience.wav')]);
+}
+
+/**
+ * Waits until thumbnails, filmstrips and other background jobs have finished. Drag-and-drop
+ * tests call this first: Playwright's synthetic HTML5 drag occasionally misses its drop while
+ * the app is busy generating media under full-suite load.
+ */
+export async function waitForBackgroundTasks(page: Page): Promise<void> {
+  await expect(page.getByText('Background tasks done')).toBeVisible({ timeout: 60_000 });
 }

@@ -11,6 +11,7 @@ import {
   sendMenuAction,
   stubOpenDialog,
   stubSaveDialog,
+  waitForBackgroundTasks,
 } from './helpers';
 
 test('import a folder → thumbnails → preview with frame stepping → organise', async () => {
@@ -257,6 +258,7 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   if (slot2 === null || laneBox === null) {
     throw new Error('not laid out');
   }
+  await waitForBackgroundTasks(page);
   await clip.dragTo(lane, { targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 } });
   const placed = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(placed).toHaveCount(1);

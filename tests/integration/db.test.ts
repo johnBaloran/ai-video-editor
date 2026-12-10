@@ -126,3 +126,50 @@ describe('AppStore', () => {
     second.close();
   });
 });
+
+describe('Phase 3.5 migrations', () => {
+  it('v6 rebuilds derived_assets without losing rows, and allows the analysis kind', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    expect(migrate(db, PROJECT_MIGRATIONS.slice(0, 5), 'project').ok).toBe(true);
+    db.prepare(
+      `INSERT INTO media (id, path, file_name, size_bytes, mtime_ms, content_hash, kind, info_json, probe_json, imported_at)
+       VALUES ('m1', '/a.mp4', 'a.mp4', 1, 0, 'h', 'video', '{}', '{}', '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      "INSERT INTO derived_assets (media_id, kind, status, file, error, updated_at) VALUES ('m1', 'thumbnail', 'ready', 'cache/thumbnails/m1.jpg', NULL, '2026-01-01T00:00:00.000Z')",
+    ).run();
+    expect(migrate(db, PROJECT_MIGRATIONS, 'project').ok).toBe(true);
+    expect(db.prepare('SELECT media_id, kind, status, file FROM derived_assets').all()).toEqual([
+      { media_id: 'm1', kind: 'thumbnail', status: 'ready', file: 'cache/thumbnails/m1.jpg' },
+    ]);
+    db.prepare(
+      "INSERT INTO derived_assets (media_id, kind, status, updated_at) VALUES ('m1', 'analysis', 'pending', '2026-01-02T00:00:00.000Z')",
+    ).run();
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO derived_assets (media_id, kind, status, updated_at) VALUES ('m1', 'bogus', 'pending', 'x')",
+        )
+        .run(),
+    ).toThrow(/CHECK constraint/);
+    // The rebuilt table still cascades when media is removed.
+    db.prepare("DELETE FROM media WHERE id = 'm1'").run();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM derived_assets').get()).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it('app v2 adds templates to an existing app database, keeping its data', () => {
+    const path = join(temp, 'old-app.sqlite');
+    const old = new DatabaseSync(path);
+    expect(migrate(old, APP_MIGRATIONS.slice(0, 1), 'app').ok).toBe(true);
+    old
+      .prepare("INSERT INTO preferences (key, value_json) VALUES ('ffmpegDir', '\"/opt/x\"')")
+      .run();
+    old.close();
+    const store = AppStore.open(path);
+    expect(store.templates()).toEqual([]);
+    expect(store.getPreference('ffmpegDir')).toBe('/opt/x');
+    store.close();
+  });
+});
