@@ -49,6 +49,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Navigation:** snapping, markers with notes, keyboard-first editing.
   - **Sequences:** several per project, any aspect ratio including 9:16.
   - **Reframing:** fit or fill the frame, scale, and drag the picture in the viewer to reposition it.
+- **Colour grading** per clip: exposure, contrast, highlights and shadows, white balance, saturation and vibrance, previewed live on the GPU. The grade compiles to a 3D LUT that's also written as a `.cube` file for FFmpeg, so the export will match the preview; a test checks FFmpeg's result against our own.
 - **Frame-accurate playback**, with picture and sound kept in sync across cuts.
 - **Safe by design**
   - **Your originals:** never modified.
@@ -119,7 +120,9 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Reference-driven editing: analysis, beats, recipes, generate, fill, compare
 - [x] Shot lists from a reference, recipe match strength, "used in" counts per clip
 - [x] Clip transforms: reframe 16:9 footage for 9:16
-- [ ] Multi-track compositing, still images, colour grading, transitions
+- [x] Basic colour grading, with one LUT shared by preview and export
+- [ ] Curves, colour wheels, starting looks, LUT import
+- [ ] Multi-track compositing, still images, transitions
 - [ ] Export, with text, captions and text animation
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection

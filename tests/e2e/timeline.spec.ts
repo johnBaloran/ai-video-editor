@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import {
   launchApp,
   makeCard,
+  makeRotatedClip,
   makeTempDir,
   sendMenuAction,
   stubOpenDialog,
@@ -448,7 +449,7 @@ test('transforms: landscape footage fills a 9:16 frame, reframed by dragging, un
   const inspector = page.getByTestId('clip-inspector');
   await inspector.getByRole('button', { name: 'Fill frame' }).click();
   await expect.poll(topOfFrame).toBeGreaterThan(30);
-  await expect(inspector.getByRole('slider', { name: 'Scale' })).toHaveValue('3.16');
+  await expect(inspector.getByRole('slider', { name: 'Scale', exact: true })).toHaveValue('3.16');
 
   // Drag the picture to the right in the viewer: one undoable reposition.
   const box = await canvas.boundingBox();
@@ -459,10 +460,100 @@ test('transforms: landscape footage fills a 9:16 frame, reframed by dragging, un
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect(inspector.getByRole('slider', { name: 'X' })).not.toHaveValue('0');
+  await expect(inspector.getByRole('slider', { name: 'X', exact: true })).not.toHaveValue('0');
   await sendMenuAction(app, 'edit.undo');
-  await expect(inspector.getByRole('slider', { name: 'X' })).toHaveValue('0');
+  await expect(inspector.getByRole('slider', { name: 'X', exact: true })).toHaveValue('0');
   await sendMenuAction(app, 'edit.undo');
   await expect.poll(topOfFrame).toBeLessThan(10);
+  await app.close();
+});
+
+test('colour: grade a clip live, undo it; a rotated clip keeps its orientation when graded', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const phone = join(makeTempDir('ave-e2e-phone-'), 'PHONE_0001.MP4');
+  makeRotatedClip(phone);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Grade'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  await stubOpenDialog(app, [phone]);
+  await sendMenuAction(app, 'media.importFiles');
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 item' })).toBeVisible();
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const clip = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(clip).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+
+  const canvas = page.getByTestId('program-canvas');
+  /** A coarse grid of the frame's RGB values (sampled in the page, so polling stays cheap). */
+  const pixels = (): Promise<number[]> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const data = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
+      const out: number[] = [];
+      for (let y = 0; y < element.height; y += 8) {
+        for (let x = 0; x < element.width; x += 8) {
+          const index = (y * element.width + x) * 4;
+          out.push(data?.[index] ?? 0, data?.[index + 1] ?? 0, data?.[index + 2] ?? 0);
+        }
+      }
+      return out;
+    });
+  /** Red minus blue over the frame: goes up when the picture is warmed. */
+  const warmth = async (): Promise<number> => {
+    const values = await pixels();
+    let sum = 0;
+    for (let index = 0; index < values.length; index += 3) {
+      sum += (values[index] ?? 0) - (values[index + 2] ?? 0);
+    }
+    return sum / (values.length / 3);
+  };
+  const meanDifference = (a: number[], b: number[]): number =>
+    a.reduce((sum, v, index) => sum + Math.abs(v - (b[index] ?? 0)), 0) / a.length;
+  // Wait for the first frame (the frame area is black until the video has decoded).
+  await expect
+    .poll(async () => (await pixels()).reduce((max, v) => Math.max(max, v), 0))
+    .toBeGreaterThan(100);
+  const before = await warmth();
+
+  await clip.click();
+  const inspector = page.getByTestId('clip-inspector');
+  const colour = inspector.getByRole('region', { name: 'Colour' });
+  await colour.getByRole('slider', { name: 'Temperature' }).fill('80');
+  await colour.getByRole('slider', { name: 'Temperature' }).blur();
+  await expect.poll(warmth).toBeGreaterThan(before + 6);
+  await expect(colour.getByRole('button', { name: 'Reset' })).toBeEnabled();
+  await sendMenuAction(app, 'edit.undo');
+  await expect.poll(async () => Math.abs((await warmth()) - before)).toBeLessThan(1);
+
+  // A 90°-rotated phone clip: a barely-there grade must leave the picture where it was (a
+  // rotation lost on the GPU path would change nearly every pixel).
+  await sendMenuAction(app, 'edit.undo'); // the first clip goes
+  await page
+    .getByRole('option', { name: 'PHONE_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const rotated = timeline.getByRole('button', { name: 'Video clip PHONE_0001.MP4' });
+  await expect(rotated).toBeVisible();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  await expect
+    .poll(async () => (await pixels()).reduce((max, v) => Math.max(max, v), 0))
+    .toBeGreaterThan(100);
+  await page.waitForTimeout(500);
+  const ungraded = await pixels();
+  await rotated.click();
+  await colour.getByRole('slider', { name: 'Saturation' }).fill('2');
+  await colour.getByRole('slider', { name: 'Saturation' }).blur();
+  await expect(colour.getByRole('button', { name: 'Reset' })).toBeEnabled();
+  await page.waitForTimeout(500);
+  expect(meanDifference(await pixels(), ungraded)).toBeLessThan(3);
   await app.close();
 });

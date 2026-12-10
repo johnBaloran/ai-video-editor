@@ -20,6 +20,7 @@ import { planSequence } from '../../src/shared/timeline/recipe-plan';
 import { toFrames } from '../../src/shared/brand';
 import type { SequenceTimeline } from '../../src/shared/model/timeline';
 import type { Result } from '../../src/shared/result';
+import { NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
 
 const MEDIA_ID = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
 const fresh = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -205,7 +206,7 @@ describe('timeline in a project', () => {
     );
   });
 
-  it('stores clip transforms, and undoes them across a reopen', async () => {
+  it('stores clip transforms and grades, and undoes them across a reopen', async () => {
     const dir = await projectWithMedia();
     unwrap(await service.applyEdit(addClip(0, 100), 'user'));
     const video = only().clips.find((clip) => clip.trackId === trackId('V1'));
@@ -224,10 +225,25 @@ describe('timeline in a project', () => {
       ),
     );
     expect(result.history.undoLabel).toBe('Transform');
+    const graded = unwrap(
+      await service.applyEdit(
+        {
+          type: 'clip.colour',
+          sequenceId: only().sequence.id,
+          clipIds: [video.id],
+          colour: { ...NEUTRAL_COLOUR, temperature: 35, contrast: 10 },
+        },
+        'user',
+      ),
+    );
+    expect(graded.history.undoLabel).toBe('Colour');
     unwrap(await service.close());
     unwrap(await service.open(dir));
     const stored = only().clips.find((clip) => clip.id === video.id);
     expect(stored?.transform).toEqual({ scale: 3.16, x: 0.1, y: 0 });
+    expect(stored?.colour).toEqual({ ...NEUTRAL_COLOUR, temperature: 35, contrast: 10 });
+    unwrap(await service.undo());
+    expect(only().clips.find((clip) => clip.id === video.id)?.colour).toBeUndefined();
     unwrap(await service.undo());
     expect(only().clips.find((clip) => clip.id === video.id)).toEqual(video);
   });

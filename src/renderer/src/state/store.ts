@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
+import type { ColourParams } from '../../../shared/colour/grade';
 import type { AppError } from '../../../shared/errors';
 import type { InvokeChannel, InvokeRequest, InvokeResponse } from '../../../shared/ipc';
 import type { ImportReport, JobSummary } from '../../../shared/jobs';
@@ -75,6 +76,8 @@ export interface AppState {
   readonly recipes: readonly StoredRecipe[];
   /** A transform being adjusted (slider or viewer drag), shown live before it's committed. */
   readonly transformPreview: { readonly clipId: string; readonly transform: Transform } | null;
+  /** A grade being adjusted, shown live before it's committed. */
+  readonly colourPreview: { readonly clipId: string; readonly colour: ColourParams } | null;
   /** Recipe dialogs: the library, or one recipe open in the editor. */
   readonly recipeDialog:
     { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
@@ -101,6 +104,7 @@ let state: AppState = {
   recipes: [],
   recipeDialog: null,
   transformPreview: null,
+  colourPreview: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -218,6 +222,10 @@ export function updateTimelineView(update: Partial<TimelineView>): void {
 
 export function setTransformPreview(transformPreview: AppState['transformPreview']): void {
   setState((previous) => ({ ...previous, transformPreview }));
+}
+
+export function setColourPreview(colourPreview: AppState['colourPreview']): void {
+  setState((previous) => ({ ...previous, colourPreview }));
 }
 
 export function setRecipes(recipes: readonly StoredRecipe[]): void {

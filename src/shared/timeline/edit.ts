@@ -7,6 +7,7 @@
  * holding a clip linked to one that shifts, so linked picture and sound never drift apart.
  * Other tracks stay put.
  */
+import { isNeutral } from '../colour/grade';
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
 import { appError } from '../errors';
@@ -356,27 +357,43 @@ function placeClips(
   return clips;
 }
 
+/** A clip with its optional look fields replaced (undefined = absent, never stored as a value). */
+function withLook(
+  clip: Clip,
+  look: { readonly transform: Clip['transform']; readonly colour: Clip['colour'] },
+): Clip {
+  return {
+    id: clip.id,
+    trackId: clip.trackId,
+    mediaId: clip.mediaId,
+    start: clip.start,
+    duration: clip.duration,
+    sourceIn: clip.sourceIn,
+    linkId: clip.linkId,
+    ...(look.transform === undefined ? {} : { transform: look.transform }),
+    ...(look.colour === undefined ? {} : { colour: look.colour }),
+  };
+}
+
 function transformClips(context: Context, command: TimelineCommandOf<'clip.transform'>): Clip[] {
   requireClips(context, command.clipIds);
   const ids = new Set(command.clipIds);
-  return context.state.clips.map((clip) => {
-    if (!ids.has(clip.id)) {
-      return clip;
-    }
-    if (command.transform === null) {
-      // Back to fitted and centred: no transform field, as for a clip that was never transformed.
-      return {
-        id: clip.id,
-        trackId: clip.trackId,
-        mediaId: clip.mediaId,
-        start: clip.start,
-        duration: clip.duration,
-        sourceIn: clip.sourceIn,
-        linkId: clip.linkId,
-      };
-    }
-    return { ...clip, transform: command.transform };
-  });
+  // null = back to fitted and centred, like a clip that was never transformed.
+  return context.state.clips.map((clip) =>
+    ids.has(clip.id)
+      ? withLook(clip, { transform: command.transform ?? undefined, colour: clip.colour })
+      : clip,
+  );
+}
+
+function gradeClips(context: Context, command: TimelineCommandOf<'clip.colour'>): Clip[] {
+  requireClips(context, command.clipIds);
+  const ids = new Set(command.clipIds);
+  // null (or a neutral grade) = ungraded.
+  const colour = command.colour === null || isNeutral(command.colour) ? undefined : command.colour;
+  return context.state.clips.map((clip) =>
+    ids.has(clip.id) ? withLook(clip, { transform: clip.transform, colour }) : clip,
+  );
 }
 
 function moveClips(
@@ -687,6 +704,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, placeClips(context, command, pool(command.newIds)));
     case 'clip.transform':
       return withClips(state, transformClips(context, command));
+    case 'clip.colour':
+      return withClips(state, gradeClips(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

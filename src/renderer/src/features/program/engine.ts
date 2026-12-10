@@ -11,6 +11,9 @@ import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
+import { isNeutral } from '../../../../shared/colour/grade';
+import type { ColourParams } from '../../../../shared/colour/grade';
+import { GradeRenderer } from './grade-renderer';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
 import type { MediaFacts } from '../../../../shared/timeline/media-facts';
 import { framesToSeconds } from '../../../../shared/time';
@@ -89,6 +92,9 @@ export class PlaybackEngine {
   private drawQueued = false;
   private stats = { maxDriftMs: 0, corrections: 0 };
   private previewTransform: { clipId: string; transform: Transform } | null = null;
+  private previewColour: { clipId: string; colour: ColourParams } | null = null;
+  /** Created on first use; null if WebGL 2 is unavailable (clips then show ungraded). */
+  private grader: GradeRenderer | null | undefined = undefined;
   /** Invalidates the start-up of an earlier play() call. */
   private playToken = 0;
   /** Whether the clock has been aligned to the media's real output this play. */
@@ -583,8 +589,37 @@ export class PlaybackEngine {
     context.beginPath();
     context.rect(boxLeft, boxTop, boxWidth, boxHeight);
     context.clip();
-    context.drawImage(source, boxLeft + rect.left, boxTop + rect.top, rect.width, rect.height);
+    const clip = sequence.clips.find((candidate) => candidate.id === clipId);
+    const colour =
+      this.previewColour !== null && this.previewColour.clipId === clipId
+        ? this.previewColour.colour
+        : clip?.colour;
+    const picture =
+      colour === undefined || isNeutral(colour) ? source : this.graded(source, colour, rect);
+    context.drawImage(picture, boxLeft + rect.left, boxTop + rect.top, rect.width, rect.height);
     context.restore();
+  }
+
+  /** The frame through its grade, rendered no larger than it's shown or than the video is. */
+  private graded(
+    source: HTMLVideoElement,
+    colour: ColourParams,
+    rect: { readonly width: number; readonly height: number },
+  ): HTMLVideoElement | HTMLCanvasElement {
+    if (this.grader === undefined) {
+      this.grader = GradeRenderer.create();
+    }
+    if (this.grader === null) {
+      return source;
+    }
+    const shrink = Math.min(1, source.videoWidth / rect.width, source.videoHeight / rect.height);
+    return this.grader.render(source, colour, rect.width * shrink, rect.height * shrink);
+  }
+
+  /** Shows a grade live while a slider moves, before it's committed as an edit. */
+  setPreviewColour(clipId: string, colour: ColourParams | null): void {
+    this.previewColour = colour === null ? null : { clipId, colour };
+    this.requestDraw();
   }
 
   /** Shows a transform live while it's being dragged, before it's committed as an edit. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
 import { toFrames } from '../../src/shared/brand';
+import { NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
 import { TimelineCommandSchema } from '../../src/shared/commands/timeline-commands';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import { applyTimelineCommand } from '../../src/shared/timeline/edit';
@@ -453,6 +454,46 @@ describe('clip.transform', () => {
         transform: { scale: 2, x: 0, y: 0 },
       }),
     ).not.toBe('succeeded');
+  });
+});
+
+describe('clip.colour', () => {
+  it('grades and resets, independently of the framing', () => {
+    let state = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    const id = clipAt(state, V1, 0).id;
+    const warm = { ...NEUTRAL_COLOUR, temperature: 40, exposure: 0.5 };
+    state = apply(state, { type: 'clip.colour', sequenceId: SEQ, clipIds: [id], colour: warm });
+    state = apply(state, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [id],
+      transform: { scale: 2, x: 0, y: 0 },
+    });
+    // Fit keeps the grade; resetting the grade keeps the framing.
+    state = apply(state, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [id],
+      transform: null,
+    });
+    expect(clipAt(state, V1, 0).colour).toEqual(warm);
+    state = apply(state, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [id],
+      transform: { scale: 2, x: 0, y: 0 },
+    });
+    state = apply(state, { type: 'clip.colour', sequenceId: SEQ, clipIds: [id], colour: null });
+    expect('colour' in clipAt(state, V1, 0)).toBe(false);
+    expect(clipAt(state, V1, 0).transform).toEqual({ scale: 2, x: 0, y: 0 });
+    // A neutral grade is stored as no grade at all.
+    state = apply(state, {
+      type: 'clip.colour',
+      sequenceId: SEQ,
+      clipIds: [id],
+      colour: NEUTRAL_COLOUR,
+    });
+    expect('colour' in clipAt(state, V1, 0)).toBe(false);
   });
 });
 
@@ -958,7 +999,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(13);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(14);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1039,6 +1080,16 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 13:
+        return {
+          type: 'clip.colour',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          colour:
+            pick(3) === 0
+              ? null
+              : { ...NEUTRAL_COLOUR, exposure: pick(9) / 4 - 1, saturation: pick(41) - 20 },
         };
       case 12:
         return {

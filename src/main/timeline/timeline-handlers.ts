@@ -43,6 +43,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'timeline.addClips':
     case 'timeline.place':
     case 'clip.transform':
+    case 'clip.colour':
     case 'timeline.move':
     case 'timeline.trim':
     case 'timeline.split':

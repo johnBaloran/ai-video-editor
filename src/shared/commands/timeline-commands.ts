@@ -5,6 +5,8 @@
  */
 import { z } from 'zod';
 
+import { ColourParamsSchema } from '../colour/grade';
+
 import { FRAME_RATES, RationalSchema, rationalEquals } from '../time';
 import {
   ClipSchema,
@@ -97,6 +99,16 @@ export const TransformClipsCommandSchema = z
     sequenceId: z.uuid(),
     clipIds: ClipIds,
     transform: TransformSchema.nullable(),
+  })
+  .readonly();
+
+/** Sets clips' colour grade (null resets to ungraded). */
+export const GradeClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.colour'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    colour: ColourParamsSchema.nullable(),
   })
   .readonly();
 
@@ -309,6 +321,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   AddClipsCommandSchema,
   PlaceClipsCommandSchema,
   TransformClipsCommandSchema,
+  GradeClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

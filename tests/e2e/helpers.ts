@@ -124,6 +124,16 @@ export function makeCard(root: string): void {
   run(['-f', 'lavfi', '-i', 'sine=frequency=220', '-t', '2', join(root, 'ambience.wav')]);
 }
 
+/** A phone-style vertical clip: landscape pixels with a 90° display rotation. */
+export function makeRotatedClip(path: string): void {
+  const raw = `${path}.raw.mp4`;
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '2'],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', raw],
+  ]);
+  runFfmpeg(['-display_rotation', '90', '-i', raw, '-c', 'copy', path]);
+}
+
 /**
  * Waits until thumbnails, filmstrips and other background jobs have finished. Drag-and-drop
  * tests call this first: Playwright's synthetic HTML5 drag occasionally misses its drop while

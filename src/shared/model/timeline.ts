@@ -5,6 +5,8 @@
  */
 import { z } from 'zod';
 
+import { ColourParamsSchema } from '../colour/grade';
+
 import { toFrames } from '../brand';
 import { RationalSchema } from '../time';
 
@@ -102,6 +104,8 @@ export const ClipSchema = z
     linkId: z.uuid().nullable(),
     /** Picture placement (video clips); absent means fitted and centred. */
     transform: TransformSchema.optional(),
+    /** Colour grade (video clips); absent means ungraded. */
+    colour: ColourParamsSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

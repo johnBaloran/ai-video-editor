@@ -7,6 +7,7 @@ import { convertFrames, formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
+import { ColourControls } from './ColourControls';
 import { TransformControls } from './TransformControls';
 import { sendTimelineCommand } from '../timeline/run-action';
 
@@ -131,6 +132,10 @@ function ClipDetails({
         media={new Map(media.map((item) => [item.id, item]))}
       />
     );
+  const colour =
+    videoClips.length === 0 ? null : (
+      <ColourControls sequenceId={sequence.sequence.id} clips={videoClips} />
+    );
 
   const [clip] = clips;
   if (clips.length > 1 || clip === undefined) {
@@ -142,6 +147,7 @@ function ClipDetails({
         <Row label="Span">{formatTimecode(toFrames(end - start), rate)}</Row>
         {actions}
         {transform}
+        {colour}
       </div>
     );
   }
@@ -181,6 +187,7 @@ function ClipDetails({
       </Row>
       {actions}
       {transform}
+      {colour}
       {item !== undefined ? (
         <button
           type="button"

@@ -39,6 +39,7 @@ function Program({
   const playhead = useAppState((state) => state.timelineView.playhead);
   const playing = useAppState((state) => state.timelineView.playing);
   const transformPreview = useAppState((state) => state.transformPreview);
+  const colourPreview = useAppState((state) => state.colourPreview);
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PlaybackEngine | null>(null);
@@ -94,6 +95,10 @@ function Program({
       );
     }
   }, [transformPreview]);
+
+  useEffect(() => {
+    engineRef.current?.setPreviewColour(colourPreview?.clipId ?? '', colourPreview?.colour ?? null);
+  }, [colourPreview]);
 
   /** Dragging the picture moves the clip under the playhead (and selects it). */
   const onCanvasPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {

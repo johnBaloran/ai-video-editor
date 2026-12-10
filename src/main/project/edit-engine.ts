@@ -85,6 +85,7 @@ function handlersFor(target: EditTarget): HandlerTable {
     'timeline.addClips': timelineHandler(),
     'timeline.place': timelineHandler(),
     'clip.transform': timelineHandler(),
+    'clip.colour': timelineHandler(),
     'timeline.move': timelineHandler(),
     'timeline.trim': timelineHandler(),
     'timeline.split': timelineHandler(),

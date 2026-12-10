@@ -198,6 +198,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN transform_json TEXT;
     `,
   },
+  {
+    version: 10,
+    name: 'clip colour',
+    sql: `
+      -- NULL = ungraded.
+      ALTER TABLE clips ADD COLUMN colour_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */
