@@ -125,16 +125,10 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Multitrack timeline with frame-accurate, in-sync playback
 - [x] Reference-driven editing: analysis, beats, recipes, generate, fill, compare
 - [x] Shot lists from a reference, recipe match strength, "used in" counts per clip
-- [x] Clip transforms: reframe 16:9 footage for 9:16
-- [x] Basic colour grading, with one LUT shared by preview and export
-- [x] Starting looks and saved grade presets
-- [x] Curves, HSL and colour wheels
-- [x] LUT import (.cube)
-- [x] Multi-track compositing with opacity, still images
-- [x] Transitions: dissolves, dips, flash, zoom blur, block reveal, audio crossfades
-- [x] Speed and eased speed ramps
-- [x] Reel effects: zoom punch, shake, flash, blur-in
-- [x] Sound mixing: levels, fades, keyframes, EQ, noise reduction, ducking, meters
+- [x] Picture and motion: reframing for 9:16, layers with opacity, stills, transitions, speed ramps, reel effects
+- [x] Colour: grading with curves, HSL and wheels, looks and presets, `.cube` LUTs, look match from a reference, HLG → Rec.709
+- [x] Sound: levels, fades, keyframes, EQ, noise reduction, ducking, meters
+- [x] Roll and slip edits with a two-up trim view
 - [ ] Export, with text, captions and text animation
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection
