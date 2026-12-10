@@ -229,6 +229,8 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   await page.getByRole('button', { name: 'New Project…' }).click();
   await stubOpenDialog(app, [join(card, 'DJI_0001.MP4'), song]);
   await sendMenuAction(app, 'media.importFiles');
+  // Wait before re-stubbing the dialog, or the second stub can answer the first import.
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
   await stubOpenDialog(app, [reel]);
   await sendMenuAction(app, 'media.importReference');
 
