@@ -10,7 +10,7 @@ import type { ImportReport, JobSummary } from '../../../shared/jobs';
 import type { LibrarySnapshot } from '../../../shared/model/media';
 import type { ProjectSnapshot } from '../../../shared/model/project';
 import type { StoredRecipe } from '../../../shared/model/recipe';
-import type { SequenceTimeline, TimelineSnapshot } from '../../../shared/model/timeline';
+import type { SequenceTimeline, TimelineSnapshot, Transform } from '../../../shared/model/timeline';
 import type { Result } from '../../../shared/result';
 import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
 import type { BrowserState } from '../features/media-browser/filter';
@@ -73,6 +73,8 @@ export interface AppState {
   readonly activeSequenceId: string | null;
   /** The project's recipes, mirrored from main. */
   readonly recipes: readonly StoredRecipe[];
+  /** A transform being adjusted (slider or viewer drag), shown live before it's committed. */
+  readonly transformPreview: { readonly clipId: string; readonly transform: Transform } | null;
   /** Recipe dialogs: the library, or one recipe open in the editor. */
   readonly recipeDialog:
     { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
@@ -98,6 +100,7 @@ let state: AppState = {
   activeSequenceId: null,
   recipes: [],
   recipeDialog: null,
+  transformPreview: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -211,6 +214,10 @@ export function updateTimelineView(update: Partial<TimelineView>): void {
           ? 'clips'
           : previous.inspectorTarget,
   }));
+}
+
+export function setTransformPreview(transformPreview: AppState['transformPreview']): void {
+  setState((previous) => ({ ...previous, transformPreview }));
 }
 
 export function setRecipes(recipes: readonly StoredRecipe[]): void {

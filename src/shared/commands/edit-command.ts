@@ -207,6 +207,7 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'media.restore': 'Restore Media',
   'timeline.addClips': 'Add to Timeline',
   'timeline.place': 'Fill Slots',
+  'clip.transform': 'Transform',
   'timeline.move': 'Move Clips',
   'timeline.trim': 'Trim',
   'timeline.split': 'Split',

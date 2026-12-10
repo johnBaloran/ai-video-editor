@@ -395,6 +395,67 @@ describe('timeline.place (filling slots)', () => {
   });
 });
 
+describe('clip.transform', () => {
+  it('sets and resets picture placement, kept through split and move', () => {
+    let state = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    const clip = clipAt(state, V1, 0);
+    state = apply(state, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [clip.id],
+      transform: { scale: 2, x: 0.1, y: -0.2 },
+    });
+    expect(clipAt(state, V1, 0).transform).toEqual({ scale: 2, x: 0.1, y: -0.2 });
+    state = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 40,
+      clipIds: [clip.id],
+      newIds: ids(4000),
+    });
+    expect(clipAt(state, V1, 40).transform).toEqual({ scale: 2, x: 0.1, y: -0.2 });
+    // Reset: back to no transform at all (fitted and centred), not an identity value.
+    state = apply(state, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [clip.id],
+      transform: null,
+    });
+    expect('transform' in clipAt(state, V1, 0)).toBe(false);
+  });
+
+  it('undoes exactly', () => {
+    const before = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    const after = apply(before, {
+      type: 'clip.transform',
+      sequenceId: SEQ,
+      clipIds: [clipAt(before, V1, 0).id],
+      transform: { scale: 3.16, x: 0, y: 0 },
+    });
+    expect(applyPatch(after, diffTimeline(after, before))).toEqual(before);
+  });
+
+  it('refuses out-of-range values and unknown clips', () => {
+    const state = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    expect(() =>
+      TimelineCommandSchema.parse({
+        type: 'clip.transform',
+        sequenceId: SEQ,
+        clipIds: [clipAt(state, V1, 0).id],
+        transform: { scale: 0, x: 0, y: 0 },
+      }),
+    ).toThrow();
+    expect(
+      failure(state, {
+        type: 'clip.transform',
+        sequenceId: SEQ,
+        clipIds: [uuid(999)],
+        transform: { scale: 2, x: 0, y: 0 },
+      }),
+    ).not.toBe('succeeded');
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -897,7 +958,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(12);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(13);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -974,9 +1035,17 @@ describe('undo is exact (seeded random edits)', () => {
               at: pick(300),
               duration: 1 + pick(40),
               sourceIn: pick(50),
+              ...(pick(2) === 0 ? {} : { transform: { scale: 3.16, x: 0, y: 0 } }),
             },
           ],
           newIds: pool,
+        };
+      case 12:
+        return {
+          type: 'clip.transform',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          transform: pick(3) === 0 ? null : { scale: 0.5 + pick(30) / 10, x: pick(5) / 10, y: 0 },
         };
       case 8:
         return {

@@ -7,6 +7,7 @@ import { convertFrames, formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
+import { TransformControls } from './TransformControls';
 import { sendTimelineCommand } from '../timeline/run-action';
 
 function Row({
@@ -117,6 +118,19 @@ function ClipDetails({
       />
     </div>
   );
+  // Picture placement for the selected clips on video tracks.
+  const videoTrackIds = new Set(
+    sequence.tracks.filter((track) => track.kind === 'video').map((track) => track.id),
+  );
+  const videoClips = clips.filter((candidate) => videoTrackIds.has(candidate.trackId));
+  const transform =
+    videoClips.length === 0 ? null : (
+      <TransformControls
+        sequence={sequence}
+        clips={videoClips}
+        media={new Map(media.map((item) => [item.id, item]))}
+      />
+    );
 
   const [clip] = clips;
   if (clips.length > 1 || clip === undefined) {
@@ -127,6 +141,7 @@ function ClipDetails({
         <p className="mb-2 text-sm text-neutral-200">{clips.length} clips selected</p>
         <Row label="Span">{formatTimecode(toFrames(end - start), rate)}</Row>
         {actions}
+        {transform}
       </div>
     );
   }
@@ -165,6 +180,7 @@ function ClipDetails({
               .join(', ')}
       </Row>
       {actions}
+      {transform}
       {item !== undefined ? (
         <button
           type="button"

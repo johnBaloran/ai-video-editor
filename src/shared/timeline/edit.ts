@@ -350,9 +350,33 @@ function placeClips(
       duration: placement.duration,
       sourceIn: placement.sourceIn,
       linkId: null,
+      ...(placement.transform === undefined ? {} : { transform: placement.transform }),
     });
   }
   return clips;
+}
+
+function transformClips(context: Context, command: TimelineCommandOf<'clip.transform'>): Clip[] {
+  requireClips(context, command.clipIds);
+  const ids = new Set(command.clipIds);
+  return context.state.clips.map((clip) => {
+    if (!ids.has(clip.id)) {
+      return clip;
+    }
+    if (command.transform === null) {
+      // Back to fitted and centred: no transform field, as for a clip that was never transformed.
+      return {
+        id: clip.id,
+        trackId: clip.trackId,
+        mediaId: clip.mediaId,
+        start: clip.start,
+        duration: clip.duration,
+        sourceIn: clip.sourceIn,
+        linkId: clip.linkId,
+      };
+    }
+    return { ...clip, transform: command.transform };
+  });
 }
 
 function moveClips(
@@ -661,6 +685,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, addClips(context, command, pool(command.newIds)));
     case 'timeline.place':
       return withClips(state, placeClips(context, command, pool(command.newIds)));
+    case 'clip.transform':
+      return withClips(state, transformClips(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

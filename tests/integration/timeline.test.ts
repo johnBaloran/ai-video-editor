@@ -205,6 +205,33 @@ describe('timeline in a project', () => {
     );
   });
 
+  it('stores clip transforms, and undoes them across a reopen', async () => {
+    const dir = await projectWithMedia();
+    unwrap(await service.applyEdit(addClip(0, 100), 'user'));
+    const video = only().clips.find((clip) => clip.trackId === trackId('V1'));
+    if (video === undefined) {
+      throw new Error('no video clip');
+    }
+    const result = unwrap(
+      await service.applyEdit(
+        {
+          type: 'clip.transform',
+          sequenceId: only().sequence.id,
+          clipIds: [video.id],
+          transform: { scale: 3.16, x: 0.1, y: 0 },
+        },
+        'user',
+      ),
+    );
+    expect(result.history.undoLabel).toBe('Transform');
+    unwrap(await service.close());
+    unwrap(await service.open(dir));
+    const stored = only().clips.find((clip) => clip.id === video.id);
+    expect(stored?.transform).toEqual({ scale: 3.16, x: 0.1, y: 0 });
+    unwrap(await service.undo());
+    expect(only().clips.find((clip) => clip.id === video.id)).toEqual(video);
+  });
+
   it('rejects invalid edits without recording history', async () => {
     await projectWithMedia();
     unwrap(await service.applyEdit(addClip(0, 100), 'user'));

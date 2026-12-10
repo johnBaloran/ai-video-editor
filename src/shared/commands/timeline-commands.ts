@@ -19,6 +19,7 @@ import {
   TrackKindSchema,
   TrackNameSchema,
   TrackSchema,
+  TransformSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -77,6 +78,8 @@ export const PlaceClipsCommandSchema = z
             at: FramesSchema,
             duration: FramesSchema.refine((value) => value >= 1, 'At least one frame'),
             sourceIn: SourceUnitsSchema,
+            /** Picture placement, e.g. fill the frame when the clip's shape differs. */
+            transform: TransformSchema.optional(),
           })
           .readonly(),
       )
@@ -84,6 +87,16 @@ export const PlaceClipsCommandSchema = z
       .max(500)
       .readonly(),
     newIds: NewIds,
+  })
+  .readonly();
+
+/** Sets where clips' pictures sit in the frame (null resets to fitted and centred). */
+export const TransformClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.transform'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    transform: TransformSchema.nullable(),
   })
   .readonly();
 
@@ -295,6 +308,7 @@ export const RestoreTimelineCommandSchema = z
 export const USER_TIMELINE_COMMAND_SCHEMAS = [
   AddClipsCommandSchema,
   PlaceClipsCommandSchema,
+  TransformClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

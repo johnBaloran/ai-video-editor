@@ -53,7 +53,8 @@ export function sameClip(a: Clip, b: Clip): boolean {
     a.start === b.start &&
     a.duration === b.duration &&
     a.sourceIn === b.sourceIn &&
-    a.linkId === b.linkId
+    a.linkId === b.linkId &&
+    JSON.stringify(a.transform ?? null) === JSON.stringify(b.transform ?? null)
   );
 }
 

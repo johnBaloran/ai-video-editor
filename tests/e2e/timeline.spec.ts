@@ -391,3 +391,78 @@ test('markers: add with M / ⇧M, note and colour in the Inspector, jump, drag, 
 
   await app.close();
 });
+
+test('transforms: landscape footage fills a 9:16 frame, reframed by dragging, undoable', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Vertical'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await timeline.getByRole('button', { name: 'New sequence' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New sequence' });
+  await dialog.getByLabel('Name').fill('Reel');
+  await dialog.getByLabel('Format').selectOption({ label: '9:16 vertical — 1080×1920' });
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const clip = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(clip).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+
+  // Brightest pixel in a row near the top of the 9:16 frame: black bars when the 16:9 clip is
+  // fitted, picture once it fills the frame.
+  const canvas = page.getByTestId('program-canvas');
+  const topOfFrame = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const boxWidth = Math.min(element.width, (element.height * 9) / 16);
+      const boxHeight = (boxWidth * 16) / 9;
+      const y = Math.round((element.height - boxHeight) / 2 + boxHeight * 0.08);
+      // Inset from the frame's edges, which blend into the grey panel around it.
+      const left = Math.round((element.width - boxWidth) / 2) + 4;
+      const data = element
+        .getContext('2d')
+        ?.getImageData(left, y, Math.round(boxWidth) - 8, 1).data;
+      let brightest = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 4) {
+        brightest = Math.max(
+          brightest,
+          data?.[index] ?? 0,
+          data?.[index + 1] ?? 0,
+          data?.[index + 2] ?? 0,
+        );
+      }
+      return brightest;
+    });
+  await expect.poll(topOfFrame).toBeLessThan(10);
+
+  await clip.click();
+  const inspector = page.getByTestId('clip-inspector');
+  await inspector.getByRole('button', { name: 'Fill frame' }).click();
+  await expect.poll(topOfFrame).toBeGreaterThan(30);
+  await expect(inspector.getByRole('slider', { name: 'Scale' })).toHaveValue('3.16');
+
+  // Drag the picture to the right in the viewer: one undoable reposition.
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('not laid out');
+  }
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(inspector.getByRole('slider', { name: 'X' })).not.toHaveValue('0');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(inspector.getByRole('slider', { name: 'X' })).toHaveValue('0');
+  await sendMenuAction(app, 'edit.undo');
+  await expect.poll(topOfFrame).toBeLessThan(10);
+  await app.close();
+});

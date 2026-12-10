@@ -190,6 +190,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 9,
+    name: 'clip transforms',
+    sql: `
+      -- NULL = fitted and centred (every clip made before transforms existed).
+      ALTER TABLE clips ADD COLUMN transform_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

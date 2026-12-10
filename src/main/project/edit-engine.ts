@@ -84,6 +84,7 @@ function handlersFor(target: EditTarget): HandlerTable {
     'media.restore': restoreMediaHandler(() => target.dir),
     'timeline.addClips': timelineHandler(),
     'timeline.place': timelineHandler(),
+    'clip.transform': timelineHandler(),
     'timeline.move': timelineHandler(),
     'timeline.trim': timelineHandler(),
     'timeline.split': timelineHandler(),

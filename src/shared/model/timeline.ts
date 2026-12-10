@@ -73,6 +73,20 @@ export const TrackSchema = z
   .readonly();
 export type Track = z.infer<typeof TrackSchema>;
 
+/**
+ * How a clip's picture sits in the sequence frame. scale 1 = the whole picture fitted inside the
+ * frame; x and y move its centre by fractions of the frame's width and height. Absent = identity.
+ */
+export const TransformSchema = z
+  .object({
+    scale: z.number().min(0.05).max(20),
+    x: z.number().min(-3).max(3),
+    y: z.number().min(-3).max(3),
+  })
+  .readonly();
+export type Transform = z.infer<typeof TransformSchema>;
+export const IDENTITY_TRANSFORM: Transform = { scale: 1, x: 0, y: 0 };
+
 export const ClipSchema = z
   .object({
     id: z.uuid(),
@@ -86,6 +100,8 @@ export const ClipSchema = z
     sourceIn: SourceUnitsSchema,
     /** Clips sharing a link id move, trim, split and delete together (e.g. a clip's picture and sound). */
     linkId: z.uuid().nullable(),
+    /** Picture placement (video clips); absent means fitted and centred. */
+    transform: TransformSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

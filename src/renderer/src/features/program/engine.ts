@@ -9,7 +9,8 @@
  */
 import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Clip, SequenceTimeline, Track } from '../../../../shared/model/timeline';
+import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
+import { placement } from '../../../../shared/timeline/transform';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
 import type { MediaFacts } from '../../../../shared/timeline/media-facts';
 import { framesToSeconds } from '../../../../shared/time';
@@ -87,6 +88,7 @@ export class PlaybackEngine {
   private raf: number | null = null;
   private drawQueued = false;
   private stats = { maxDriftMs: 0, corrections: 0 };
+  private previewTransform: { clipId: string; transform: Transform } | null = null;
   /** Invalidates the start-up of an earlier play() call. */
   private playToken = 0;
   /** Whether the clock has been aligned to the media's real output this play. */
@@ -536,6 +538,7 @@ export class PlaybackEngine {
     }
     const { width, height } = this.canvas;
     let source: HTMLVideoElement | null = null;
+    let clipId: string | null = null;
     for (const track of visibleVideoTracks(sequence)) {
       const player = this.players.get(track.id);
       const slot = player?.slots[player.active];
@@ -545,6 +548,7 @@ export class PlaybackEngine {
         slot.element instanceof HTMLVideoElement
       ) {
         source = slot.element;
+        clipId = slot.clipId;
         break;
       }
     }
@@ -562,16 +566,46 @@ export class PlaybackEngine {
     if (source === null) {
       return;
     }
-    // The clip is fitted inside the frame (fill/crop will come with clip transforms).
-    const clipAspect = source.videoWidth / source.videoHeight;
-    const drawWidth = Math.min(boxWidth, boxHeight * clipAspect);
-    const drawHeight = drawWidth / clipAspect;
-    context.drawImage(
-      source,
-      (width - drawWidth) / 2,
-      (height - drawHeight) / 2,
-      drawWidth,
-      drawHeight,
+    // Placed by the clip's transform (the same maths export uses); anything outside the frame
+    // is cropped.
+    const transform =
+      this.previewTransform !== null && this.previewTransform.clipId === clipId
+        ? this.previewTransform.transform
+        : sequence.clips.find((clip) => clip.id === clipId)?.transform;
+    const boxLeft = (width - boxWidth) / 2;
+    const boxTop = (height - boxHeight) / 2;
+    const rect = placement(
+      { width: source.videoWidth, height: source.videoHeight },
+      { width: boxWidth, height: boxHeight },
+      transform,
     );
+    context.save();
+    context.beginPath();
+    context.rect(boxLeft, boxTop, boxWidth, boxHeight);
+    context.clip();
+    context.drawImage(source, boxLeft + rect.left, boxTop + rect.top, rect.width, rect.height);
+    context.restore();
+  }
+
+  /** Shows a transform live while it's being dragged, before it's committed as an edit. */
+  setPreviewTransform(clipId: string, transform: Transform | null): void {
+    this.previewTransform = transform === null ? null : { clipId, transform };
+    this.requestDraw();
+  }
+
+  /** The visible video clip at the current frame (what dragging in the viewer moves). */
+  topVideoClipId(): string | null {
+    const sequence = this.sequence;
+    if (sequence === null) {
+      return null;
+    }
+    for (const track of visibleVideoTracks(sequence)) {
+      const player = this.players.get(track.id);
+      const slot = player?.slots[player.active];
+      if (slot?.clipId !== null && slot?.clipId !== undefined) {
+        return slot.clipId;
+      }
+    }
+    return null;
   }
 }

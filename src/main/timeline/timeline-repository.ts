@@ -8,6 +8,7 @@ import {
   MarkerSchema,
   DEFAULT_TRACKS,
   SequenceSchema,
+  TransformSchema,
   TrackSchema,
 } from '../../shared/model/timeline';
 import type {
@@ -60,6 +61,7 @@ const ClipRow = z.object({
   duration: z.number(),
   source_in: z.number(),
   link_id: z.string().nullable(),
+  transform_json: z.string().nullable(),
 });
 
 export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | undefined {
@@ -107,6 +109,9 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
         duration: clip.duration,
         sourceIn: clip.source_in,
         linkId: clip.link_id,
+        ...(clip.transform_json === null
+          ? {}
+          : { transform: parseJsonColumn(TransformSchema, clip.transform_json, 'clip transform') }),
       });
     });
   const markers = db
@@ -163,14 +168,23 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
     );
   }
   const upsertClip = db.prepare(
-    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET track_id = excluded.track_id, media_id = excluded.media_id,
        start = excluded.start, duration = excluded.duration, source_in = excluded.source_in,
-       link_id = excluded.link_id`,
+       link_id = excluded.link_id, transform_json = excluded.transform_json`,
   );
   for (const c of patch.clips.upsert) {
-    upsertClip.run(c.id, c.trackId, c.mediaId, c.start, c.duration, c.sourceIn, c.linkId);
+    upsertClip.run(
+      c.id,
+      c.trackId,
+      c.mediaId,
+      c.start,
+      c.duration,
+      c.sourceIn,
+      c.linkId,
+      c.transform === undefined ? null : JSON.stringify(c.transform),
+    );
   }
   const deleteClip = db.prepare('DELETE FROM clips WHERE id = ?');
   for (const id of patch.clips.remove) {

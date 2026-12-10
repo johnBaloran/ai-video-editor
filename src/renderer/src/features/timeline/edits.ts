@@ -7,6 +7,7 @@ import type {
   TimelineCommand,
   TimelineCommandOf,
 } from '../../../../shared/commands/timeline-commands';
+import { displaySize } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
 import type {
   Clip,
@@ -20,6 +21,7 @@ import { convertFrames } from '../../../../shared/time';
 import type { Rational } from '../../../../shared/time';
 import { applyTimelineCommand } from '../../../../shared/timeline/edit';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
+import { fillTransform, shapesDiffer } from '../../../../shared/timeline/transform';
 import type { MediaFacts, MediaLookup } from '../../../../shared/timeline/media-facts';
 
 /** In/out marks set in the source viewer, in viewer frames (out is inclusive). */
@@ -323,7 +325,24 @@ export function fillCommand(
       projectRate,
       state.sequence.frameRate,
     );
-    return fill === null ? [] : [{ mediaId: item.id, trackId, at: slot.start, ...fill }];
+    if (fill === null) {
+      return [];
+    }
+    // A landscape clip in a vertical reel (or the reverse) fills the frame rather than sitting
+    // in a thin strip between bars; it can be reframed afterwards.
+    const picture = item.info.video === null ? null : displaySize(item.info.video);
+    const frame = { width: state.sequence.width, height: state.sequence.height };
+    const transform =
+      picture !== null && shapesDiffer(picture, frame) ? fillTransform(picture, frame) : undefined;
+    return [
+      {
+        mediaId: item.id,
+        trackId,
+        at: slot.start,
+        ...fill,
+        ...(transform === undefined ? {} : { transform }),
+      },
+    ];
   });
   return placements.length === 0
     ? null

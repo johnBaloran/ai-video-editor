@@ -275,4 +275,21 @@ describe('recipe slots', () => {
       fillCommand(withSlots, [], [item], uuid(2), both, () => undefined, { num: 25, den: 1 }),
     ).toBeNull();
   });
+
+  it('fills a vertical frame with landscape footage', () => {
+    const vertical = {
+      ...withSlots,
+      sequence: { ...withSlots.sequence, width: 1080, height: 1920 },
+    };
+    const command = fillCommand(
+      vertical,
+      emptySlots(vertical, uuid(2)),
+      [item],
+      uuid(2),
+      lookup,
+      () => undefined,
+      { num: 25, den: 1 },
+    );
+    expect(command?.placements[0]?.transform).toEqual({ scale: 3.1605, x: 0, y: 0 });
+  });
 });

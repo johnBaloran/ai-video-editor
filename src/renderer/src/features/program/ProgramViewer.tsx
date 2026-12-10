@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactElement } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
 
 import { toFrames } from '../../../../shared/brand';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { SequenceTimeline } from '../../../../shared/model/timeline';
+import { IDENTITY_TRANSFORM } from '../../../../shared/model/timeline';
+import type { SequenceTimeline, Transform } from '../../../../shared/model/timeline';
 import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { isTypingTarget } from '../../lib/hooks';
-import { activeSequence, updateTimelineView, useAppState } from '../../state/store';
+import {
+  activeSequence,
+  setTransformPreview,
+  updateTimelineView,
+  useAppState,
+} from '../../state/store';
 import { keyInput, timelineAction } from '../timeline/keymap';
-import { runTimelineAction } from '../timeline/run-action';
+import { runTimelineAction, sendTimelineCommand } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
 
 /** Plays the sequence (the timeline) in the viewer. */
@@ -32,6 +38,7 @@ function Program({
 }): ReactElement {
   const playhead = useAppState((state) => state.timelineView.playhead);
   const playing = useAppState((state) => state.timelineView.playing);
+  const transformPreview = useAppState((state) => state.transformPreview);
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PlaybackEngine | null>(null);
@@ -77,6 +84,57 @@ function Program({
   useEffect(() => {
     engineRef.current?.update(sequence, media);
   }, [sequence, media]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine !== null) {
+      engine.setPreviewTransform(
+        transformPreview?.clipId ?? '',
+        transformPreview?.transform ?? null,
+      );
+    }
+  }, [transformPreview]);
+
+  /** Dragging the picture moves the clip under the playhead (and selects it). */
+  const onCanvasPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+    const engine = engineRef.current;
+    const clipId = engine?.topVideoClipId() ?? null;
+    const clip = sequence.clips.find((candidate) => candidate.id === clipId);
+    if (event.button !== 0 || engine === null || clip === undefined || playing) {
+      return;
+    }
+    updateTimelineView({ selection: [clip.id] });
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const aspect = sequence.sequence.width / sequence.sequence.height;
+    const frameWidth = Math.min(bounds.width, bounds.height * aspect);
+    const frameHeight = frameWidth / aspect;
+    const start = { x: event.clientX, y: event.clientY };
+    const base = clip.transform ?? IDENTITY_TRANSFORM;
+    let latest: Transform = base;
+    const onMove = (move: globalThis.PointerEvent): void => {
+      latest = {
+        scale: base.scale,
+        x: Math.min(3, Math.max(-3, base.x + (move.clientX - start.x) / frameWidth)),
+        y: Math.min(3, Math.max(-3, base.y + (move.clientY - start.y) / frameHeight)),
+      };
+      setTransformPreview({ clipId: clip.id, transform: latest });
+    };
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setTransformPreview(null);
+      if (latest !== base) {
+        sendTimelineCommand({
+          type: 'clip.transform',
+          sequenceId: sequence.sequence.id,
+          clipIds: [clip.id],
+          transform: latest,
+        });
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -137,6 +195,8 @@ function Program({
         <canvas
           ref={canvasRef}
           data-testid="program-canvas"
+          title="Drag to reposition the clip under the playhead"
+          onPointerDown={onCanvasPointerDown}
           data-max-drift-ms={driftMs}
           className="absolute inset-0 h-full w-full"
         />

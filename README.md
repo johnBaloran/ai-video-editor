@@ -32,7 +32,9 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **A contact sheet:** one frame per shot.
 - **Get a recipe:** the reel's structure as editable slots, counted in beats, which you can save as a template for any project.
 - **Generate a sequence** for your music: the reel's shape (e.g. 9:16), the music starting on its first beat, every slot marked on the beat grid.
-- **Fill the slots** by dropping clips in, or automatically from your favourites, then **compare** your cut with the reel side by side, shot by shot.
+- **Match it closely or loosely:** keep the reel's exact slot pattern, or keep its feel and let it repeat on the bar lines of your song.
+- **Get a shot list** for a shoot: how many shots, how long each is at your song's tempo, and whether to hold the camera steady or move it, measured from how much each reference shot moves. Copy it as text.
+- **Fill the slots** by dropping clips in, or automatically from your favourites, then **compare** your cut with the reel side by side, shot by shot. Landscape clips fill a vertical frame automatically.
 
 ### A real editor underneath
 
@@ -46,6 +48,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Tracks:** linked picture and sound; lock, hide and mute.
   - **Navigation:** snapping, markers with notes, keyboard-first editing.
   - **Sequences:** several per project, any aspect ratio including 9:16.
+  - **Reframing:** fit or fill the frame, scale, and drag the picture in the viewer to reposition it.
 - **Frame-accurate playback**, with picture and sound kept in sync across cuts.
 - **Safe by design**
   - **Your originals:** never modified.
@@ -114,8 +117,9 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Media management: import, metadata, proxies, browser, viewer
 - [x] Multitrack timeline with frame-accurate, in-sync playback
 - [x] Reference-driven editing: analysis, beats, recipes, generate, fill, compare
-- [ ] Shot lists from a reference, recipe match strength, "used in" counts per clip
-- [ ] Clip transforms (reframe 16:9 footage for 9:16), multi-track compositing, still images, colour grading, transitions
+- [x] Shot lists from a reference, recipe match strength, "used in" counts per clip
+- [x] Clip transforms: reframe 16:9 footage for 9:16
+- [ ] Multi-track compositing, still images, colour grading, transitions
 - [ ] Export, with text, captions and text animation
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection
