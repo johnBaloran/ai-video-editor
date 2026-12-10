@@ -6,7 +6,7 @@ Describe the edit you want — _"cut this like the reel I imported, on the beat 
 
 It's local-first: your footage never leaves your Mac, there's no account and no subscription, and you bring your own model.
 
-> **Status: pre-alpha, built in the open.** The editor, the media pipeline and reference-driven editing below work today. **Prompting from an LLM is planned, not built yet** — the edit engine was designed for it from day one (see [How prompting works](#how-prompting-works)). Export is also still to come, so it's a working editor you can cut in, not yet one you can finish a video with.
+> **Status: pre-alpha, built in the open.** Everything below works today — editing, grading, sound, text and export. **Prompting from an LLM is planned, not built yet** — the edit engine was designed for it from day one (see [How prompting works](#how-prompting-works)).
 
 ---
 
@@ -36,6 +36,13 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 - **Get a shot list** for a shoot: how many shots, how long each is at your song's tempo, and whether to hold the camera steady or move it, measured from how much each reference shot moves. Copy it as text.
 - **Match the look:** a starting grade that brings a clip's colour to the reel's — or to one of its shots — measured and fitted with no AI, then yours to fine-tune.
 - **Fill the slots** by dropping clips in, or automatically from your favourites, then **compare** your cut with the reel side by side, shot by shot. Landscape clips fill a vertical frame automatically.
+
+### Export, text and captions
+
+- **Export** to MP4 or MOV with presets for YouTube (4K and 1080p), Shorts, Reels and TikTok, or your own size, codec and bitrate. Hardware encoding (VideoToolbox) with a software fallback, progress and cancel, and a warning before it would upscale.
+- **What you see is what you export.** The export is one FFmpeg render built from the same maths as the preview — framing, grades, transitions, speed, effects and the sound mix — and tests compare exported frames with the live preview.
+- **Fast re-exports:** the picture renders in cached chunks, so after a small change only the affected seconds are rendered again.
+- **Text and captions:** titles in six styles (or your own saved ones), fade / slide / pop / typewriter animation, `.srt` caption import, and corner-pinned text that follows a surface between keyframes. Text is drawn by the app, so it looks identical in the preview and the file.
 
 ### A real editor underneath
 
@@ -129,7 +136,8 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Colour: grading with curves, HSL and wheels, looks and presets, `.cube` LUTs, look match from a reference, HLG → Rec.709
 - [x] Sound: levels, fades, keyframes, EQ, noise reduction, ducking, meters
 - [x] Roll and slip edits with a two-up trim view
-- [ ] Export, with text, captions and text animation
+- [x] Export: presets for YouTube, Shorts, Reels and TikTok, hardware encoding, a render cache, preview-matched output
+- [x] Text and captions: styles, animation, `.srt` import, corner-pin
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection
 - [ ] **Prompt editing via MCP: Claude Code or any LLM drives the editor**
