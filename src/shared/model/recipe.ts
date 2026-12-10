@@ -11,6 +11,21 @@ import type { StyleProfile } from './style-profile';
 export const TRANSITIONS = ['cut'] as const;
 export const TransitionSchema = z.enum(TRANSITIONS);
 
+/** How much the camera (or what's in frame) moves in a shot — a filming hint. */
+export const CAMERA_HINTS = ['steady', 'slow', 'fast'] as const;
+export type CameraHint = (typeof CAMERA_HINTS)[number];
+
+/**
+ * Motion score → camera hint. Calibrated on real footage: a frozen frame scores 0, gimbal
+ * shots walking slowly through a forest 0.02–0.08, a fast pan ~0.5.
+ */
+export function cameraHint(motion: number | undefined): CameraHint | null {
+  if (motion === undefined) {
+    return null;
+  }
+  return motion < 0.015 ? 'steady' : motion < 0.2 ? 'slow' : 'fast';
+}
+
 export const RecipeNameSchema = z.string().trim().min(1, 'Name the recipe').max(120);
 
 export const RecipeSlotSchema = z
@@ -27,6 +42,8 @@ export const RecipeSlotSchema = z
     transition: TransitionSchema,
     /** What to put here, e.g. "wide establishing", "close-up on the beat drop". */
     note: z.string().max(500),
+    /** How much the reference shot moves: a hint for filming it (null when unknown). */
+    camera: z.enum(CAMERA_HINTS).nullable().default(null),
     /** The reference shot's average colour (a hint for picking footage), 0–1. */
     colour: z
       .object({
@@ -97,6 +114,7 @@ export function recipeFromProfile(
         seconds,
         transition: 'cut',
         note: '',
+        camera: cameraHint(shot.motion),
         colour: shot.colour,
       };
     }),
@@ -106,4 +124,90 @@ export function recipeFromProfile(
 /** A slot's length in seconds at `bpm` (its beats), or its own seconds without a tempo. */
 export function slotSeconds(slot: RecipeSlot, bpm: number | null): number {
   return slot.beats !== null && bpm !== null ? (slot.beats * 60) / bpm : slot.seconds;
+}
+
+export interface ShotListShot {
+  readonly number: number;
+  readonly seconds: number;
+  readonly beats: number | null;
+  readonly note: string;
+  readonly camera: CameraHint | null;
+}
+
+export interface ShotList {
+  /** The distinct shots to film (a loose recipe repeats them to fill the song). */
+  readonly shots: readonly ShotListShot[];
+  readonly patternSeconds: number;
+  /** How many times the pattern plays over the music (1 for close, or without music). */
+  readonly plays: number;
+  readonly musicSeconds: number | null;
+  /** Film each shot at least this long, to leave room to choose the best part. */
+  readonly filmAtLeastSeconds: number;
+}
+
+/**
+ * What to film for a recipe and a piece of music (no AI): each shot's length at the music's
+ * tempo, its note and camera hint, and how the pattern covers the song.
+ */
+export function shotList(
+  recipe: Recipe,
+  music: { readonly bpm: number | null; readonly seconds: number } | null,
+): ShotList {
+  const bpm = music?.bpm ?? null;
+  // Loose fits shots to whole beats of the song (as generation does), so list those lengths.
+  const fitted = (slot: RecipeSlot): RecipeSlot =>
+    recipe.match === 'loose' && bpm !== null
+      ? { ...slot, beats: Math.max(1, Math.round(slot.beats ?? (slot.seconds * bpm) / 60)) }
+      : slot;
+  const shots = recipe.slots.map(fitted).map((slot, index) => ({
+    number: index + 1,
+    seconds: Number(slotSeconds(slot, bpm).toFixed(2)),
+    beats: slot.beats,
+    note: slot.note,
+    camera: slot.camera,
+  }));
+  const patternSeconds = Number(shots.reduce((sum, shot) => sum + shot.seconds, 0).toFixed(2));
+  const plays =
+    recipe.match === 'loose' && music !== null && patternSeconds > 0
+      ? Number((music.seconds / patternSeconds).toFixed(1))
+      : 1;
+  const longest = Math.max(...shots.map((shot) => shot.seconds));
+  return {
+    shots,
+    patternSeconds,
+    plays,
+    musicSeconds: music?.seconds ?? null,
+    // Twice the longest slot, at least 3 s: handles, and a choice of moments.
+    filmAtLeastSeconds: Number(Math.max(3, longest * 2).toFixed(1)),
+  };
+}
+
+const CAMERA_WORDS: Readonly<Record<CameraHint, string>> = {
+  steady: 'steady — tripod or a still hold',
+  slow: 'slow movement',
+  fast: 'fast movement',
+};
+
+export function cameraWords(hint: CameraHint | null): string {
+  return hint === null ? '—' : CAMERA_WORDS[hint];
+}
+
+/** Plain text for the clipboard (notes app, messages) to take on a shoot. */
+export function shotListText(name: string, musicName: string | null, list: ShotList): string {
+  const lines = [
+    `Shot list — ${name}${musicName === null ? '' : ` (${musicName})`}`,
+    `${String(list.shots.length)} shots · ${String(list.patternSeconds)} s` +
+      (list.plays > 1 ? ` · repeats ${String(list.plays)}× to fill the song` : '') +
+      (list.musicSeconds === null ? '' : ` · song ${list.musicSeconds.toFixed(0)} s`),
+    `Film each shot for at least ${String(list.filmAtLeastSeconds)} s.`,
+    '',
+    ...list.shots.map(
+      (shot) =>
+        `${String(shot.number)}. ${shot.seconds.toFixed(2)} s` +
+        (shot.beats === null ? '' : ` (${String(shot.beats)} beats)`) +
+        ` · ${cameraWords(shot.camera)}` +
+        (shot.note === '' ? '' : ` · ${shot.note}`),
+    ),
+  ];
+  return lines.join('\n');
 }

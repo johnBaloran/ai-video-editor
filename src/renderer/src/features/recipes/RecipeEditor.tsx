@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { RecipeSchema, slotSeconds } from '../../../../shared/model/recipe';
+import { CAMERA_HINTS, RecipeSchema, slotSeconds } from '../../../../shared/model/recipe';
 import type { Recipe, RecipeSlot, StoredRecipe } from '../../../../shared/model/recipe';
 import { applyEdit } from '../../state/actions';
+import { ShotListDialog } from './ShotListDialog';
 import {
   call,
   inform,
@@ -37,6 +38,7 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
       a.kind === b.kind ? a.fileName.localeCompare(b.fileName) : a.kind === 'audio' ? -1 : 1,
     );
   const [musicId, setMusicId] = useState<string>(music[0]?.id ?? '');
+  const [showShotList, setShowShotList] = useState(false);
   const valid = RecipeSchema.safeParse(draft);
   const changed = JSON.stringify(draft) !== JSON.stringify(stored.recipe);
   const bpm = draft.sourceBpm;
@@ -120,6 +122,7 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
                 <th className="w-8 pb-1">#</th>
                 <th className="w-24 pb-1">Beats</th>
                 <th className="w-20 pb-1">Seconds</th>
+                <th className="w-24 pb-1">Camera</th>
                 <th className="pb-1">Note (what goes here)</th>
                 <th className="w-28 pb-1" />
               </tr>
@@ -154,6 +157,23 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
                   </td>
                   <td className="font-mono text-neutral-400">
                     {slotSeconds(slot, bpm).toFixed(2)}
+                  </td>
+                  <td>
+                    <select
+                      aria-label={`Slot ${String(index + 1)} camera`}
+                      title="From how much the reference shot moves; change it if you know better"
+                      className={`${field} w-24`}
+                      value={slot.camera ?? ''}
+                      onChange={(event) => {
+                        const camera = CAMERA_HINTS.find((hint) => hint === event.target.value);
+                        setSlot(index, { camera: camera ?? null });
+                      }}
+                    >
+                      <option value="">—</option>
+                      <option value="steady">Steady</option>
+                      <option value="slow">Slow move</option>
+                      <option value="fast">Fast move</option>
+                    </select>
                   </td>
                   <td>
                     <input
@@ -230,6 +250,7 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
                     seconds: 1,
                     transition: 'cut',
                     note: '',
+                    camera: null,
                     colour: null,
                   },
                 ],
@@ -286,6 +307,16 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
             }}
           >
             Generate sequence
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-neutral-200 hover:bg-neutral-800"
+            title="What to film for this recipe and music"
+            onClick={() => {
+              setShowShotList(true);
+            }}
+          >
+            Shot list
           </button>
           {music.length > 0 && music.every((item) => item.tempo === null) ? (
             <span className="text-neutral-500">Beats are still being measured…</span>
@@ -352,6 +383,15 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
           </button>
         </div>
       </div>
+      {showShotList ? (
+        <ShotListDialog
+          recipe={draft}
+          music={music.find((item) => item.id === musicId)}
+          onClose={() => {
+            setShowShotList(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

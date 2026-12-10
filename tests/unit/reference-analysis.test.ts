@@ -120,6 +120,8 @@ describe('buildProfile', () => {
       cutsPerMinute: 30,
     });
     expect(profile.audio).toBeNull();
+    // Motion averages the change score inside each shot (its first frame is the cut): 0.3 here.
+    expect(profile.shots.map((s) => s.motion)).toEqual([0.3, 0.3, 0.3]);
   });
 
   it('is a single shot when nothing cuts', () => {

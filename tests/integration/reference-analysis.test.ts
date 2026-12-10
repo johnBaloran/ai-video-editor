@@ -93,6 +93,15 @@ describe('reference analysis (real FFmpeg, generated reel)', () => {
     expect(profile?.pacing.shotCount).toBe(4);
   });
 
+  it('measures how much each shot moves: still colour shots vs a moving test pattern', () => {
+    const shots = media.styleProfile(reel().id)?.shots ?? [];
+    const [red, pattern, blue, white] = shots;
+    for (const still of [red, blue, white]) {
+      expect(still?.motion).toBeLessThan(0.015);
+    }
+    expect(pattern?.motion).toBeGreaterThan(0.05);
+  });
+
   it('measures each shot’s look', () => {
     const shots = media.styleProfile(reel().id)?.shots ?? [];
     const [red, , blue, white] = shots;

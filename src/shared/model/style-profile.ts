@@ -21,6 +21,8 @@ export const ShotSchema = z
     saturation: Unit,
     /** Average colour of the shot (sRGB-ish, 0–1), for display and look matching. */
     colour: z.object({ r: Unit, g: Unit, b: Unit }).readonly(),
+    /** Average frame-to-frame change inside the shot (0 = still). Absent in older analyses. */
+    motion: z.number().min(0).max(100).optional(),
   })
   .readonly();
 export type Shot = z.infer<typeof ShotSchema>;

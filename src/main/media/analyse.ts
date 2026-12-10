@@ -262,6 +262,13 @@ export function buildProfile(input: ProfileInput): StyleProfile {
         ? fallback
         : frames.reduce((sum, record) => sum + (record.values.get(key) ?? fallback), 0) /
           frames.length;
+    // Change between frames inside the shot (its first frame is the cut itself).
+    const inside = frames.slice(1);
+    const motion =
+      inside.length === 0
+        ? 0
+        : inside.reduce((sum, record) => sum + (record.values.get('lavfi.scd.score') ?? 0), 0) /
+          inside.length;
     const y = average('lavfi.signalstats.YAVG', 16);
     const u = average('lavfi.signalstats.UAVG', 128);
     const v = average('lavfi.signalstats.VAVG', 128);
@@ -272,6 +279,7 @@ export function buildProfile(input: ProfileInput): StyleProfile {
       // SATAVG peaks around 128 for fully saturated 8-bit video.
       saturation: round(clamp01(average('lavfi.signalstats.SATAVG', 0) / 128)),
       colour: yuvToRgb(y, u, v),
+      motion: round(motion, 4),
     });
   }
 

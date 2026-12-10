@@ -41,6 +41,8 @@ const channel = <Req extends z.ZodType, Res extends z.ZodType>(
 export const INVOKE_CHANNELS = {
   'app:getInfo': channel(Empty, AppInfoSchema),
   'app:nativeEdit': channel(z.object({ action: z.enum(['undo', 'redo']) }).readonly(), Nothing),
+  /** Copies plain text (e.g. a shot list) — the renderer gets no clipboard permission itself. */
+  'app:copyText': channel(z.object({ text: z.string().max(100_000) }).readonly(), Nothing),
 
   'project:getCurrent': channel(Empty, SnapshotOrNull),
   /** Shows a save dialog; null when the user cancels. */

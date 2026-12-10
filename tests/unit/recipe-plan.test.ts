@@ -34,6 +34,7 @@ const slot = (beats: number | null, seconds: number, note = '') => ({
   beats,
   seconds,
   transition: 'cut' as const,
+  camera: null,
   note,
   colour: null,
 });

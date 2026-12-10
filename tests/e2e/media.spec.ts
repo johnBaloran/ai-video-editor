@@ -156,6 +156,17 @@ test('recipes: reference → Make recipe → edit slots → undo → save as tem
   await expect(slots).toHaveCount(4);
   await expect(editor.getByLabel('Recipe name')).toHaveValue('style-reel');
 
+  // Shot list: what to film, with camera hints from how much each reference shot moves.
+  await editor.getByRole('button', { name: 'Shot list' }).click();
+  const shotListDialog = page.getByRole('dialog', { name: 'Shot list' });
+  await expect(shotListDialog.getByTestId('shot-list-row')).toHaveCount(4);
+  await expect(shotListDialog.getByTestId('shot-list-row').first()).toContainText('steady');
+  await shotListDialog.getByRole('button', { name: 'Copy as text' }).click();
+  await expect(page.getByText('Shot list copied')).toBeVisible();
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect(copied).toContain('Shot list — style-reel');
+  await shotListDialog.getByRole('button', { name: 'Done' }).click();
+
   // Edit: a note, one more slot; Save is one undoable edit.
   await editor.getByLabel('Slot 1 note').fill('wide establishing');
   await editor.getByRole('button', { name: '+ Add slot' }).click();

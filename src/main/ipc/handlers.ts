@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
 import type { IpcMainInvokeEvent, MessageBoxOptions, OpenDialogOptions } from 'electron';
 
 import { APP_NAME } from '../../shared/app-info';
@@ -104,6 +104,11 @@ export function createInvokeHandlers({
           },
         }),
       ),
+
+    'app:copyText': async (request) => {
+      await clipboard.writeText(request.text);
+      return ok(null);
+    },
 
     'app:nativeEdit': (request, event) => {
       switch (request.action) {
