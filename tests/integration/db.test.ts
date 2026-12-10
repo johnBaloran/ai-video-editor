@@ -9,6 +9,7 @@ import { AppStore } from '../../src/main/app-store';
 import { checkSupportedVersion, latestVersion, migrate } from '../../src/main/db/migrate';
 import type { Migration } from '../../src/main/db/migrate';
 import { APP_MIGRATIONS, PROJECT_MIGRATIONS } from '../../src/main/db/migrations';
+import { NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
 import { getUserVersion, transaction } from '../../src/main/db/sqlite';
 
 const temp = mkdtempSync(join(tmpdir(), 'ave-db-'));
@@ -171,5 +172,24 @@ describe('reference and recipe migrations', () => {
     expect(store.templates()).toEqual([]);
     expect(store.getPreference('ffmpegDir')).toBe('/opt/x');
     store.close();
+  });
+
+  it('app v3 adds grade presets; they survive a reopen and can be deleted', () => {
+    const path = join(temp, 'presets-app.sqlite');
+    const old = new DatabaseSync(path);
+    expect(migrate(old, APP_MIGRATIONS.slice(0, 2), 'app').ok).toBe(true);
+    old.close();
+    const first = AppStore.open(path);
+    expect(first.gradePresets()).toEqual([]);
+    const warm = { ...NEUTRAL_COLOUR, temperature: 30, contrast: 12 };
+    const saved = first.saveGradePreset('  Forest walk ', warm, new Date('2026-12-10T10:00:00Z'));
+    expect(saved.name).toBe('Forest walk');
+    first.close();
+
+    const second = AppStore.open(path);
+    expect(second.gradePresets()).toEqual([saved]);
+    second.deleteGradePreset(saved.id);
+    expect(second.gradePresets()).toEqual([]);
+    second.close();
   });
 });

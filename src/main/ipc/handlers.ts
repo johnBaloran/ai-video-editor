@@ -276,6 +276,13 @@ export function createInvokeHandlers({
       const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
       return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;
     },
+    'grades:list': () => Promise.resolve(ok(appStore.gradePresets())),
+    'grades:save': (request) =>
+      Promise.resolve(ok(appStore.saveGradePreset(request.name, request.colour))),
+    'grades:delete': (request) => {
+      appStore.deleteGradePreset(request.id);
+      return Promise.resolve(ok(null));
+    },
     'templates:list': () => Promise.resolve(ok(appStore.templates())),
     'templates:save': (request) => Promise.resolve(ok(appStore.saveTemplate(request.recipe))),
     'templates:delete': (request) => {

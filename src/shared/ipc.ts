@@ -5,6 +5,9 @@
  */
 import { z } from 'zod';
 
+import { ColourParamsSchema } from './colour/grade';
+import { GradePresetSchema, PresetNameSchema } from './colour/looks';
+
 import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
@@ -121,6 +124,13 @@ export const INVOKE_CHANNELS = {
   'templates:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
   'templates:save': channel(z.object({ recipe: RecipeSchema }).readonly(), StoredRecipeSchema),
   'templates:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
+  /** Saved grades, available in every project. */
+  'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),
+  'grades:save': channel(
+    z.object({ name: PresetNameSchema, colour: ColourParamsSchema }).readonly(),
+    GradePresetSchema,
+  ),
+  'grades:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
   /** Tempo and beat grid (null until measured). */
   'media:rhythm': channel(z.object({ mediaId: z.uuid() }).readonly(), RhythmSchema.nullable()),
   /** Measures tempo and beats for items with sound. */

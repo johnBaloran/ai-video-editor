@@ -89,10 +89,22 @@ export function gradePixel(params: ColourParams, [r0, g0, b0]: Rgb): Rgb {
   b = toLinear(b) * gain * (balance[2] / norm);
   [r, g, b] = each(toDisplay, [r, g, b]);
 
-  // Contrast around middle grey (display 0.46 ≈ 18% linear).
-  const pivot = 0.46;
-  const slope = params.contrast >= 0 ? 1 + params.contrast / 100 : 1 + params.contrast / 200;
-  [r, g, b] = each((v) => pivot + (v - pivot) * slope, [r, g, b]);
+  // Contrast. More = blend towards an S-curve that keeps black and white where they are, so
+  // shadows get deeper without crushing to black; less = flatten towards middle grey.
+  if (params.contrast > 0) {
+    const k = params.contrast / 100;
+    [r, g, b] = each(
+      (v) => {
+        const t = clamp01(v);
+        return v + k * (t * t * (3 - 2 * t) - t);
+      },
+      [r, g, b],
+    );
+  } else if (params.contrast < 0) {
+    const pivot = 0.46; // display middle grey (≈ 18% linear)
+    const slope = 1 + params.contrast / 200;
+    [r, g, b] = each((v) => pivot + (v - pivot) * slope, [r, g, b]);
+  }
 
   // Highlights and shadows: lift or lower the brightest / darkest tones, keeping their colour.
   const y = luma(r, g, b);

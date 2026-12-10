@@ -531,13 +531,31 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   await colour.getByRole('slider', { name: 'Temperature' }).fill('80');
   await colour.getByRole('slider', { name: 'Temperature' }).blur();
   await expect.poll(warmth).toBeGreaterThan(before + 6);
-  await expect(colour.getByRole('button', { name: 'Reset' })).toBeEnabled();
+  await expect(colour.getByRole('button', { name: 'Reset', exact: true })).toBeEnabled();
   await sendMenuAction(app, 'edit.undo');
   await expect.poll(async () => Math.abs((await warmth()) - before)).toBeLessThan(1);
 
   // A 90°-rotated phone clip: a barely-there grade must leave the picture where it was (a
   // rotation lost on the GPU path would change nearly every pixel).
-  await sendMenuAction(app, 'edit.undo'); // the first clip goes
+
+  // A starting look, saved as a preset, then reapplied from the menu after a reset.
+  const temperature = colour.getByRole('slider', { name: 'Temperature' });
+  await colour.getByRole('combobox', { name: 'Look' }).selectOption({ label: 'Warm cinematic' });
+  await expect(temperature).toHaveValue('18');
+  await expect.poll(warmth).toBeGreaterThan(before + 0.5);
+  await colour.getByRole('button', { name: 'Save as preset…' }).click();
+  await colour.getByLabel('Preset name').fill('Forest walk');
+  await colour.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved the grade as “Forest walk”.')).toBeVisible();
+  await colour.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(temperature).toHaveValue('0');
+  await colour.getByRole('combobox', { name: 'Look' }).selectOption({ label: 'Forest walk' });
+  await expect(temperature).toHaveValue('18');
+  await colour.getByText('Manage presets').click();
+  await colour.getByRole('button', { name: 'Delete preset Forest walk' }).click();
+  await expect(colour.getByRole('option', { name: 'Forest walk' })).toHaveCount(0);
+
+  await inspector.getByRole('button', { name: 'Delete', exact: true }).click(); // the first clip goes
   await page
     .getByRole('option', { name: 'PHONE_0001.MP4' })
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
@@ -552,7 +570,7 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   await rotated.click();
   await colour.getByRole('slider', { name: 'Saturation' }).fill('2');
   await colour.getByRole('slider', { name: 'Saturation' }).blur();
-  await expect(colour.getByRole('button', { name: 'Reset' })).toBeEnabled();
+  await expect(colour.getByRole('button', { name: 'Reset', exact: true })).toBeEnabled();
   await page.waitForTimeout(500);
   expect(meanDifference(await pixels(), ungraded)).toBeLessThan(3);
   await app.close();

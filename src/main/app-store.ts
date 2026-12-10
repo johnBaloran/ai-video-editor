@@ -1,10 +1,16 @@
-/** App-wide state in userData/app.sqlite: recent projects, preferences and recipe templates. */
+/**
+ * App-wide state in userData/app.sqlite: recent projects, preferences, recipe templates and
+ * grade presets.
+ */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { ColourParamsSchema } from '../shared/colour/grade';
+import type { ColourParams } from '../shared/colour/grade';
+import type { GradePreset } from '../shared/colour/looks';
 import type { RecentProject } from '../shared/model/project';
 import { DEFAULT_APP_SETTINGS, ProxyHeightSchema } from '../shared/settings';
 import type { AppSettings, AppSettingsUpdate } from '../shared/settings';
@@ -23,6 +29,13 @@ const RecentRow = z.object({
 });
 
 const PreferenceRow = z.object({ value_json: z.string() });
+
+const PresetRow = z.object({
+  id: z.string(),
+  name: z.string(),
+  colour_json: z.string(),
+  created_at: z.string(),
+});
 
 /** Known preference keys and their value schemas. */
 const PREFERENCE_SCHEMAS = {
@@ -65,6 +78,41 @@ export class AppStore {
 
   deleteTemplate(id: string): void {
     deleteStored(this.db, 'templates', id);
+  }
+
+  /** Saved grades: kept app-wide, newest last. */
+  gradePresets(): GradePreset[] {
+    return this.db
+      .prepare(
+        'SELECT id, name, colour_json, created_at FROM grade_presets ORDER BY created_at, id',
+      )
+      .all()
+      .map((raw) => {
+        const row = parseRow(PresetRow, raw, 'grade preset');
+        return {
+          id: row.id,
+          name: row.name,
+          colour: parseJsonColumn(ColourParamsSchema, row.colour_json, 'grade preset'),
+          createdAt: row.created_at,
+        };
+      });
+  }
+
+  saveGradePreset(name: string, colour: ColourParams, now: Date = new Date()): GradePreset {
+    const preset: GradePreset = {
+      id: randomUUID(),
+      name: name.trim(),
+      colour,
+      createdAt: now.toISOString(),
+    };
+    this.db
+      .prepare('INSERT INTO grade_presets (id, name, colour_json, created_at) VALUES (?, ?, ?, ?)')
+      .run(preset.id, preset.name, JSON.stringify(colour), preset.createdAt);
+    return preset;
+  }
+
+  deleteGradePreset(id: string): void {
+    this.db.prepare('DELETE FROM grade_presets WHERE id = ?').run(id);
   }
 
   close(): void {

@@ -237,4 +237,16 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 3,
+    name: 'grade presets',
+    sql: `
+      CREATE TABLE grade_presets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        colour_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
