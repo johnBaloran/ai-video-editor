@@ -29,6 +29,8 @@ export interface TimelineView {
   /** Zoom, in pixels per frame. */
   readonly pxPerFrame: number;
   readonly snapping: boolean;
+  /** The timeline is playing in the viewer. */
+  readonly playing: boolean;
 }
 
 const DEFAULT_TIMELINE_VIEW: TimelineView = {
@@ -36,7 +38,10 @@ const DEFAULT_TIMELINE_VIEW: TimelineView = {
   playhead: 0,
   pxPerFrame: 2,
   snapping: true,
+  playing: false,
 };
+
+export type ViewerMode = 'source' | 'timeline';
 
 export interface AppState {
   /** False until the initial project:getCurrent call returns. */
@@ -51,6 +56,8 @@ export interface AppState {
   readonly selection: readonly string[];
   /** The item loaded in the source viewer. */
   readonly viewerMediaId: string | null;
+  /** What the viewer shows: a media item (source) or the sequence (timeline). */
+  readonly viewerMode: ViewerMode;
   readonly browser: BrowserState;
   readonly timelineView: TimelineView;
 }
@@ -67,6 +74,7 @@ let state: AppState = {
   notices: [],
   selection: [],
   viewerMediaId: null,
+  viewerMode: 'source',
   browser: DEFAULT_BROWSER_STATE,
   timelineView: DEFAULT_TIMELINE_VIEW,
 };
@@ -161,8 +169,25 @@ export function setSelection(selection: readonly string[]): void {
   setState((previous) => ({ ...previous, selection }));
 }
 
+/** Loads an item in the viewer (switching it to source mode and stopping timeline playback). */
 export function setViewerMedia(mediaId: string | null): void {
-  setState((previous) => ({ ...previous, viewerMediaId: mediaId }));
+  setState((previous) => ({
+    ...previous,
+    viewerMediaId: mediaId,
+    viewerMode: mediaId === null ? previous.viewerMode : 'source',
+    timelineView: { ...previous.timelineView, playing: false },
+  }));
+}
+
+export function setViewerMode(viewerMode: ViewerMode): void {
+  setState((previous) => ({
+    ...previous,
+    viewerMode,
+    timelineView:
+      viewerMode === 'timeline'
+        ? previous.timelineView
+        : { ...previous.timelineView, playing: false },
+  }));
 }
 
 export function updateBrowser(update: Partial<BrowserState>): void {

@@ -10,7 +10,7 @@ import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { applyEdit } from '../../state/actions';
-import { updateTimelineView, useAppState } from '../../state/store';
+import { setViewerMode, updateTimelineView, useAppState } from '../../state/store';
 import type { TimelineView } from '../../state/store';
 import { draggedMedia, endMediaDrag, isMediaDrag } from '../media-browser/drag';
 import {
@@ -125,6 +125,19 @@ function TimelineEditor({
   useLayoutEffect(() => {
     live.current = { sequence, lookup, view, lanes };
   });
+
+  // While playing, page the view along so the playhead stays visible.
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!view.playing || element === null) {
+      return;
+    }
+    const x = playhead * pxPerFrame;
+    const visibleWidth = element.clientWidth - HEADER_WIDTH;
+    if (x < element.scrollLeft || x > element.scrollLeft + visibleWidth - 20) {
+      element.scrollLeft = Math.max(0, x - visibleWidth * 0.1);
+    }
+  }, [playhead, pxPerFrame, view.playing]);
 
   // Keep the frame under the pointer still while zooming.
   useLayoutEffect(() => {
@@ -260,6 +273,9 @@ function TimelineEditor({
     if (event.button !== 0) {
       return;
     }
+    // Scrubbing shows the sequence in the viewer and stops playback.
+    setViewerMode('timeline');
+    updateTimelineView({ playing: false });
     const setFrom = (clientX: number): void => {
       updateTimelineView({ playhead: xToFrame(contentX(clientX), live.current.view.pxPerFrame) });
     };

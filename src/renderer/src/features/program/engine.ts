@@ -1,0 +1,574 @@
+/**
+ * Timeline playback engine (ADR-0005). Each track has two media elements: one plays the current
+ * clip while the other is pre-rolled to the next, and they swap at the cut. A master clock owns
+ * time; elements that drift from it are corrected. The top visible video track is drawn to a
+ * canvas; audio comes from audio tracks only (video elements are always muted).
+ *
+ * Colour (WebGL shader) arrives in Phase 4; for now frames are drawn with 2D canvas drawImage,
+ * which also applies the clip's display rotation.
+ */
+import { mediaUrl } from '../../../../shared/media-urls';
+import type { MediaItem } from '../../../../shared/model/media';
+import type { Clip, SequenceTimeline, Track } from '../../../../shared/model/timeline';
+import { mediaFacts } from '../../../../shared/timeline/media-facts';
+import type { MediaFacts } from '../../../../shared/timeline/media-facts';
+import { framesToSeconds } from '../../../../shared/time';
+import {
+  clipAt,
+  clipsOnTrack,
+  elapsedAtFrame,
+  expectedSourceSeconds,
+  frameAtElapsed,
+  nextClipAfter,
+  sourceSeconds,
+  visibleVideoTracks,
+} from './schedule';
+import type { SeekTarget } from './schedule';
+
+const DRIFT_CHECK_MS = 250;
+/** Within this (seconds) an element runs at normal speed. */
+const DRIFT_TOLERANCE = 0.02;
+/** Beyond this, nudging speed would take too long: seek instead. */
+const DRIFT_SEEK = 0.25;
+/** Largest speed nudge (±5% is neither audible nor visible). */
+const MAX_NUDGE = 0.05;
+/**
+ * The next clip starts playing this long before its cut, silent and unseen, so it is already
+ * running at the cut (play() takes ~0.1 s to get going). Meanwhile it may change speed freely.
+ */
+const LEAD_SECONDS = 0.5;
+const MAX_LEAD_NUDGE = 0.3;
+
+interface Slot {
+  readonly element: HTMLMediaElement;
+  clipId: string | null;
+  url: string | null;
+  /** An idle slot already running (silent, unseen) towards its cut. */
+  running: boolean;
+}
+
+interface TrackPlayer {
+  readonly track: Track;
+  readonly slots: [Slot, Slot];
+  /** Index of the slot playing (or showing) the current clip. */
+  active: 0 | 1;
+}
+
+export interface EngineCallbacks {
+  /** The frame on screen changed (during playback). */
+  readonly onFrame: (frame: number) => void;
+  /** Playback stopped by itself (end of sequence). */
+  readonly onStop: (frame: number) => void;
+}
+
+export interface SyncStats {
+  /** Largest clock-vs-element difference seen while playing, in ms (picture and sound). */
+  readonly maxDriftMs: number;
+  /** Drift corrections made (re-seeks). */
+  readonly corrections: number;
+}
+
+function other(index: 0 | 1): 0 | 1 {
+  return index === 0 ? 1 : 0;
+}
+
+export class PlaybackEngine {
+  private sequence: SequenceTimeline | null = null;
+  private items = new Map<string, MediaItem>();
+  private facts = new Map<string, MediaFacts>();
+  private readonly players = new Map<string, TrackPlayer>();
+  private playing = false;
+  private startFrame = 0;
+  private startTime = 0;
+  private frame = 0;
+  private lastDriftCheck = 0;
+  private raf: number | null = null;
+  private drawQueued = false;
+  private stats = { maxDriftMs: 0, corrections: 0 };
+  /** Invalidates the start-up of an earlier play() call. */
+  private playToken = 0;
+  /** Whether the clock has been aligned to the media's real output this play. */
+  private calibrated = false;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly canvas: HTMLCanvasElement,
+    private readonly callbacks: EngineCallbacks,
+  ) {}
+
+  get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  get currentFrame(): number {
+    return this.frame;
+  }
+
+  syncStats(): SyncStats {
+    return { ...this.stats };
+  }
+
+  /** New sequence or library data. Keeps playing from the current frame if it was playing. */
+  update(sequence: SequenceTimeline, media: readonly MediaItem[]): void {
+    this.sequence = sequence;
+    this.items = new Map(media.map((item) => [item.id, item]));
+    this.facts = new Map();
+    for (const item of media) {
+      const facts = mediaFacts(item.id, item.info);
+      if (facts !== undefined) {
+        this.facts.set(item.id, facts);
+      }
+    }
+    this.syncTracks(sequence);
+    if (this.playing) {
+      this.play(this.frame);
+    } else {
+      this.seek(this.frame);
+    }
+  }
+
+  /** Shows `frame` paused (frame-centre seeks, so the exact frame is displayed). */
+  seek(frame: number): void {
+    if (this.playing) {
+      this.stopElements();
+      this.playing = false;
+    }
+    this.frame = frame;
+    for (const player of this.players.values()) {
+      const clip = this.clipFor(player, frame);
+      const slot = player.slots[player.active];
+      if (clip === undefined) {
+        slot.element.pause();
+        slot.clipId = null;
+      } else {
+        this.load(slot, clip, frame, 'centre');
+      }
+    }
+    this.requestDraw();
+  }
+
+  play(fromFrame: number): void {
+    const sequence = this.sequence;
+    if (sequence === null) {
+      return;
+    }
+    this.stopElements();
+    this.playing = true;
+    this.frame = fromFrame;
+    this.startFrame = fromFrame;
+    this.stats = { maxDriftMs: 0, corrections: 0 };
+    const token = ++this.playToken;
+    const starts: Promise<unknown>[] = [];
+    for (const player of this.players.values()) {
+      const clip = this.clipFor(player, fromFrame);
+      const slot = player.slots[player.active];
+      if (clip !== undefined) {
+        this.load(slot, clip, fromFrame, 'start');
+        starts.push(slot.element.play().catch(() => undefined));
+      } else {
+        slot.clipId = null;
+      }
+      this.prepareNext(player, fromFrame);
+    }
+    this.calibrated = false;
+    // Start the clock when the elements are actually running (play() takes a moment), so
+    // picture and sound begin in step with it instead of chasing it.
+    void Promise.all(starts).then(() => {
+      if (this.playing && token === this.playToken) {
+        this.startTime = performance.now();
+        this.lastDriftCheck = this.startTime;
+        this.loop();
+      }
+    });
+  }
+
+  pause(): void {
+    if (!this.playing) {
+      return;
+    }
+    this.playing = false;
+    this.stopElements();
+    // Land exactly on the frame that was showing.
+    this.seek(this.frame);
+  }
+
+  destroy(): void {
+    this.playing = false;
+    if (this.raf !== null) {
+      cancelAnimationFrame(this.raf);
+    }
+    for (const player of this.players.values()) {
+      for (const slot of player.slots) {
+        this.release(slot);
+      }
+    }
+    this.players.clear();
+  }
+
+  // --- internals ------------------------------------------------------------------------------
+
+  private syncTracks(sequence: SequenceTimeline): void {
+    const ids = new Set(sequence.tracks.map((track) => track.id));
+    for (const [id, player] of this.players) {
+      if (!ids.has(id)) {
+        player.slots.forEach((slot) => {
+          this.release(slot);
+        });
+        this.players.delete(id);
+      }
+    }
+    for (const track of sequence.tracks) {
+      const existing = this.players.get(track.id);
+      if (existing === undefined) {
+        this.players.set(track.id, {
+          track,
+          slots: [this.createSlot(track), this.createSlot(track)],
+          active: 0,
+        });
+      } else {
+        this.players.set(track.id, { ...existing, track });
+      }
+      const player = this.players.get(track.id);
+      if (player !== undefined) {
+        this.applyMute(player);
+      }
+    }
+  }
+
+  /** Pictures are silent; sound comes from the active slot of an unmuted audio track. */
+  private applyMute(player: TrackPlayer): void {
+    player.slots.forEach((slot, index) => {
+      slot.element.muted =
+        player.track.kind === 'video' || player.track.muted || index !== player.active;
+    });
+  }
+
+  private createSlot(track: Track): Slot {
+    const element = document.createElement(track.kind === 'video' ? 'video' : 'audio');
+    element.preload = 'auto';
+    element.crossOrigin = 'anonymous';
+    if (element instanceof HTMLVideoElement) {
+      element.playsInline = true;
+      element.addEventListener('seeked', () => {
+        this.requestDraw();
+      });
+      element.addEventListener('loadeddata', () => {
+        this.requestDraw();
+      });
+    }
+    this.host.appendChild(element);
+    return { element, clipId: null, url: null, running: false };
+  }
+
+  private release(slot: Slot): void {
+    slot.element.pause();
+    slot.element.removeAttribute('src');
+    slot.element.load();
+    slot.element.remove();
+  }
+
+  private clipFor(player: TrackPlayer, frame: number): Clip | undefined {
+    return this.sequence === null
+      ? undefined
+      : clipAt(clipsOnTrack(this.sequence, player.track.id), frame);
+  }
+
+  private urlFor(clip: Clip): string | null {
+    const item = this.items.get(clip.mediaId);
+    if (item === undefined || item.status === 'missing') {
+      return null;
+    }
+    const proxy = item.derived.proxy;
+    // ADR-0005 rule 5: proxies only where the original may not play well.
+    return item.proxyRecommended && proxy?.status === 'ready'
+      ? mediaUrl('proxy', item.id, proxy.version)
+      : mediaUrl('source', item.id);
+  }
+
+  /** Points a slot at `clip`, positioned for sequence frame `frame`. */
+  private load(slot: Slot, clip: Clip, frame: number, target: SeekTarget): void {
+    const facts = this.facts.get(clip.mediaId);
+    const url = this.urlFor(clip);
+    if (facts === undefined || url === null || this.sequence === null) {
+      slot.clipId = null;
+      return;
+    }
+    if (slot.url !== url) {
+      slot.element.src = url;
+      slot.url = url;
+    }
+    slot.clipId = clip.id;
+    slot.running = false;
+    slot.element.playbackRate = 1;
+    slot.element.currentTime = sourceSeconds(
+      clip,
+      frame,
+      this.sequence.sequence.frameRate,
+      facts,
+      target,
+    );
+  }
+
+  /** Pre-rolls the clip after `frame` on the idle slot, paused at its first frame. */
+  private prepareNext(player: TrackPlayer, frame: number): void {
+    if (this.sequence === null) {
+      return;
+    }
+    const current = this.clipFor(player, frame);
+    const next = nextClipAfter(
+      clipsOnTrack(this.sequence, player.track.id),
+      current === undefined ? frame : current.start + current.duration - 1,
+    );
+    const idle = player.slots[other(player.active)];
+    idle.element.pause();
+    if (next === undefined) {
+      idle.clipId = null;
+      return;
+    }
+    this.load(idle, next, next.start, 'start');
+    // Position it LEAD_SECONDS before its in-point (or at the start of the media) for the lead-in.
+    const facts = this.facts.get(next.mediaId);
+    if (facts !== undefined && idle.clipId === next.id) {
+      const inPoint = framesToSeconds(next.sourceIn, facts.rate);
+      idle.element.currentTime = Math.max(0, inPoint - LEAD_SECONDS);
+    }
+  }
+
+  /** Starts the idle slot early and steers it to reach its in-point exactly at the cut. */
+  private leadIn(player: TrackPlayer, now: number): void {
+    const idle = player.slots[other(player.active)];
+    const sequence = this.sequence;
+    const next = sequence?.clips.find((clip) => clip.id === idle.clipId);
+    const facts = next === undefined ? undefined : this.facts.get(next.mediaId);
+    if (sequence === null || next === undefined || facts === undefined) {
+      return;
+    }
+    const rate = sequence.sequence.frameRate;
+    const untilCut =
+      (this.startTime + elapsedAtFrame(this.startFrame, next.start, rate) - now) / 1000;
+    const inPoint = framesToSeconds(next.sourceIn, facts.rate);
+    const expected = inPoint - untilCut;
+    if (!idle.running) {
+      if (untilCut <= Math.min(LEAD_SECONDS, inPoint) && untilCut > 0) {
+        idle.running = true;
+        void idle.element.play().catch(() => undefined);
+      }
+      return;
+    }
+    if (idle.element.readyState >= 2 && !idle.element.paused) {
+      const drift = idle.element.currentTime - expected;
+      idle.element.playbackRate =
+        1 - Math.max(-MAX_LEAD_NUDGE, Math.min(MAX_LEAD_NUDGE, drift * 3));
+    }
+  }
+
+  private stopElements(): void {
+    if (this.raf !== null) {
+      cancelAnimationFrame(this.raf);
+      this.raf = null;
+    }
+    for (const player of this.players.values()) {
+      player.slots.forEach((slot) => {
+        slot.element.pause();
+        slot.running = false;
+        slot.element.playbackRate = 1;
+      });
+    }
+  }
+
+  private loop(): void {
+    this.raf = requestAnimationFrame((now) => {
+      this.raf = null;
+      if (this.playing) {
+        this.tick(now);
+        this.loop();
+      }
+    });
+  }
+
+  private tick(now: number): void {
+    const sequence = this.sequence;
+    if (sequence === null) {
+      return;
+    }
+    const rate = sequence.sequence.frameRate;
+    const frame = frameAtElapsed(this.startFrame, now - this.startTime, rate);
+    const end = sequence.clips.reduce(
+      (latest, clip) => Math.max(latest, clip.start + clip.duration),
+      0,
+    );
+    if (frame >= end) {
+      this.frame = Math.max(0, end - 1);
+      this.playing = false;
+      this.stopElements();
+      this.seek(this.frame);
+      this.callbacks.onStop(this.frame);
+      return;
+    }
+    const checkDrift = now - this.lastDriftCheck >= DRIFT_CHECK_MS;
+    if (checkDrift) {
+      this.lastDriftCheck = now;
+      if (!this.calibrated) {
+        this.calibrate(now);
+        return;
+      }
+    }
+    for (const player of this.players.values()) {
+      this.advance(player, frame, now, checkDrift);
+    }
+    // Never step backwards (calibration can move the clock back a few frames).
+    if (frame > this.frame) {
+      this.frame = frame;
+      this.callbacks.onFrame(frame);
+    }
+    this.draw();
+  }
+
+  /** Keeps a track's slots in step with the clock: swaps at cuts, starts/stops, corrects drift. */
+  private advance(player: TrackPlayer, frame: number, now: number, checkDrift: boolean): void {
+    const clip = this.clipFor(player, frame);
+    const active = player.slots[player.active];
+    if ((clip?.id ?? null) !== active.clipId) {
+      const idle = player.slots[other(player.active)];
+      if (idle.clipId !== null && idle.clipId === clip?.id) {
+        // The cut: the pre-rolled slot takes over on this refresh (ADR-0005 rule 2). It is
+        // normally already running from its lead-in.
+        if (!idle.running) {
+          void idle.element.play().catch(() => undefined);
+        }
+        idle.running = false;
+        active.element.pause();
+        player.active = other(player.active);
+        this.applyMute(player);
+      } else {
+        active.element.pause();
+        if (clip === undefined) {
+          active.clipId = null;
+        } else {
+          this.load(active, clip, frame, 'start');
+          void active.element.play().catch(() => undefined);
+        }
+      }
+      this.prepareNext(player, frame);
+      return;
+    }
+    this.leadIn(player, now);
+    if (clip === undefined || !checkDrift || this.sequence === null) {
+      return;
+    }
+    const facts = this.facts.get(clip.mediaId);
+    if (facts === undefined || active.element.readyState < 2) {
+      return;
+    }
+    const rate = this.sequence.sequence.frameRate;
+    const elapsed =
+      (now - this.startTime - elapsedAtFrame(this.startFrame, clip.start, rate)) / 1000;
+    const expected = expectedSourceSeconds(clip, facts, elapsed);
+    const drift = active.element.currentTime - expected; // negative: behind the clock
+    this.stats.maxDriftMs = Math.max(this.stats.maxDriftMs, Math.abs(drift) * 1000);
+    if (Math.abs(drift) > DRIFT_SEEK) {
+      active.element.currentTime = expected;
+      active.element.playbackRate = 1;
+      this.stats.corrections++;
+    } else if (Math.abs(drift) > DRIFT_TOLERANCE) {
+      // Converge over about a second by running slightly fast or slow.
+      active.element.playbackRate = 1 - Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, drift));
+    } else {
+      active.element.playbackRate = 1;
+    }
+  }
+
+  /**
+   * Media starts a little after play() resolves (output latency). Once everything is running,
+   * shift the clock to where the media really is, so the clock follows what is seen and heard.
+   */
+  private calibrate(now: number): void {
+    const sequence = this.sequence;
+    if (sequence === null) {
+      return;
+    }
+    const rate = sequence.sequence.frameRate;
+    const lags: number[] = [];
+    for (const player of this.players.values()) {
+      const slot = player.slots[player.active];
+      const clip = this.sequence?.clips.find((candidate) => candidate.id === slot.clipId);
+      const facts = clip === undefined ? undefined : this.facts.get(clip.mediaId);
+      if (
+        clip === undefined ||
+        facts === undefined ||
+        slot.element.paused ||
+        slot.element.readyState < 3
+      ) {
+        continue;
+      }
+      const elapsed =
+        (now - this.startTime - elapsedAtFrame(this.startFrame, clip.start, rate)) / 1000;
+      lags.push(expectedSourceSeconds(clip, facts, elapsed) - slot.element.currentTime);
+    }
+    this.calibrated = true;
+    if (lags.length === 0) {
+      return;
+    }
+    lags.sort((a, b) => a - b);
+    const median = lags[Math.floor(lags.length / 2)] ?? 0;
+    this.startTime += Math.max(0, median) * 1000;
+  }
+
+  private requestDraw(): void {
+    if (this.drawQueued || this.playing) {
+      return;
+    }
+    this.drawQueued = true;
+    requestAnimationFrame(() => {
+      this.drawQueued = false;
+      this.draw();
+    });
+  }
+
+  /** Draws the top visible video track's current frame, letterboxed into the canvas. */
+  private draw(): void {
+    const sequence = this.sequence;
+    const context = this.canvas.getContext('2d');
+    if (sequence === null || context === null) {
+      return;
+    }
+    const { width, height } = this.canvas;
+    let source: HTMLVideoElement | null = null;
+    for (const track of visibleVideoTracks(sequence)) {
+      const player = this.players.get(track.id);
+      const slot = player?.slots[player.active];
+      if (
+        slot?.clipId !== null &&
+        slot?.clipId !== undefined &&
+        slot.element instanceof HTMLVideoElement
+      ) {
+        source = slot.element;
+        break;
+      }
+    }
+    if (source === null) {
+      context.fillStyle = '#000';
+      context.fillRect(0, 0, width, height);
+      return;
+    }
+    if (source.readyState < 2 || source.videoWidth === 0) {
+      return; // keep the previous frame rather than flash black while loading
+    }
+    // Fit the sequence frame into the canvas, then the clip into the sequence frame.
+    const frameAspect = sequence.sequence.width / sequence.sequence.height;
+    const boxWidth = Math.min(width, height * frameAspect);
+    const boxHeight = boxWidth / frameAspect;
+    const clipAspect = source.videoWidth / source.videoHeight;
+    const drawWidth = Math.min(boxWidth, boxHeight * clipAspect);
+    const drawHeight = drawWidth / clipAspect;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(
+      source,
+      (width - drawWidth) / 2,
+      (height - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    );
+  }
+}

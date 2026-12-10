@@ -7,7 +7,7 @@ import { useAppState } from '../../state/store';
 import { MediaInspector } from '../inspector/MediaInspector';
 import { MediaBrowser } from '../media-browser/MediaBrowser';
 import { Timeline } from '../timeline/Timeline';
-import { SourceViewer } from '../viewer/SourceViewer';
+import { Viewer } from '../viewer/Viewer';
 import { Splitter } from '../../components/Splitter';
 import { StatusBar } from './StatusBar';
 import { ProjectTitle } from './ProjectTitle';
@@ -67,7 +67,7 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1">
             <Panel title="Viewer" className="flex-1">
-              <SourceViewer />
+              <Viewer />
             </Panel>
             <Splitter
               orientation="vertical"

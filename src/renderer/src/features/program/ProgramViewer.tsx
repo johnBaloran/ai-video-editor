@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactElement } from 'react';
+
+import { toFrames } from '../../../../shared/brand';
+import type { MediaItem } from '../../../../shared/model/media';
+import type { SequenceTimeline } from '../../../../shared/model/timeline';
+import { sequenceDuration } from '../../../../shared/timeline/invariants';
+import { formatTimecode } from '../../../../shared/time';
+import { EmptyState } from '../../components/Panel';
+import { isTypingTarget } from '../../lib/hooks';
+import { updateTimelineView, useAppState } from '../../state/store';
+import { PlaybackEngine } from './engine';
+
+/** Plays the sequence (the timeline) in the viewer. */
+export function ProgramViewer(): ReactElement {
+  const sequence = useAppState((state) => state.timeline.sequences[0]);
+  const media = useAppState((state) => state.library.media);
+  if (sequence === undefined) {
+    return <EmptyState title="No sequence" detail="Open or create a project to start editing." />;
+  }
+  return <Program sequence={sequence} media={media} />;
+}
+
+function Program({
+  sequence,
+  media,
+}: {
+  readonly sequence: SequenceTimeline;
+  readonly media: readonly MediaItem[];
+}): ReactElement {
+  const playhead = useAppState((state) => state.timelineView.playhead);
+  const playing = useAppState((state) => state.timelineView.playing);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<PlaybackEngine | null>(null);
+  /** The last frame the engine reported, so its own updates aren't mistaken for user seeks. */
+  const reported = useRef(-1);
+  const [driftMs, setDriftMs] = useState(0);
+  const rate = sequence.sequence.frameRate;
+  const duration = sequenceDuration(sequence);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    const canvas = canvasRef.current;
+    if (host === null || canvas === null) {
+      return undefined;
+    }
+    const engine = new PlaybackEngine(host, canvas, {
+      onFrame: (frame) => {
+        reported.current = frame;
+        updateTimelineView({ playhead: frame });
+      },
+      onStop: (frame) => {
+        reported.current = frame;
+        updateTimelineView({ playhead: frame, playing: false });
+      },
+    });
+    engineRef.current = engine;
+    const observer = new ResizeObserver(() => {
+      const { width, height } = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(width * window.devicePixelRatio));
+      canvas.height = Math.max(1, Math.round(height * window.devicePixelRatio));
+      if (!engine.isPlaying) {
+        engine.seek(engine.currentFrame);
+      }
+    });
+    observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.update(sequence, media);
+  }, [sequence, media]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine === null) {
+      return;
+    }
+    if (playing) {
+      // Start, or restart from a playhead the user moved while playing.
+      if (!engine.isPlaying || playhead !== reported.current) {
+        reported.current = playhead;
+        engine.play(playhead);
+      }
+    } else {
+      if (engine.isPlaying) {
+        engine.pause();
+        setDriftMs(Math.round(engine.syncStats().maxDriftMs));
+      }
+      if (playhead !== engine.currentFrame) {
+        engine.seek(playhead);
+      }
+    }
+  }, [playhead, playing]);
+
+  const step = (frames: number): void => {
+    updateTimelineView({
+      playing: false,
+      playhead: Math.min(Math.max(0, duration - 1), Math.max(0, playhead + frames)),
+    });
+  };
+  const togglePlay = (): void => {
+    if (!playing && playhead >= duration - 1) {
+      updateTimelineView({ playing: duration > 0, playhead: 0 });
+    } else {
+      updateTimelineView({ playing: !playing && duration > 0 });
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (isTypingTarget(event.target)) {
+      return;
+    }
+    const handled = new Map<string, () => void>([
+      [' ', togglePlay],
+      [
+        'ArrowLeft',
+        () => {
+          step(event.shiftKey ? -10 : -1);
+        },
+      ],
+      [
+        'ArrowRight',
+        () => {
+          step(event.shiftKey ? 10 : 1);
+        },
+      ],
+      [
+        'Home',
+        () => {
+          updateTimelineView({ playing: false, playhead: 0 });
+        },
+      ],
+      [
+        'End',
+        () => {
+          updateTimelineView({ playing: false, playhead: Math.max(0, duration - 1) });
+        },
+      ],
+    ]).get(event.key);
+    if (handled !== undefined) {
+      event.preventDefault();
+      handled();
+    }
+  };
+
+  return (
+    <div
+      className="flex h-full flex-col outline-none"
+      tabIndex={0}
+      data-testid="program-viewer"
+      onKeyDown={onKeyDown}
+    >
+      <div className="relative min-h-0 flex-1 bg-black">
+        <canvas
+          ref={canvasRef}
+          data-testid="program-canvas"
+          data-max-drift-ms={driftMs}
+          className="absolute inset-0 h-full w-full"
+        />
+        {/* Media elements live here, out of sight; the canvas shows the picture. */}
+        <div
+          ref={hostRef}
+          aria-hidden
+          className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
+        />
+        {duration === 0 ? (
+          <p className="absolute inset-0 flex items-center justify-center text-sm text-neutral-500">
+            Drag media onto the timeline to start a cut.
+          </p>
+        ) : null}
+      </div>
+      <div className="flex h-10 shrink-0 items-center gap-1 border-t border-neutral-800 px-2">
+        <button
+          type="button"
+          aria-label="Go to start"
+          className="h-7 rounded px-2 text-xs text-neutral-300 hover:bg-neutral-800"
+          onClick={() => {
+            updateTimelineView({ playing: false, playhead: 0 });
+          }}
+        >
+          ⏮
+        </button>
+        <button
+          type="button"
+          aria-label="Previous frame"
+          className="h-7 rounded px-2 text-xs text-neutral-300 hover:bg-neutral-800"
+          onClick={() => {
+            step(-1);
+          }}
+        >
+          ◀︎
+        </button>
+        <button
+          type="button"
+          aria-label={playing ? 'Pause timeline' : 'Play timeline'}
+          disabled={duration === 0}
+          className="h-7 w-10 rounded bg-neutral-800 text-sm text-neutral-100 hover:bg-neutral-700 disabled:opacity-40"
+          onClick={togglePlay}
+        >
+          {playing ? '❚❚' : '▶'}
+        </button>
+        <button
+          type="button"
+          aria-label="Next frame"
+          className="h-7 rounded px-2 text-xs text-neutral-300 hover:bg-neutral-800"
+          onClick={() => {
+            step(1);
+          }}
+        >
+          ▶︎
+        </button>
+        <span data-testid="program-timecode" className="ml-2 font-mono text-xs text-neutral-200">
+          {formatTimecode(toFrames(playhead), rate)}
+        </span>
+        <span className="font-mono text-xs text-neutral-500">
+          / {formatTimecode(duration, rate)}
+        </span>
+      </div>
+    </div>
+  );
+}
