@@ -4,7 +4,7 @@
  * so the result can be previewed, unit-tested, and applied as one exact, undoable edit.
  */
 import { toFrames } from '../brand';
-import type { Recipe } from '../model/recipe';
+import type { Recipe, RecipeSlot } from '../model/recipe';
 import type { Rhythm } from '../model/rhythm';
 import type { Clip, Marker, MarkerColour, SequenceTimeline, Track } from '../model/timeline';
 import { DEFAULT_TRACKS } from '../model/timeline';
@@ -25,8 +25,8 @@ export interface PlanInput {
   readonly music: MusicInput | null;
   readonly frameRate: Rational;
   readonly createdAt: string;
-  /** Fresh ids, used in order: sequence, 4 tracks, music clip, then one per slot marker. */
-  readonly ids: readonly string[];
+  /** Makes a fresh id (the number needed depends on the music in loose mode). */
+  readonly newId: () => string;
 }
 
 const COLOURS: readonly MarkerColour[] = ['sky', 'violet'];
@@ -59,17 +59,7 @@ function frameAtBeat(grid: readonly number[], beat: number): number {
 
 export function planSequence(input: PlanInput): SequenceTimeline {
   const { recipe, music, frameRate } = input;
-  const take = (() => {
-    let index = 0;
-    return (): string => {
-      const id = input.ids[index];
-      index++;
-      if (id === undefined) {
-        throw new RangeError('planSequence needs more ids');
-      }
-      return id;
-    };
-  })();
+  const take = input.newId;
 
   const sequenceId = take();
   const counts = { video: 0, audio: 0 };
@@ -89,14 +79,23 @@ export function planSequence(input: PlanInput): SequenceTimeline {
   // Slot boundaries: on the beat grid when the music has a beat, otherwise by seconds.
   const rhythm = music?.rhythm ?? null;
   const onBeats = rhythm !== null && rhythm.bpm !== null && rhythm.beatsUs.length >= 2;
-  const totalBeats = recipe.slots.reduce((sum, slot) => sum + (slot.beats ?? 0), 0);
+  const secondsOfMusic =
+    music === null
+      ? null
+      : music.facts.length / (music.facts.rate.num / music.facts.rate.den) -
+        (onBeats ? (rhythm.beatsUs[0] ?? 0) / 1_000_000 : 0);
+  const slots =
+    recipe.match === 'loose' && secondsOfMusic !== null
+      ? looseSlots(recipe.slots, onBeats ? rhythm.bpm : null, secondsOfMusic)
+      : recipe.slots;
+  const totalBeats = slots.reduce((sum, slot) => sum + (slot.beats ?? 0), 0);
   const grid = onBeats ? beatGrid(rhythm, frameRate, Math.ceil(totalBeats) + 1) : [];
   const secondsPerBeat = onBeats ? 60 / rhythm.bpm : null;
 
   const markers: Marker[] = [];
   let beat = 0;
   let frame = 0;
-  recipe.slots.forEach((slot, index) => {
+  slots.forEach((slot, index) => {
     let start: number;
     let end: number;
     if (onBeats && slot.beats !== null) {
@@ -165,7 +164,53 @@ export function planSequence(input: PlanInput): SequenceTimeline {
   };
 }
 
-/** Ids planSequence needs for a recipe. */
-export function planIdCount(recipe: Recipe): number {
-  return 1 + DEFAULT_TRACKS.length + 1 + recipe.slots.length;
+const BEATS_PER_BAR = 4;
+const MAX_SLOTS = 500;
+
+/**
+ * Loose match: the reference's pattern at whole-beat lengths, repeated until the music ends.
+ * A cut within a beat of a bar line moves onto it, so cuts follow the song's phrasing. Without a
+ * beat, the pattern repeats in seconds. The last slot is cut to the end of the music.
+ */
+export function looseSlots(
+  pattern: readonly RecipeSlot[],
+  bpm: number | null,
+  musicSeconds: number,
+): RecipeSlot[] {
+  const out: RecipeSlot[] = [];
+  if (pattern.length === 0 || musicSeconds <= 0) {
+    return [...pattern];
+  }
+  if (bpm === null) {
+    let used = 0;
+    for (let i = 0; used < musicSeconds - 0.25 && out.length < MAX_SLOTS; i++) {
+      const slot = pattern[i % pattern.length];
+      if (slot === undefined) {
+        break;
+      }
+      const seconds = Math.min(slot.seconds, musicSeconds - used);
+      out.push({ ...slot, beats: null, seconds: Number(seconds.toFixed(3)) });
+      used += seconds;
+    }
+    return out;
+  }
+  const available = Math.floor((musicSeconds * bpm) / 60);
+  let at = 0;
+  for (let i = 0; at < available && out.length < MAX_SLOTS; i++) {
+    const slot = pattern[i % pattern.length];
+    if (slot === undefined) {
+      break;
+    }
+    const wanted = Math.max(1, Math.round(slot.beats ?? (slot.seconds * bpm) / 60));
+    let end = at + wanted;
+    const bar = Math.round(end / BEATS_PER_BAR) * BEATS_PER_BAR;
+    if (Math.abs(end - bar) <= 1 && bar > at) {
+      end = bar;
+    }
+    end = Math.min(end, available);
+    const beats = end - at;
+    out.push({ ...slot, beats, seconds: Number(((beats * 60) / bpm).toFixed(3)) });
+    at = end;
+  }
+  return out;
 }

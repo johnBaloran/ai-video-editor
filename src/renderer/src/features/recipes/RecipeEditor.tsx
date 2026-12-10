@@ -86,6 +86,27 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
               setDraft({ ...draft, name: event.target.value });
             }}
           />
+          <div
+            role="radiogroup"
+            aria-label="Match strength"
+            className="flex overflow-hidden rounded border border-neutral-700 text-xs"
+            title="Close keeps the reference's slot pattern. Loose keeps its feel but fits your music: whole beats, cuts on bar lines, repeated to the end of the song."
+          >
+            {(['close', 'loose'] as const).map((match) => (
+              <button
+                key={match}
+                type="button"
+                role="radio"
+                aria-checked={draft.match === match}
+                className={`px-2 py-0.5 ${draft.match === match ? 'bg-sky-700 text-white' : 'text-neutral-300 hover:bg-neutral-800'}`}
+                onClick={() => {
+                  setDraft({ ...draft, match });
+                }}
+              >
+                {match === 'close' ? 'Close' : 'Loose'}
+              </button>
+            ))}
+          </div>
           <span className="text-xs text-neutral-500">
             {draft.width}×{draft.height}
             {bpm === null ? '' : ` · reference ${bpm.toFixed(1)} BPM`}

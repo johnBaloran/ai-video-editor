@@ -35,7 +35,8 @@ export function referencePosition(
     (slot) => playhead >= slot.start && playhead < slot.start + slot.duration,
   );
   const slot = slots[index];
-  const shot = shots[index];
+  // A loose recipe repeats the reference's pattern, so slot n follows shot n mod the shot count.
+  const shot = shots.length === 0 ? undefined : shots[index % shots.length];
   if (slot === undefined || shot === undefined) {
     return null;
   }
@@ -44,7 +45,7 @@ export function referencePosition(
   const slotSeconds = (slot.duration * sequenceRate.den) / sequenceRate.num;
   const fraction = (playhead - slot.start) / slot.duration;
   return {
-    index,
+    index: index % shots.length,
     seconds: (shot.start + fraction * shot.duration) / referenceFps,
     // Video elements play between 0.0625× and 16×; keep to a comfortable range.
     rate: Math.min(4, Math.max(0.25, shotSeconds / slotSeconds)),

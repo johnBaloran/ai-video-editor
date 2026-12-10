@@ -520,7 +520,10 @@ describe('recipes and templates', () => {
       },
       frameRate: { num: 30, den: 1 },
       createdAt: '2026-12-09T12:00:00.000Z',
-      ids: Array.from({ length: 20 }, (_, i) => fresh(1000 + i)),
+      newId: (() => {
+        let n = 1000;
+        return () => fresh(n++);
+      })(),
     });
     const before = service.snapshot()?.history.undoLabel;
     unwrap(await service.applyEdit({ type: 'sequence.generate', ...plan }, 'user'));

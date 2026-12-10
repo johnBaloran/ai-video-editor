@@ -213,6 +213,20 @@ test('recipes: reference → Make recipe → edit slots → undo → save as tem
   await timeline.getByRole('combobox', { name: 'Sequence' }).selectOption({ index: 1 });
   await expect(timeline.getByTestId('timeline-marker')).toHaveCount(4);
 
+  // Loose match: same feel, fitted to the music — the pattern repeats to the end of the 20 s track.
+  await timeline.getByRole('button', { name: 'Recipes' }).click();
+  await page
+    .getByRole('dialog', { name: 'Recipes' })
+    .getByRole('button', { name: 'Open' })
+    .first()
+    .click();
+  const looseDialog = page.getByRole('dialog', { name: 'Recipe' });
+  await looseDialog.getByRole('radio', { name: 'Loose' }).click();
+  await looseDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await looseDialog.getByLabel('Music').selectOption({ label: 'click-120.wav (120 BPM)' });
+  await looseDialog.getByRole('button', { name: 'Generate sequence' }).click();
+  await expect.poll(() => timeline.getByTestId('timeline-marker').count()).toBeGreaterThan(8);
+
   await app.close();
 });
 

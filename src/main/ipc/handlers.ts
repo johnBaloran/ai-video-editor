@@ -8,7 +8,7 @@ import { APP_NAME } from '../../shared/app-info';
 import { appError } from '../../shared/errors';
 import { recipeFromProfile } from '../../shared/model/recipe';
 import { mediaFacts } from '../../shared/timeline/media-facts';
-import { planIdCount, planSequence } from '../../shared/timeline/recipe-plan';
+import { planSequence } from '../../shared/timeline/recipe-plan';
 import type { MusicInput } from '../../shared/timeline/recipe-plan';
 import { err, ok } from '../../shared/result';
 import type { AppStore } from '../app-store';
@@ -266,7 +266,7 @@ export function createInvokeHandlers({
         music,
         frameRate,
         createdAt: new Date().toISOString(),
-        ids: Array.from({ length: planIdCount(stored.recipe) }, () => randomUUID()),
+        newId: () => randomUUID(),
       });
       const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
       return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;

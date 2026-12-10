@@ -5,10 +5,14 @@ import type { Recipe } from '../../src/shared/model/recipe';
 import type { Rhythm } from '../../src/shared/model/rhythm';
 import { checkTimeline } from '../../src/shared/timeline/invariants';
 import type { MediaFacts } from '../../src/shared/timeline/media-facts';
-import { planIdCount, planSequence } from '../../src/shared/timeline/recipe-plan';
+import { looseSlots, planSequence } from '../../src/shared/timeline/recipe-plan';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
-const ids = Array.from({ length: 50 }, (_, i) => uuid(i + 1));
+/** A fresh, predictable id generator for each plan. */
+const ids = (): (() => string) => {
+  let n = 0;
+  return () => uuid(++n);
+};
 const SONG = uuid(900);
 const facts: MediaFacts = {
   id: SONG,
@@ -39,6 +43,7 @@ const recipe = (slots: Recipe['slots']): Recipe => ({
   width: 1080,
   height: 1920,
   sourceBpm: 120,
+  match: 'close',
   slots,
 });
 const lookup = (id: string): MediaFacts | undefined => (id === SONG ? facts : undefined);
@@ -52,7 +57,7 @@ describe('planSequence', () => {
       music,
       frameRate: at30,
       createdAt: '2026-12-09T12:00:00.000Z',
-      ids,
+      newId: ids(),
     });
     expect(plan.sequence).toMatchObject({ name: 'Woods — song.wav', width: 1080, height: 1920 });
     expect(plan.markers.map((m) => [m.start, m.duration, m.note])).toEqual([
@@ -79,7 +84,7 @@ describe('planSequence', () => {
       music: { ...music, rhythm: { ...rhythm, bpm: null, beatsUs: [] } },
       frameRate: at30,
       createdAt: '2026-12-09T12:00:00.000Z',
-      ids,
+      newId: ids(),
     });
     expect(noBeat.markers.map((m) => [m.start, m.duration])).toEqual([
       [0, 36],
@@ -92,7 +97,7 @@ describe('planSequence', () => {
       music: null,
       frameRate: at30,
       createdAt: '2026-12-09T12:00:00.000Z',
-      ids,
+      newId: ids(),
     });
     expect(silent.clips).toEqual([]);
     expect(silent.sequence.name).toBe('Woods');
@@ -109,7 +114,7 @@ describe('planSequence', () => {
       music: { ...music, facts: short },
       frameRate: at30,
       createdAt: '2026-12-09T12:00:00.000Z',
-      ids,
+      newId: ids(),
     });
     expect(plan.markers.map((m) => [m.start, m.duration])).toEqual([
       [0, 8],
@@ -119,7 +124,38 @@ describe('planSequence', () => {
     expect(plan.clips[0]?.duration).toBe(21);
   });
 
-  it('knows how many ids it needs', () => {
-    expect(planIdCount(recipe([slot(1, 1), slot(1, 1), slot(1, 1)]))).toBe(9);
+  it('loose: whole beats, cuts near a bar line snap onto it, the pattern repeats to the end', () => {
+    // 2.5, 1.2 and 3 beats; 30 s of 120 BPM music = 60 beats after the first beat.
+    const slots = looseSlots([slot(2.5, 1.25, 'a'), slot(1, 0.5, 'b'), slot(3, 1.5, 'c')], 120, 30);
+    const lengths = slots.map((s) => s.beats ?? 0);
+    expect(lengths.reduce((a, b) => a + b, 0)).toBe(60); // fills the song exactly
+    expect(lengths.every((b) => Number.isInteger(b) && b >= 1)).toBe(true);
+    // 2.5 → 3 beats, a beat from the bar at 4 → snaps to 4; then 1 (5, not near a later bar);
+    // then 3 → ends at 8, a bar line.
+    expect(lengths.slice(0, 3)).toEqual([4, 1, 3]);
+    expect(slots.map((s) => s.note).slice(0, 4)).toEqual(['a', 'b', 'c', 'a']);
+  });
+
+  it('loose without a beat repeats in seconds; close keeps the pattern as it is', () => {
+    const slots = looseSlots([slot(null, 1), slot(null, 2)], null, 5.5);
+    expect(slots.map((s) => s.seconds)).toEqual([1, 2, 1, 1.5]);
+    const close = planSequence({
+      recipe: recipe([slot(2, 1), slot(1, 0.5)]),
+      music,
+      frameRate: at30,
+      createdAt: '2026-12-09T12:00:00.000Z',
+      newId: ids(),
+    });
+    expect(close.markers).toHaveLength(2);
+    const loose = planSequence({
+      recipe: { ...recipe([slot(2, 1), slot(1, 0.5)]), match: 'loose' },
+      music,
+      frameRate: at30,
+      createdAt: '2026-12-09T12:00:00.000Z',
+      newId: ids(),
+    });
+    // 60 s of music after the 0.3 s lead-in ≈ 119 beats, filled by repeating 2 + 1 (snapped to bars).
+    expect(loose.markers.length).toBeGreaterThan(40);
+    expect(loose.markers.at(-1)?.start).toBeGreaterThan(1700);
   });
 });

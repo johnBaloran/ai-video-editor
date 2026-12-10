@@ -49,6 +49,11 @@ export const RecipeSchema = z
     height: z.number().int().min(16).max(8192),
     /** Tempo of the reference, when known (for showing beats as seconds). */
     sourceBpm: z.number().positive().max(400).nullable(),
+    /**
+     * close: keep the reference's slot pattern exactly. loose: keep its feel but fit the music —
+     * whole beats, cuts near a bar line land on it, and the pattern repeats until the song ends.
+     */
+    match: z.enum(['close', 'loose']).default('close'),
     slots: z.array(RecipeSlotSchema).min(1).max(500).readonly(),
   })
   .readonly();
@@ -84,6 +89,7 @@ export function recipeFromProfile(
     name,
     ...outputSize(profile.width, profile.height),
     sourceBpm: bpm,
+    match: 'close',
     slots: profile.shots.map((shot) => {
       const seconds = Number((shot.duration / fps).toFixed(3));
       return {

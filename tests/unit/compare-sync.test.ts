@@ -38,8 +38,10 @@ describe('compare sync', () => {
     expect(referencePosition(0, tiny, shots, ref, seq)?.rate).toBe(0.25);
   });
 
-  it('is null outside the slots or past the reference’s last shot', () => {
+  it('is null outside the slots; repeated slots (loose recipes) follow the pattern again', () => {
     expect(referencePosition(200, slots, shots, ref, seq)).toBeNull();
-    expect(referencePosition(50, [...slots], shots.slice(0, 2), ref, seq)).toBeNull();
+    expect(referencePosition(50, slots, shots, ref, seq)?.index).toBe(2);
+    expect(referencePosition(50, slots, shots.slice(0, 2), ref, seq)?.index).toBe(0);
+    expect(referencePosition(50, slots, [], ref, seq)).toBeNull();
   });
 });
