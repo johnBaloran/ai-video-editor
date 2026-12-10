@@ -15,6 +15,7 @@ import { placement } from '../../../../shared/timeline/transform';
 import { clipGain, dbToGain } from '../../../../shared/timeline/audio-mix';
 import { effectState, NO_EFFECT } from '../../../../shared/timeline/effects';
 import { AudioMixer } from './audio-graph';
+import { LutCache } from './lut-cache';
 import { playedFrames, speedAt } from '../../../../shared/timeline/speed';
 import { framesBeforeCut, transitionWindow } from '../../../../shared/timeline/transitions';
 import {
@@ -143,6 +144,9 @@ export class PlaybackEngine {
   private previewColour: { clipId: string; colour: ColourParams } | null = null;
   private previewOpacity: { clipId: string; opacity: number } | null = null;
   private readonly mixer = new AudioMixer();
+  private readonly luts = new LutCache(() => {
+    this.requestDraw();
+  });
   private readonly ducks = new WeakMap<HTMLMediaElement, { factor: number; at: number }>();
   private compareSplit: number | null = null;
   /** Created on first use; null if WebGL 2 is unavailable (clips then show ungraded). */
@@ -1056,7 +1060,14 @@ export class PlaybackEngine {
       return source;
     }
     const shrink = Math.min(1, size.width / rect.width, size.height / rect.height);
-    return this.grader.render(source, colour, rect.width * shrink, rect.height * shrink);
+    return this.grader.render(
+      source,
+      colour,
+      rect.width * shrink,
+      rect.height * shrink,
+      this.luts.source,
+      this.luts.version,
+    );
   }
 
   /** Shows a grade live while a slider moves, before it's committed as an edit. */

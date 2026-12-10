@@ -1,3 +1,4 @@
+import { getLut, importLut, listLuts } from '../colour/lut-store';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -275,6 +276,31 @@ export function createInvokeHandlers({
       });
       const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
       return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;
+    },
+    'luts:import': async (_request, event) => {
+      const target = projects.currentTarget();
+      if (target === null) {
+        return err(appError('VALIDATION', 'No project is open'));
+      }
+      const selected = await chooseOne(event, {
+        title: 'Import LUT',
+        filters: [{ name: '3D LUT', extensions: ['cube'] }],
+        properties: ['openFile'],
+      });
+      return selected === null ? ok(null) : importLut(target.db, selected);
+    },
+    'luts:list': () => {
+      const target = projects.currentTarget();
+      return Promise.resolve(ok(target === null ? [] : listLuts(target.db)));
+    },
+    'luts:data': (request) => {
+      const target = projects.currentTarget();
+      const lut = target === null ? undefined : getLut(target.db, request.id);
+      return Promise.resolve(
+        lut === undefined
+          ? err(appError('NOT_FOUND', 'That LUT is no longer in the project'))
+          : ok({ size: lut.size, values: Array.from(lut.data) }),
+      );
     },
     'grades:list': () => Promise.resolve(ok(appStore.gradePresets())),
     'grades:save': (request) =>

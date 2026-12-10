@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { ColourParamsSchema } from './colour/grade';
 import { GradePresetSchema, PresetNameSchema } from './colour/looks';
+import { LutInfoSchema } from './colour/luts';
 
 import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
@@ -126,6 +127,14 @@ export const INVOKE_CHANNELS = {
   'templates:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
   'templates:save': channel(z.object({ recipe: RecipeSchema }).readonly(), StoredRecipeSchema),
   'templates:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
+  /** Imports a .cube LUT into the project (the user picks the file); null if cancelled. */
+  'luts:import': channel(Empty, LutInfoSchema.nullable()),
+  'luts:list': channel(Empty, z.array(LutInfoSchema).readonly()),
+  /** A LUT's values (RGB triples, red fastest) for the preview to compile into grades. */
+  'luts:data': channel(
+    z.object({ id: z.uuid() }).readonly(),
+    z.object({ size: z.number().int(), values: z.array(z.number()).readonly() }).readonly(),
+  ),
   /** Saved grades, available in every project. */
   'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),
   'grades:save': channel(

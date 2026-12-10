@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -1103,5 +1104,92 @@ test('colour tools: HSL, curves and wheels each change the picture, undoably', a
   await page.mouse.move(cx - pad.width * 0.22, cy + pad.height * 0.38, { steps: 5 });
   await page.mouse.up();
   await expect.poll(blueness).toBeGreaterThan(cool + 5);
+  await app.close();
+});
+
+test('LUTs: import a .cube into the project and apply it to a clip at a strength', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const cube = join(makeTempDir('ave-e2e-lut-'), 'Swap RB.cube');
+  const rows: string[] = [];
+  for (const b of [0, 1]) {
+    for (const g of [0, 1]) {
+      for (const r of [0, 1]) {
+        rows.push(`${String(b)} ${String(g)} ${String(r)}`); // red and blue swapped
+      }
+    }
+  }
+  writeFileSync(cube, ['LUT_3D_SIZE 2', ...rows].join('\n'));
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Luts'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  /** Mean RGB of the test pattern's first (red) bar. */
+  const redBar = (): Promise<number[]> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+      const boxHeight = (boxWidth * 9) / 16;
+      const left = (element.width - boxWidth) / 2;
+      const top = (element.height - boxHeight) / 2;
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round(left + boxWidth * 0.03),
+          Math.round(top + boxHeight * 0.6),
+          Math.round(boxWidth * 0.08),
+          Math.round(boxHeight * 0.2),
+        ).data;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 16) {
+        sum[0] = (sum[0] ?? 0) + (data?.[index] ?? 0);
+        sum[1] = (sum[1] ?? 0) + (data?.[index + 1] ?? 0);
+        sum[2] = (sum[2] ?? 0) + (data?.[index + 2] ?? 0);
+        n++;
+      }
+      return sum.map((v) => v / Math.max(1, n));
+    });
+  await expect.poll(async () => (await redBar())[0] ?? 0, { timeout: 15_000 }).toBeGreaterThan(180);
+
+  await video.click();
+  const colour = page.getByTestId('clip-inspector').getByRole('region', { name: 'Colour' });
+  await stubOpenDialog(app, [cube]);
+  await colour.getByRole('button', { name: 'Import .cube…' }).click();
+  await expect(page.getByText('Imported the LUT “Swap RB”.')).toBeVisible();
+  await expect(colour.getByRole('combobox', { name: 'LUT' })).toHaveValue(/.+/);
+  // The red bar is now blue.
+  await expect
+    .poll(async () => {
+      const [r, , b] = await redBar();
+      return (b ?? 0) - (r ?? 0);
+    })
+    .toBeGreaterThan(120);
+  // Half strength: purple-ish, with red and blue close.
+  const strength = colour.getByRole('slider', { name: 'LUT strength' });
+  await strength.focus();
+  for (let i = 0; i < 10; i++) {
+    await strength.press('ArrowLeft');
+  }
+  await expect
+    .poll(async () => {
+      const [r, , b] = await redBar();
+      return Math.abs((b ?? 0) - (r ?? 0));
+    })
+    .toBeLessThan(60);
   await app.close();
 });

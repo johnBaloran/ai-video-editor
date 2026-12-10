@@ -17,6 +17,7 @@ import {
   wheelsNeutral,
   WheelsSchema,
 } from './advanced';
+import type { CubeLut } from './cube';
 
 const Amount = z.number().min(-100).max(100);
 
@@ -46,6 +47,11 @@ export const ColourParamsSchema = z
     hsl: HslSchema.optional(),
     /** Lift / gamma / gain colour wheels. */
     wheels: WheelsSchema.optional(),
+    /** An imported LUT (by id, stored in the project), blended in first at `strength`. */
+    lut: z
+      .object({ id: z.uuid(), strength: z.number().min(0).max(1) })
+      .readonly()
+      .optional(),
   })
   .readonly();
 export type ColourParams = z.infer<typeof ColourParamsSchema>;
@@ -63,6 +69,13 @@ export const NEUTRAL_COLOUR: ColourParams = {
   saturation: 0,
   vibrance: 0,
 };
+
+/** The grade with no imported LUT (re-validated, so the result is a well-formed grade). */
+export function withoutLut(params: ColourParams): ColourParams {
+  return ColourParamsSchema.parse(
+    Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'lut')),
+  );
+}
 
 /** True when the basic sliders are all at zero. */
 function basicNeutral(params: ColourParams): boolean {
@@ -83,6 +96,7 @@ function basicNeutral(params: ColourParams): boolean {
 
 export function isNeutral(params: ColourParams): boolean {
   return (
+    (params.lut === undefined || params.lut.strength === 0) &&
     basicNeutral(params) &&
     curvesNeutral(params.curves) &&
     hslNeutral(params.hsl) &&
@@ -106,9 +120,24 @@ const smoothstep = (edge0: number, edge1: number, x: number): number => {
 const softClip = (v: number): number => (v <= 0.9 ? v : 0.9 + 0.1 * Math.tanh((v - 0.9) / 0.1));
 
 /** One colour through the grade. Neutral params return the input unchanged. */
-export function gradePixel(params: ColourParams, rgb: Rgb): Rgb {
+/** Imported LUTs by id (undefined while one isn't loaded: it's then skipped). */
+export type LutSource = (id: string) => CubeLut | undefined;
+
+export function gradePixel(params: ColourParams, input: Rgb, luts?: LutSource): Rgb {
   if (isNeutral(params)) {
-    return rgb;
+    return input;
+  }
+  let rgb = input;
+  // An imported LUT goes first (camera and creative LUTs expect the untouched picture).
+  const cube = params.lut === undefined ? undefined : luts?.(params.lut.id);
+  if (params.lut !== undefined && cube !== undefined) {
+    const looked = applyLut(cube.data, rgb, cube.size);
+    const t = params.lut.strength;
+    rgb = [
+      rgb[0] + (looked[0] - rgb[0]) * t,
+      rgb[1] + (looked[1] - rgb[1]) * t,
+      rgb[2] + (looked[2] - rgb[2]) * t,
+    ];
   }
   let out = basicNeutral(params) ? rgb : basicGrade(params, rgb);
   // Then the colour wheels, curves and HSL, in that order (as most grading tools apply them).
@@ -199,13 +228,13 @@ export const LUT_SIZE = 33;
  * The grade sampled on an N×N×N grid: RGB triples with red changing fastest, then green, then
  * blue — the order of a .cube file and of a WebGL 3D texture (x = red, y = green, z = blue).
  */
-export function compileLut(params: ColourParams, size = LUT_SIZE): Float32Array {
+export function compileLut(params: ColourParams, size = LUT_SIZE, luts?: LutSource): Float32Array {
   const data = new Float32Array(size * size * size * 3);
   let offset = 0;
   for (let bi = 0; bi < size; bi++) {
     for (let gi = 0; gi < size; gi++) {
       for (let ri = 0; ri < size; ri++) {
-        const out = gradePixel(params, [ri / (size - 1), gi / (size - 1), bi / (size - 1)]);
+        const out = gradePixel(params, [ri / (size - 1), gi / (size - 1), bi / (size - 1)], luts);
         data[offset] = out[0];
         data[offset + 1] = out[1];
         data[offset + 2] = out[2];

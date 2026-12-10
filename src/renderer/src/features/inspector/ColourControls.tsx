@@ -8,6 +8,7 @@ import type { GradePreset } from '../../../../shared/colour/looks';
 import type { Clip } from '../../../../shared/model/timeline';
 import { call, inform, setColourPreview } from '../../state/store';
 import { ColourAdvanced } from './ColourAdvanced';
+import { LutControls } from './LutControls';
 import { sendTimelineCommand } from '../timeline/run-action';
 
 interface ColourControlsProps {
@@ -207,6 +208,14 @@ export function ColourControls({ sequenceId, clips }: ColourControlsProps): Reac
         />
       ) : null}
       {clips.length === 1 && first !== undefined ? (
+        <LutControls
+          value={first.colour ?? NEUTRAL_COLOUR}
+          onCommit={(colour) => {
+            apply([first], colour);
+          }}
+        />
+      ) : null}
+      {clips.length === 1 && first !== undefined ? (
         <ColourAdvanced
           value={first.colour ?? NEUTRAL_COLOUR}
           onPreview={(colour) => {
@@ -223,7 +232,7 @@ export function ColourControls({ sequenceId, clips }: ColourControlsProps): Reac
 }
 
 /** The basic sliders' fields (the curves, HSL and wheels have their own controls). */
-type BasicKey = Exclude<keyof ColourParams, 'curves' | 'hsl' | 'wheels'>;
+type BasicKey = Exclude<keyof ColourParams, 'curves' | 'hsl' | 'wheels' | 'lut'>;
 
 interface SliderSpec {
   readonly key: BasicKey;

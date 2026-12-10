@@ -299,6 +299,20 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE derived_assets_v17 RENAME TO derived_assets;
     `,
   },
+  {
+    version: 18,
+    name: 'imported LUTs',
+    sql: `
+      -- .cube LUTs imported into the project: float32 RGB triples, red changing fastest.
+      CREATE TABLE luts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL CHECK (size BETWEEN 2 AND 65),
+        data BLOB NOT NULL,
+        imported_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

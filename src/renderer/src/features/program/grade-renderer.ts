@@ -4,7 +4,7 @@
  * filtering like lut3d's. The result is a canvas the program viewer draws like a video frame.
  */
 import { compileLut, LUT_SIZE } from '../../../../shared/colour/grade';
-import type { ColourParams } from '../../../../shared/colour/grade';
+import type { ColourParams, LutSource } from '../../../../shared/colour/grade';
 
 const VERTEX = `#version 300 es
 in vec2 position;
@@ -115,6 +115,8 @@ export class GradeRenderer {
     params: ColourParams,
     width: number,
     height: number,
+    luts?: LutSource,
+    lutsVersion = 0,
   ): HTMLCanvasElement {
     const gl = this.gl;
     const w = Math.max(1, Math.round(width));
@@ -124,7 +126,7 @@ export class GradeRenderer {
       this.canvas.height = h;
     }
     gl.viewport(0, 0, w, h);
-    this.useLut(params);
+    this.useLut(params, luts, lutsVersion);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.frameTexture);
     // Video rows run top to bottom; texture coordinates run bottom to top.
@@ -134,14 +136,15 @@ export class GradeRenderer {
     return this.canvas;
   }
 
-  private useLut(params: ColourParams): void {
-    const key = JSON.stringify(params);
+  private useLut(params: ColourParams, luts: LutSource | undefined, lutsVersion: number): void {
+    // Imported LUTs arriving later change the result, so their version is part of the key.
+    const key = `${JSON.stringify(params)}#${String(params.lut === undefined ? 0 : lutsVersion)}`;
     if (key === this.loadedLut) {
       return;
     }
     let lut = this.luts.get(key);
     if (lut === undefined) {
-      lut = compileLut(params);
+      lut = compileLut(params, LUT_SIZE, luts);
       if (this.luts.size >= CACHE_LIMIT) {
         const oldest = this.luts.keys().next();
         if (oldest.done !== true) {
