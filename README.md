@@ -6,7 +6,7 @@ Describe the edit you want — _"cut this like the reel I imported, on the beat 
 
 It's local-first: your footage never leaves your Mac, there's no account and no subscription, and you bring your own model.
 
-> **Status: pre-alpha, built in the open.** The editor, the media pipeline and reference-driven editing below work today. **Prompting from an LLM is the next milestone** — the edit engine was designed for it from day one (see [How prompting works](#how-prompting-works)) — and export is still to come, so it's a working editor you can cut in, not yet one you can finish a video with.
+> **Status: pre-alpha, built in the open.** The editor, the media pipeline and reference-driven editing below work today. **Prompting from an LLM is planned, not built yet** — the edit engine was designed for it from day one (see [How prompting works](#how-prompting-works)). Export is also still to come, so it's a working editor you can cut in, not yet one you can finish a video with.
 
 ---
 
@@ -67,7 +67,7 @@ Every change to a project — trimming a clip, filling a slot, generating a sequ
 
 The app checks each command against the project before applying it: media exists, clips don't overlap, references never reach a timeline. Then it stores the exact inverse for undo. That's what makes prompting safe: an LLM can't corrupt your project, run shell commands or touch your files. It can only propose edits the app understands, and you can undo any of them.
 
-**Next up:** a local bridge (an MCP server) so **Claude Code — or any MCP-capable LLM client —** can read your project and send these commands. You prompt in your terminal or chat and watch the edits land on the timeline. It stays local, with no API key stored in the app unless you want the built-in assistant.
+**Planned:** a local bridge (an MCP server) so **Claude Code — or any MCP-capable LLM client —** can read your project and send these commands. You'll prompt in your terminal or chat and watch the edits land on the timeline. It will stay local, with no API key stored in the app unless you want the built-in assistant.
 
 ## Getting started
 
@@ -114,10 +114,12 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Media management: import, metadata, proxies, browser, viewer
 - [x] Multitrack timeline with frame-accurate, in-sync playback
 - [x] Reference-driven editing: analysis, beats, recipes, generate, fill, compare
+- [ ] Shot lists from a reference, recipe match strength, "used in" counts per clip
+- [ ] Clip transforms (reframe 16:9 footage for 9:16), multi-track compositing, still images, colour grading, transitions
+- [ ] Export, with text, captions and text animation
+- [ ] Person masks: text behind people, silhouette effects
+- [ ] Transcription, footage search and hidden-cut detection
 - [ ] **Prompt editing via MCP: Claude Code or any LLM drives the editor**
-- [ ] Clip transforms (reframe 16:9 footage for 9:16), colour grading, transitions
-- [ ] Export, text and captions
-- [ ] Transcription and footage search
 
 ## Licence
 
