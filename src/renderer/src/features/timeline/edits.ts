@@ -9,9 +9,58 @@ import type {
 } from '../../../../shared/commands/timeline-commands';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, TrackKind } from '../../../../shared/model/timeline';
+import type { Frames } from '../../../../shared/brand';
+import { convertFrames } from '../../../../shared/time';
+import type { Rational } from '../../../../shared/time';
 import { applyTimelineCommand } from '../../../../shared/timeline/edit';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
 import type { MediaFacts, MediaLookup } from '../../../../shared/timeline/media-facts';
+
+/** In/out marks set in the source viewer, in viewer frames (out is inclusive). */
+export interface SourceMarks {
+  readonly in: number | null;
+  readonly out: number | null;
+}
+
+export interface SourceRange {
+  readonly sourceIn: Frames;
+  /** Exclusive. */
+  readonly sourceOut: Frames;
+}
+
+/**
+ * The part of an item to place: its marked range, or all of it. Marks are in the source viewer's
+ * frames (the video rate, or the project rate for sound-only media); the result is in source
+ * units (frames, or samples for sound-only media).
+ */
+export function sourceRange(
+  item: MediaItem,
+  facts: MediaFacts,
+  marks: SourceMarks | undefined,
+  projectRate: Rational,
+): SourceRange {
+  const viewerRate = item.info.video?.frameRate ?? projectRate;
+  const units = (frame: number): number =>
+    convertFrames(toFrames(frame), viewerRate, facts.rate, 'floor');
+  const sourceIn = marks?.in === null || marks?.in === undefined ? 0 : units(marks.in);
+  const sourceOut =
+    marks?.out === null || marks?.out === undefined
+      ? facts.length
+      : Math.min(facts.length, units(marks.out + 1));
+  return sourceOut > sourceIn
+    ? { sourceIn: toFrames(sourceIn), sourceOut: toFrames(sourceOut) }
+    : { sourceIn: toFrames(0), sourceOut: facts.length };
+}
+
+/** Clip starts and ends, plus 0: where ↑/↓ jump to. */
+export function editPoints(state: SequenceTimeline): number[] {
+  const points = new Set<number>([0]);
+  for (const clip of state.clips) {
+    points.add(clip.start);
+    points.add(clip.start + clip.duration);
+  }
+  return [...points].sort((a, b) => a - b);
+}
 
 /** Generous: an overwrite can split one clip per track, and links need ids too. */
 export function freshIds(count: number): string[] {
@@ -127,6 +176,10 @@ export function dropCommand(
   mode: 'insert' | 'overwrite',
   lookup: MediaLookup,
   newIds: readonly string[],
+  range: (item: MediaItem, facts: MediaFacts) => SourceRange = (_item, facts) => ({
+    sourceIn: toFrames(0),
+    sourceOut: facts.length,
+  }),
 ): TimelineCommandOf<'timeline.addClips'> | null {
   const index = overTrack?.index ?? 0;
   const videoTrack = overTrack?.kind === 'video' ? overTrack : pairedTrack(state, 'video', index);
@@ -136,11 +189,12 @@ export function dropCommand(
     if (facts === undefined || facts.length < 1) {
       return [];
     }
+    const { sourceIn, sourceOut } = range(item, facts);
     return [
       {
         mediaId: item.id,
-        sourceIn: toFrames(0),
-        sourceOut: facts.length,
+        sourceIn,
+        sourceOut,
         videoTrackId: facts.hasVideo ? (videoTrack?.id ?? null) : null,
         audioTrackId: facts.hasAudio ? (audioTrack?.id ?? null) : null,
       },

@@ -166,3 +166,82 @@ test('timeline playback: plays across a cut with picture and sound in sync', asy
 
   await app.close();
 });
+
+test('keyboard editing: marks → overwrite/insert → edit points → blade → inspector → nudge → ripple delete', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Keys'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  // Source viewer: mark frames 10–30 of the 29.97 clip with I and O.
+  await page.getByRole('option', { name: 'DJI_0001.MP4' }).dblclick();
+  const source = page.getByTestId('source-viewer');
+  await expect
+    .poll(() => source.locator('video').evaluate((v: HTMLVideoElement) => v.readyState))
+    .toBeGreaterThanOrEqual(2);
+  const sourceTimecode = page.getByTestId('viewer-timecode');
+  await sourceTimecode.click(); // focus the page without toggling playback
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(sourceTimecode).toHaveText('00:00:00;10');
+  await page.keyboard.press('i');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(sourceTimecode).toHaveText('00:00:01;00'); // frame 30 in drop-frame
+  await page.keyboard.press('o');
+  await expect(source.getByRole('button', { name: 'Mark in' })).toHaveText('In 00:00:00;10');
+  await expect(source.getByTestId('source-marks')).toBeVisible();
+
+  // Timeline focused: "." overwrites the marked 21 frames at the playhead (0), "," inserts more.
+  const timeline = page.getByTestId('timeline');
+  const videoClips = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await timeline.getByTestId('lane-V2').click({ position: { x: 400, y: 10 } });
+  await page.keyboard.press('.');
+  await expect(videoClips).toHaveCount(1);
+  await expect(videoClips.first()).toHaveCSS('width', '42px'); // 21 frames × 2 px
+  const timecode = timeline.getByTestId('timeline-timecode');
+  await expect(timecode).toHaveText('00:00:00:21'); // playhead moved to the end of the edit
+  await page.keyboard.press(',');
+  await expect(videoClips).toHaveCount(2);
+
+  // Edit points: Home, then ↓ jumps to the cut at 21; step 5 and blade (⌘K) splits there.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await expect(timecode).toHaveText('00:00:00:21');
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('ArrowRight');
+  }
+  await page.keyboard.press('Meta+k');
+  await expect(videoClips).toHaveCount(3);
+
+  // Selecting a clip shows it in the Inspector.
+  await videoClips.first().click();
+  const inspector = page.getByTestId('clip-inspector');
+  await expect(inspector).toContainText('Duration00:00:00:21');
+  await expect(inspector).toContainText('Source in00:00:00;10');
+  await expect(inspector).toContainText('Linked withA1');
+
+  // Nudge one frame right (⌥→; it overwrites the next clip's first frame), then ripple delete it
+  // (⇧Delete): the next clip closes up to frame 1, where the deleted clip began.
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(videoClips.first()).toHaveCSS('left', '2px');
+  await page.keyboard.press('Shift+Delete');
+  await expect(videoClips).toHaveCount(2);
+  await expect(videoClips.first()).toHaveCSS('left', '2px');
+
+  // ⌘A selects every clip; Esc clears.
+  await page.keyboard.press('Meta+a');
+  await expect(timeline.locator('[data-testid="timeline-clip"][aria-pressed="true"]')).toHaveCount(
+    4,
+  );
+  await page.keyboard.press('Escape');
+  await expect(timeline.locator('[data-testid="timeline-clip"][aria-pressed="true"]')).toHaveCount(
+    0,
+  );
+
+  await app.close();
+});

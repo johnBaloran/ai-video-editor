@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import type { ProjectSnapshot } from '../../../../shared/model/project';
 import { EmptyState, Panel } from '../../components/Panel';
 import { useAppState } from '../../state/store';
+import { ClipInspector } from '../inspector/ClipInspector';
 import { MediaInspector } from '../inspector/MediaInspector';
 import { MediaBrowser } from '../media-browser/MediaBrowser';
 import { Timeline } from '../timeline/Timeline';
@@ -21,11 +22,16 @@ function formatRate(project: ProjectSnapshot): string {
 }
 
 function InspectorContent(): ReactElement {
-  const hasSelection = useAppState((state) => state.selection.length > 0);
-  return hasSelection ? (
+  const target = useAppState((state) => state.inspectorTarget);
+  const hasMedia = useAppState((state) => state.selection.length > 0);
+  const hasClips = useAppState((state) => state.timelineView.selection.length > 0);
+  if (target === 'clips' && hasClips) {
+    return <ClipInspector />;
+  }
+  return hasMedia ? (
     <MediaInspector />
   ) : (
-    <EmptyState title="Nothing selected" detail="Select media to see its details." />
+    <EmptyState title="Nothing selected" detail="Select media or a clip to see its details." />
   );
 }
 

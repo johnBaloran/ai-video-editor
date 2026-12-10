@@ -9,6 +9,8 @@ import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { isTypingTarget } from '../../lib/hooks';
 import { updateTimelineView, useAppState } from '../../state/store';
+import { keyInput, timelineAction } from '../timeline/keymap';
+import { runTimelineAction } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
 
 /** Plays the sequence (the timeline) in the viewer. */
@@ -112,40 +114,15 @@ function Program({
     }
   };
 
+  /** Same shortcuts as the timeline (Space, J/K/L-style play keys, arrows, blade, …). */
   const onKeyDown = (event: KeyboardEvent): void => {
     if (isTypingTarget(event.target)) {
       return;
     }
-    const handled = new Map<string, () => void>([
-      [' ', togglePlay],
-      [
-        'ArrowLeft',
-        () => {
-          step(event.shiftKey ? -10 : -1);
-        },
-      ],
-      [
-        'ArrowRight',
-        () => {
-          step(event.shiftKey ? 10 : 1);
-        },
-      ],
-      [
-        'Home',
-        () => {
-          updateTimelineView({ playing: false, playhead: 0 });
-        },
-      ],
-      [
-        'End',
-        () => {
-          updateTimelineView({ playing: false, playhead: Math.max(0, duration - 1) });
-        },
-      ],
-    ]).get(event.key);
-    if (handled !== undefined) {
+    const action = timelineAction(keyInput(event));
+    if (action !== null) {
       event.preventDefault();
-      handled();
+      runTimelineAction(action, () => undefined);
     }
   };
 

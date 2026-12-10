@@ -1,0 +1,201 @@
+/**
+ * Carries out timeline actions (keyboard shortcuts and toolbar buttons) against the current
+ * mirror. Every change to the project goes through an edit command; playhead, selection, zoom
+ * and snapping are UI state.
+ */
+import { toFrames } from '../../../../shared/brand';
+import type { UserEditCommand } from '../../../../shared/commands/edit-command';
+import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
+import type { SequenceTimeline } from '../../../../shared/model/timeline';
+import { sequenceDuration } from '../../../../shared/timeline/invariants';
+import { convertFrames } from '../../../../shared/time';
+import { applyEdit } from '../../state/actions';
+import { getState, inform, setViewerMode, updateTimelineView } from '../../state/store';
+import type { AppState } from '../../state/store';
+import {
+  clipsAt,
+  dropCommand,
+  editPoints,
+  freshIds,
+  libraryLookup,
+  moveCommand,
+  sourceRange,
+  splitCommand,
+  withLinked,
+} from './edits';
+import { clampZoom } from './geometry';
+import type { TimelineAction } from './keymap';
+
+/** Sends a timeline command from the UI (errors appear as notices). */
+export function sendTimelineCommand(command: TimelineCommand): void {
+  // The renderer only builds user commands; restore never comes from here.
+  if (command.type !== 'timeline.restore') {
+    const user: UserEditCommand = command;
+    void applyEdit(user);
+  }
+}
+
+/** Split targets: the selected clips (and their links), else everything under the playhead. */
+export function splitAtPlayhead(
+  sequence: SequenceTimeline,
+  state: AppState,
+): TimelineCommand | null {
+  const { selection, playhead } = state.timelineView;
+  const selected = withLinked(sequence.clips, selection);
+  const targets =
+    selected.size > 0 ? [...selected] : clipsAt(sequence, playhead).map((clip) => clip.id);
+  return splitCommand(sequence, targets, playhead);
+}
+
+function seek(frame: number, limit: number): void {
+  setViewerMode('timeline');
+  updateTimelineView({ playing: false, playhead: Math.min(Math.max(0, frame), limit) });
+}
+
+/** Inserts or overwrites the source viewer's item (its marked range) at the playhead on V1/A1. */
+function placeSource(
+  sequence: SequenceTimeline,
+  state: AppState,
+  mode: 'insert' | 'overwrite',
+): void {
+  const item = state.library.media.find((candidate) => candidate.id === state.viewerMediaId);
+  const projectRate = state.project?.settings.frameRate;
+  if (item === undefined || projectRate === undefined) {
+    inform('Open a clip in the Source viewer first (double-click it in Media).');
+    return;
+  }
+  const lookup = libraryLookup(state.library.media);
+  const marks = state.sourceMarks[item.id];
+  const at = state.timelineView.playhead;
+  const command = dropCommand(
+    sequence,
+    [item],
+    at,
+    undefined,
+    mode,
+    lookup,
+    freshIds(16),
+    (it, facts) => sourceRange(it, facts, marks, projectRate),
+  );
+  const facts = lookup(item.id);
+  if (command === null || facts === undefined) {
+    return;
+  }
+  sendTimelineCommand(command);
+  const placed = command.items[0];
+  if (placed !== undefined) {
+    // Like other editors, the playhead moves to the end of what was placed.
+    const length = convertFrames(
+      toFrames(placed.sourceOut - placed.sourceIn),
+      facts.rate,
+      sequence.sequence.frameRate,
+      'floor',
+    );
+    updateTimelineView({ playhead: at + length });
+  }
+}
+
+export function runTimelineAction(action: TimelineAction, fit: () => void): void {
+  const state = getState();
+  const sequence = state.timeline.sequences[0];
+  if (sequence === undefined) {
+    return;
+  }
+  const view = state.timelineView;
+  const duration = sequenceDuration(sequence);
+  const lastFrame = Math.max(0, duration - 1);
+  switch (action.type) {
+    case 'playPause':
+    case 'play': {
+      if (duration === 0 || (action.type === 'play' && view.playing)) {
+        return;
+      }
+      setViewerMode('timeline');
+      if (view.playing) {
+        updateTimelineView({ playing: false });
+      } else {
+        updateTimelineView({
+          playing: true,
+          playhead: view.playhead >= lastFrame ? 0 : view.playhead,
+        });
+      }
+      return;
+    }
+    case 'pause':
+      updateTimelineView({ playing: false });
+      return;
+    case 'step':
+      seek(view.playhead + action.frames, lastFrame);
+      return;
+    case 'toStart':
+      seek(0, lastFrame);
+      return;
+    case 'toEnd':
+      seek(lastFrame, lastFrame);
+      return;
+    case 'previousEdit': {
+      const before = editPoints(sequence).filter((point) => point < view.playhead);
+      seek(before.at(-1) ?? 0, duration);
+      return;
+    }
+    case 'nextEdit': {
+      const after = editPoints(sequence).find((point) => point > view.playhead);
+      seek(after ?? duration, duration);
+      return;
+    }
+    case 'split': {
+      const command = splitAtPlayhead(sequence, state);
+      if (command !== null) {
+        sendTimelineCommand(command);
+      }
+      return;
+    }
+    case 'delete':
+      if (view.selection.length > 0) {
+        sendTimelineCommand({
+          type: 'timeline.delete',
+          sequenceId: sequence.sequence.id,
+          clipIds: view.selection,
+          ripple: action.ripple,
+        });
+      }
+      return;
+    case 'nudge':
+      if (view.selection.length > 0) {
+        sendTimelineCommand(
+          moveCommand(
+            sequence,
+            view.selection,
+            action.frames,
+            { video: 0, audio: 0 },
+            freshIds(view.selection.length * 8 + 8),
+          ),
+        );
+      }
+      return;
+    case 'selectAll': {
+      const unlocked = new Set(sequence.tracks.filter((t) => !t.locked).map((t) => t.id));
+      updateTimelineView({
+        selection: sequence.clips
+          .filter((clip) => unlocked.has(clip.trackId))
+          .map((clip) => clip.id),
+      });
+      return;
+    }
+    case 'deselect':
+      updateTimelineView({ selection: [] });
+      return;
+    case 'toggleSnapping':
+      updateTimelineView({ snapping: !view.snapping });
+      return;
+    case 'zoom':
+      updateTimelineView({ pxPerFrame: clampZoom(view.pxPerFrame * action.factor) });
+      return;
+    case 'fit':
+      fit();
+      return;
+    case 'placeSource':
+      placeSource(sequence, state, action.mode);
+      return;
+  }
+}

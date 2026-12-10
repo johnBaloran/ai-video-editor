@@ -13,6 +13,7 @@ import type { TimelineSnapshot } from '../../../shared/model/timeline';
 import type { Result } from '../../../shared/result';
 import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
 import type { BrowserState } from '../features/media-browser/filter';
+import type { SourceMarks } from '../features/timeline/edits';
 
 export interface Notice {
   readonly id: number;
@@ -58,6 +59,10 @@ export interface AppState {
   readonly viewerMediaId: string | null;
   /** What the viewer shows: a media item (source) or the sequence (timeline). */
   readonly viewerMode: ViewerMode;
+  /** In/out marks per media item (UI state; not saved in the project). */
+  readonly sourceMarks: Readonly<Record<string, SourceMarks>>;
+  /** Which selection the Inspector shows: media in the browser, or clips in the timeline. */
+  readonly inspectorTarget: 'media' | 'clips';
   readonly browser: BrowserState;
   readonly timelineView: TimelineView;
 }
@@ -75,6 +80,8 @@ let state: AppState = {
   selection: [],
   viewerMediaId: null,
   viewerMode: 'source',
+  sourceMarks: {},
+  inspectorTarget: 'media',
   browser: DEFAULT_BROWSER_STATE,
   timelineView: DEFAULT_TIMELINE_VIEW,
 };
@@ -116,6 +123,7 @@ export function setProject(project: ProjectSnapshot | null): void {
             timeline: EMPTY_TIMELINE,
             selection: [],
             viewerMediaId: null,
+            sourceMarks: {},
             browser: DEFAULT_BROWSER_STATE,
             timelineView: DEFAULT_TIMELINE_VIEW,
           }
@@ -158,6 +166,10 @@ export function updateTimelineView(update: Partial<TimelineView>): void {
   setState((previous) => ({
     ...previous,
     timelineView: { ...previous.timelineView, ...update },
+    inspectorTarget:
+      update.selection !== undefined && update.selection.length > 0
+        ? 'clips'
+        : previous.inspectorTarget,
   }));
 }
 
@@ -166,7 +178,21 @@ export function setJobs(jobs: readonly JobSummary[]): void {
 }
 
 export function setSelection(selection: readonly string[]): void {
-  setState((previous) => ({ ...previous, selection }));
+  setState((previous) => ({
+    ...previous,
+    selection,
+    inspectorTarget: selection.length > 0 ? 'media' : previous.inspectorTarget,
+  }));
+}
+
+export function setSourceMark(mediaId: string, which: 'in' | 'out', frame: number | null): void {
+  setState((previous) => {
+    const current = previous.sourceMarks[mediaId] ?? { in: null, out: null };
+    return {
+      ...previous,
+      sourceMarks: { ...previous.sourceMarks, [mediaId]: { ...current, [which]: frame } },
+    };
+  });
 }
 
 /** Loads an item in the viewer (switching it to source mode and stopping timeline playback). */

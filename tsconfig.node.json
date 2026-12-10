@@ -12,6 +12,7 @@
     "src/renderer/src/features/media-browser/filter.ts",
     "src/renderer/src/features/timeline/geometry.ts",
     "src/renderer/src/features/timeline/edits.ts",
+    "src/renderer/src/features/timeline/keymap.ts",
     "src/renderer/src/features/program/schedule.ts",
     "tests/unit/**/*",
     "tests/integration/**/*",

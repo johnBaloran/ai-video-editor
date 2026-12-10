@@ -14,7 +14,8 @@ import { formatTimecode, framesToSeconds, secondsToFrames } from '../../../../sh
 import type { Rational } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { isTypingTarget } from '../../lib/hooks';
-import { call, useAppState } from '../../state/store';
+import { call, setSourceMark, useAppState } from '../../state/store';
+import { runTimelineAction } from '../timeline/run-action';
 import { AudioWaveform } from './AudioWaveform';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
@@ -67,6 +68,9 @@ function Player({
   const [speed, setSpeed] = useState(1);
   const [shuttle, setShuttle] = useState(0); // +n forward (L), -n reverse (J), 0 = normal
   const [failed, setFailed] = useState(false);
+  const marks = useAppState((state) => state.sourceMarks[item.id]);
+  const markIn = marks?.in ?? null;
+  const markOut = marks?.out ?? null;
 
   const playingProxy = useProxy && proxyReady;
   const src =
@@ -189,7 +193,22 @@ function Player({
   // Keyboard: Space, J/K/L, arrows (Shift = 10 frames), Home/End.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) {
+      // Keys the timeline (or another panel) already handled aren't ours.
+      if (
+        event.defaultPrevented ||
+        isTypingTarget(event.target) ||
+        event.metaKey ||
+        event.ctrlKey
+      ) {
+        return;
+      }
+      // Marks use the physical key (⌥I types "ˆ" on a Mac keyboard).
+      if (event.code === 'KeyI' || event.code === 'KeyO') {
+        event.preventDefault();
+        setSourceMark(item.id, event.code === 'KeyI' ? 'in' : 'out', event.altKey ? null : frame);
+        return;
+      }
+      if (event.altKey) {
         return;
       }
       const handled = ((): boolean => {
@@ -223,6 +242,13 @@ function Player({
           case 'End':
             seek(totalFrames - 1);
             return true;
+          case ',':
+          case '.':
+            runTimelineAction(
+              { type: 'placeSource', mode: event.key === ',' ? 'insert' : 'overwrite' },
+              () => undefined,
+            );
+            return true;
           default:
             return false;
         }
@@ -235,7 +261,7 @@ function Player({
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [frame, pause, seek, shuttleForward, shuttleReverse, togglePlay, totalFrames]);
+  }, [frame, item.id, pause, seek, shuttleForward, shuttleReverse, togglePlay, totalFrames]);
 
   const fullscreen = (): void => {
     if (document.fullscreenElement === null) {
@@ -321,6 +347,17 @@ function Player({
         ) : null}
       </div>
 
+      {markIn !== null || markOut !== null ? (
+        <div className="relative mx-2 h-1" data-testid="source-marks">
+          <div
+            className="absolute top-0 h-1 rounded bg-amber-400/80"
+            style={{
+              left: `${String(((markIn ?? 0) / Math.max(1, totalFrames - 1)) * 100)}%`,
+              right: `${String(100 - ((markOut ?? totalFrames - 1) / Math.max(1, totalFrames - 1)) * 100)}%`,
+            }}
+          />
+        </div>
+      ) : null}
       <input
         type="range"
         aria-label="Playhead"
@@ -372,6 +409,48 @@ function Player({
         <span className="font-mono text-neutral-600 tabular-nums">
           / {formatTimecode(toFrames(totalFrames), rate)}
         </span>
+        <button
+          type="button"
+          title="Mark in (I) · ⌥I clears"
+          aria-label="Mark in"
+          className={`rounded px-1.5 ${markIn === null ? 'text-neutral-400' : 'text-amber-300'} hover:bg-neutral-800`}
+          onClick={() => {
+            setSourceMark(item.id, 'in', frame);
+          }}
+        >
+          {markIn === null ? 'In' : `In ${formatTimecode(toFrames(markIn), rate)}`}
+        </button>
+        <button
+          type="button"
+          title="Mark out (O) · ⌥O clears"
+          aria-label="Mark out"
+          className={`rounded px-1.5 ${markOut === null ? 'text-neutral-400' : 'text-amber-300'} hover:bg-neutral-800`}
+          onClick={() => {
+            setSourceMark(item.id, 'out', frame);
+          }}
+        >
+          {markOut === null ? 'Out' : `Out ${formatTimecode(toFrames(markOut), rate)}`}
+        </button>
+        <button
+          type="button"
+          title="Insert at the timeline playhead (,)"
+          className="rounded px-1.5 text-neutral-300 hover:bg-neutral-800"
+          onClick={() => {
+            runTimelineAction({ type: 'placeSource', mode: 'insert' }, () => undefined);
+          }}
+        >
+          Insert
+        </button>
+        <button
+          type="button"
+          title="Overwrite at the timeline playhead (.)"
+          className="rounded px-1.5 text-neutral-300 hover:bg-neutral-800"
+          onClick={() => {
+            runTimelineAction({ type: 'placeSource', mode: 'overwrite' }, () => undefined);
+          }}
+        >
+          Overwrite
+        </button>
         {shuttle === 0 ? null : (
           <span className="text-sky-400">
             {shuttle > 0 ? '▶︎' : '◀︎'} {Math.abs(shuttle)}×

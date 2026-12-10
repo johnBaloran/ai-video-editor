@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 
 import { toFrames } from '../../../../shared/brand';
-import type { UserEditCommand } from '../../../../shared/commands/edit-command';
 import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, TrackKind } from '../../../../shared/model/timeline';
@@ -10,17 +9,19 @@ import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { applyEdit } from '../../state/actions';
-import { setViewerMode, updateTimelineView, useAppState } from '../../state/store';
+import { getState, setViewerMode, updateTimelineView, useAppState } from '../../state/store';
+import { isTypingTarget } from '../../lib/hooks';
+import { keyInput, timelineAction } from './keymap';
+import { runTimelineAction, sendTimelineCommand, splitAtPlayhead } from './run-action';
 import type { TimelineView } from '../../state/store';
 import { draggedMedia, endMediaDrag, isMediaDrag } from '../media-browser/drag';
 import {
-  clipsAt,
   dropCommand,
   freshIds,
   libraryLookup,
   moveCommand,
   preview,
-  splitCommand,
+  sourceRange,
   trackOffset,
   trimCommand,
   withLinked,
@@ -66,13 +67,7 @@ interface Pending {
   readonly result: SequenceTimeline;
 }
 
-function send(command: TimelineCommand): void {
-  // The renderer only builds user commands; restore never comes from here.
-  if (command.type !== 'timeline.restore') {
-    const user: UserEditCommand = command;
-    void applyEdit(user);
-  }
-}
+const send = sendTimelineCommand;
 
 export function Timeline(): ReactElement {
   const sequence = useAppState((state) => state.timeline.sequences[0]);
@@ -313,7 +308,18 @@ function TimelineEditor({
         )
       : raw;
     const mode = event.metaKey ? 'insert' : 'overwrite';
-    const command = dropCommand(sequence, items, at, over?.track, mode, lookup, dropIds.current);
+    const { sourceMarks, project } = getState();
+    const projectRate = project?.settings.frameRate ?? rate;
+    const command = dropCommand(
+      sequence,
+      items,
+      at,
+      over?.track,
+      mode,
+      lookup,
+      dropIds.current,
+      (item, facts) => sourceRange(item, facts, sourceMarks[item.id], projectRate),
+    );
     if (command === null) {
       return null;
     }
@@ -321,12 +327,16 @@ function TimelineEditor({
     return result === null ? null : { command, result };
   };
 
-  const selectedClips = sequence.clips.filter((clip) => selectedGroup.has(clip.id));
-  const splitTargets =
-    selectedClips.length > 0
-      ? selectedClips.map((clip) => clip.id)
-      : clipsAt(sequence, playhead).map((clip) => clip.id);
-  const split = splitCommand(sequence, splitTargets, playhead);
+  const split = splitAtPlayhead(sequence, getState());
+  const fit = (): void => {
+    // Fit shows the whole sequence, so it also scrolls back to the start.
+    zoomAnchor.current = { frame: 0, offset: 0 };
+    const fitted = fitZoom(totalFrames, scroll.width);
+    updateTimelineView({ pxPerFrame: fitted });
+    if (fitted === pxPerFrame && scrollRef.current !== null) {
+      scrollRef.current.scrollLeft = 0;
+    }
+  };
   const timecode = formatTimecode(toFrames(playhead), rate);
 
   const addTrack = (kind: TrackKind): void => {
@@ -342,7 +352,21 @@ function TimelineEditor({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="timeline">
+    <div
+      className="flex h-full min-h-0 flex-col outline-none focus-visible:ring-1 focus-visible:ring-sky-700"
+      data-testid="timeline"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (isTypingTarget(event.target)) {
+          return;
+        }
+        const action = timelineAction(keyInput(event));
+        if (action !== null) {
+          event.preventDefault();
+          runTimelineAction(action, fit);
+        }
+      }}
+    >
       <TimelineToolbar
         timecode={timecode}
         canSplit={split !== null}
@@ -367,15 +391,7 @@ function TimelineEditor({
         onZoom={(factor) => {
           updateTimelineView({ pxPerFrame: clampZoom(pxPerFrame * factor) });
         }}
-        onFit={() => {
-          // Fit shows the whole sequence, so it also scrolls back to the start.
-          zoomAnchor.current = { frame: 0, offset: 0 };
-          const fitted = fitZoom(totalFrames, scroll.width);
-          updateTimelineView({ pxPerFrame: fitted });
-          if (fitted === pxPerFrame && scrollRef.current !== null) {
-            scrollRef.current.scrollLeft = 0;
-          }
-        }}
+        onFit={fit}
         onAddTrack={addTrack}
       />
       <div

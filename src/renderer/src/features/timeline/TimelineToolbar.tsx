@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
+
+import { SHORTCUTS } from './keymap';
 
 interface TimelineToolbarProps {
   readonly timecode: string;
@@ -41,9 +44,32 @@ function Tool({
   );
 }
 
-export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
+function ShortcutList(): ReactElement {
   return (
-    <div className="flex h-8 shrink-0 items-center gap-1 border-b border-neutral-800 px-2">
+    <div
+      role="dialog"
+      aria-label="Timeline shortcuts"
+      className="absolute top-8 right-2 z-50 w-80 rounded-md border border-neutral-700 bg-neutral-900 p-3 shadow-xl"
+    >
+      <p className="mb-2 text-xs font-semibold text-neutral-300">
+        Shortcuts (click the timeline or viewer first)
+      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        {SHORTCUTS.map((shortcut) => (
+          <div key={shortcut.keys} className="contents">
+            <dt className="font-mono whitespace-nowrap text-neutral-200">{shortcut.keys}</dt>
+            <dd className="text-neutral-400">{shortcut.action}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  return (
+    <div className="relative flex h-8 shrink-0 items-center gap-1 border-b border-neutral-800 px-2">
       <span data-testid="timeline-timecode" className="mr-2 font-mono text-xs text-neutral-200">
         {props.timecode}
       </span>
@@ -109,6 +135,16 @@ export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
       <Tool label="Zoom to fit" onClick={props.onFit}>
         Fit
       </Tool>
+      <Tool
+        label="Keyboard shortcuts"
+        pressed={showShortcuts}
+        onClick={() => {
+          setShowShortcuts(!showShortcuts);
+        }}
+      >
+        ?
+      </Tool>
+      {showShortcuts ? <ShortcutList /> : null}
     </div>
   );
 }
