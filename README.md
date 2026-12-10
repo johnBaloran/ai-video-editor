@@ -43,7 +43,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Import:** video, audio and still images (photos, logos, transparent PNGs), from files or folders, with duplicate detection.
   - **Metadata:** read from the files themselves (rotation, frame rate, HDR, recording date).
   - **Browsing:** hover-scrub previews, waveforms, search, favourites, tags and collections.
-  - **Proxies and missing files:** hardware-encoded proxies, and relinking for missing files.
+  - **Proxies and missing files:** hardware-encoded proxies (HLG footage converted to Rec.709 on the way, so it doesn't look washed out), and relinking for missing files.
 - **Multitrack timeline**
   - **Edits:** insert, overwrite, move, trim and ripple, split and ripple delete, with live previews.
   - **Tracks:** linked picture and sound; lock, hide and mute.

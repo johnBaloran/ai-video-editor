@@ -216,7 +216,9 @@ export function isProxyRecommended(video: VideoInfo | null): boolean {
     video.variableFrameRate ||
     chroma.includes('422') ||
     chroma.includes('444') ||
-    (video.bitDepth ?? 8) > 10
+    (video.bitDepth ?? 8) > 10 ||
+    // HDR plays through our HLG → Rec.709 proxy, so it looks the same as on export.
+    video.hdr
   );
 }
 

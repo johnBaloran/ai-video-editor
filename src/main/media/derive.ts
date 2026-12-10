@@ -127,12 +127,40 @@ const PROXY_BITRATES: Readonly<Record<number, string>> = { 540: '4M', 720: '6M',
  * are conformed to a constant rate so frame stepping is exact. Rotation is applied (autorotate),
  * so proxies are always upright.
  */
+/**
+ * Escapes a value (e.g. a file path) for an FFmpeg filter option inside a filter graph: once
+ * for the option parser, then again for the graph parser.
+ */
+export function escapeFilterValue(value: string): string {
+  const option = value.replace(/[\\':]/g, (c) => `\\${c}`);
+  return option.replace(/[\\'[\],;]/g, (c) => `\\${c}`);
+}
+
+/** Picture filters for a proxy; HLG footage goes through the HLG → Rec.709 LUT on the way. */
+export function proxyFilters(height: number, hlgCube: string | null): string {
+  const scale = `scale=-2:${String(height)}`;
+  if (hlgCube === null) {
+    return scale;
+  }
+  // YUV → RGB with the BT.2020 matrix, in planar float (packed 16-bit RGB converts wrongly in
+  // FFmpeg 9.1), through the LUT, then back to YUV with the BT.709 matrix.
+  return [
+    scale,
+    'scale=in_color_matrix=bt2020:in_range=tv',
+    'format=gbrpf32le',
+    `lut3d=file=${escapeFilterValue(hlgCube)}:interp=trilinear`,
+    'scale=out_color_matrix=bt709:out_range=tv',
+    'format=yuv420p',
+  ].join(',');
+}
+
 export function proxyArgs(
   source: string,
   output: string,
   height: number,
   frameRate: Rational,
   variableFrameRate: boolean,
+  hlgCube: string | null = null,
 ): string[] {
   return [
     '-i',
@@ -142,7 +170,7 @@ export function proxyArgs(
     '-map',
     '0:a:0?',
     '-vf',
-    `scale=-2:${String(height)}`,
+    proxyFilters(height, hlgCube),
     ...(variableFrameRate
       ? ['-fps_mode', 'cfr', '-r', `${String(frameRate.num)}/${String(frameRate.den)}`]
       : []),
@@ -154,6 +182,19 @@ export function proxyArgs(
     'high',
     '-pix_fmt',
     'yuv420p',
+    // Converted HLG is plain SDR Rec.709 now; say so, so players don't treat it as HDR.
+    ...(hlgCube === null
+      ? []
+      : [
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
+          '-colorspace',
+          'bt709',
+          '-color_range',
+          'tv',
+        ]),
     '-c:a',
     'aac',
     '-b:a',

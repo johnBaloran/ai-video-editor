@@ -3,8 +3,10 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import { cubeFile, sampleLut } from '../../shared/colour/grade';
+import { hlgToRec709 } from '../../shared/colour/hlg';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
@@ -152,6 +154,16 @@ async function forEachLimited<T>(
 function partialPath(path: string): string {
   const extension = extname(path);
   return `${path.slice(0, path.length - extension.length)}.partial${extension}`;
+}
+
+/** Writes the HLG → Rec.709 LUT into `<project>/cache/luts/` (once) and returns its path. */
+function writeHlgCube(cacheDir: string): string {
+  const path = join(cacheDir, 'luts', 'hlg-to-rec709.cube');
+  if (!existsSync(path)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, cubeFile(sampleLut(hlgToRec709)));
+  }
+  return path;
 }
 
 export class MediaService {
@@ -580,10 +592,20 @@ export class MediaService {
           this.deps.settings().proxyHeight,
           Math.max(video.width, video.height),
         );
+        // HLG footage is converted to Rec.709 on the way (a LUT kept in the project cache).
+        const hlgCube =
+          video.colorTransfer === 'arib-std-b67' ? writeHlgCube(dirname(dirname(output))) : null;
         return noProfile(
           await runFfmpeg(
             tools.ffmpeg,
-            proxyArgs(record.path, output, height, video.frameRate, video.variableFrameRate),
+            proxyArgs(
+              record.path,
+              output,
+              height,
+              video.frameRate,
+              video.variableFrameRate,
+              hlgCube,
+            ),
             'Proxy',
             options,
           ),

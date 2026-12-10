@@ -229,12 +229,17 @@ export const LUT_SIZE = 33;
  * blue — the order of a .cube file and of a WebGL 3D texture (x = red, y = green, z = blue).
  */
 export function compileLut(params: ColourParams, size = LUT_SIZE, luts?: LutSource): Float32Array {
+  return sampleLut((rgb) => gradePixel(params, rgb, luts), size);
+}
+
+/** Any per-pixel colour function sampled on an N×N×N grid (the same order as compileLut). */
+export function sampleLut(transform: (rgb: Rgb) => Rgb, size = LUT_SIZE): Float32Array {
   const data = new Float32Array(size * size * size * 3);
   let offset = 0;
   for (let bi = 0; bi < size; bi++) {
     for (let gi = 0; gi < size; gi++) {
       for (let ri = 0; ri < size; ri++) {
-        const out = gradePixel(params, [ri / (size - 1), gi / (size - 1), bi / (size - 1)], luts);
+        const out = transform([ri / (size - 1), gi / (size - 1), bi / (size - 1)]);
         data[offset] = out[0];
         data[offset + 1] = out[1];
         data[offset + 2] = out[2];
