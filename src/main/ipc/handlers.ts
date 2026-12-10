@@ -219,6 +219,7 @@ export function createInvokeHandlers({
     },
 
     'media:checkMissing': async () => ok(await media.checkMissing()),
+    'media:styleProfile': (request) => Promise.resolve(ok(media.styleProfile(request.mediaId))),
 
     'media:relink': async (request, event) => {
       const original = media.mediaPath(request.mediaId);

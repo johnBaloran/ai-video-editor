@@ -4,7 +4,7 @@
  * Source files are only ever read (`-i`).
  */
 import { FILMSTRIP_FRAMES } from '../../shared/model/media';
-import type { DerivedKind, MediaInfo } from '../../shared/model/media';
+import type { DerivedKind, MediaInfo, MediaRole } from '../../shared/model/media';
 import type { Rational } from '../../shared/time';
 
 export const THUMBNAIL_WIDTH = 480;
@@ -18,10 +18,15 @@ export const DERIVED_FILES: Readonly<Record<DerivedKind, (mediaId: string) => st
   filmstrip: (id) => `cache/filmstrips/${id}.jpg`,
   waveform: (id) => `cache/waveforms/${id}.bin`,
   proxy: (id) => `cache/proxies/${id}.mp4`,
+  analysis: (id) => `cache/analysis/${id}.jpg`,
 };
 
 /** Kinds generated automatically after import. Proxies are only automatic when recommended. */
-export function automaticKinds(info: MediaInfo, proxyRecommended: boolean): DerivedKind[] {
+export function automaticKinds(
+  info: MediaInfo,
+  proxyRecommended: boolean,
+  role: MediaRole = 'footage',
+): DerivedKind[] {
   const kinds: DerivedKind[] = [];
   if (info.video !== null) {
     kinds.push('thumbnail', 'filmstrip');
@@ -31,6 +36,9 @@ export function automaticKinds(info: MediaInfo, proxyRecommended: boolean): Deri
   }
   if (info.video !== null && proxyRecommended) {
     kinds.push('proxy');
+  }
+  if (info.video !== null && role === 'reference') {
+    kinds.push('analysis');
   }
   return kinds;
 }

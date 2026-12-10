@@ -11,6 +11,8 @@ import {
   MEDIA_STATUSES,
   MediaInfoSchema,
 } from '../../shared/model/media';
+import { StyleProfileSchema } from '../../shared/model/style-profile';
+import type { StyleProfile } from '../../shared/model/style-profile';
 import type {
   Collection,
   DerivedAsset,
@@ -337,4 +339,27 @@ export function listMediaItems(db: Db): MediaItem[] {
       derived: assets,
     };
   });
+}
+
+// --- style profiles (reference analysis, ADR-0008) ----------------------------------------
+
+const ProfileRow = z.object({ profile_json: z.string() });
+
+export function setStyleProfile(db: Db, mediaId: string, profile: StyleProfile): void {
+  db.prepare(
+    `INSERT INTO style_profiles (media_id, profile_json, analysed_at) VALUES (?, ?, ?)
+     ON CONFLICT (media_id) DO UPDATE SET profile_json = excluded.profile_json,
+       analysed_at = excluded.analysed_at`,
+  ).run(mediaId, JSON.stringify(profile), profile.analysedAt);
+}
+
+export function getStyleProfile(db: Db, mediaId: string): StyleProfile | undefined {
+  const raw = db.prepare('SELECT profile_json FROM style_profiles WHERE media_id = ?').get(mediaId);
+  return raw === undefined
+    ? undefined
+    : parseJsonColumn(
+        StyleProfileSchema,
+        parseRow(ProfileRow, raw, 'style profile').profile_json,
+        'style profile',
+      );
 }

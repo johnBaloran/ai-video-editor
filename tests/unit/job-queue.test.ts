@@ -6,7 +6,14 @@ import { appError } from '../../src/shared/errors';
 import { err, ok } from '../../src/shared/result';
 import type { Result } from '../../src/shared/result';
 
-const LIMITS: ConcurrencyLimits = { import: 1, thumbnail: 2, filmstrip: 1, waveform: 1, proxy: 1 };
+const LIMITS: ConcurrencyLimits = {
+  import: 1,
+  thumbnail: 2,
+  filmstrip: 1,
+  waveform: 1,
+  proxy: 1,
+  analysis: 1,
+};
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = (): void => undefined;

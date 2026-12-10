@@ -30,6 +30,7 @@ export const DEFAULT_LIMITS: ConcurrencyLimits = {
   filmstrip: 1,
   waveform: 2,
   proxy: 1,
+  analysis: 1,
 };
 
 const KEEP_FINISHED = 20;

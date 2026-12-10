@@ -70,7 +70,8 @@ export type MediaRole = z.infer<typeof MediaRoleSchema>;
 /** Frames in each filmstrip sprite (generated in main, sliced for hover-scrub in the renderer). */
 export const FILMSTRIP_FRAMES = 10;
 
-export const DERIVED_KINDS = ['thumbnail', 'filmstrip', 'waveform', 'proxy'] as const;
+/** `analysis` (references only): the style profile, with a contact sheet as its file. */
+export const DERIVED_KINDS = ['thumbnail', 'filmstrip', 'waveform', 'proxy', 'analysis'] as const;
 export const DerivedKindSchema = z.enum(DERIVED_KINDS);
 export type DerivedKind = z.infer<typeof DerivedKindSchema>;
 

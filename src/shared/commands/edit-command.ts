@@ -13,6 +13,7 @@ import {
   TagSchema,
 } from '../model/media';
 import { ProjectNameSchema } from '../model/project';
+import { StyleProfileSchema } from '../model/style-profile';
 import {
   RestoreSequenceCommandSchema,
   RestoreTimelineCommandSchema,
@@ -110,6 +111,8 @@ export const RestoreMediaCommandSchema = z
             record: MediaRecordSchema,
             tags: z.array(z.string()).readonly(),
             collectionIds: z.array(z.uuid()).readonly(),
+            /** A reference's measured profile (absent in history written before Phase 3.5). */
+            styleProfile: StyleProfileSchema.nullable().optional(),
             derived: z
               .array(
                 z

@@ -7,7 +7,15 @@ import { z } from 'zod';
 
 export const MEDIA_SCHEME = 'ave-media';
 
-export const MEDIA_ASSETS = ['source', 'proxy', 'thumbnail', 'filmstrip', 'waveform'] as const;
+/** `analysis` serves a reference's contact sheet. */
+export const MEDIA_ASSETS = [
+  'source',
+  'proxy',
+  'thumbnail',
+  'filmstrip',
+  'waveform',
+  'analysis',
+] as const;
 export const MediaAssetSchema = z.enum(MEDIA_ASSETS);
 export type MediaAsset = z.infer<typeof MediaAssetSchema>;
 

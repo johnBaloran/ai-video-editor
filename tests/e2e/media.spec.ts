@@ -100,6 +100,16 @@ test('references: imported read-only, kept apart from footage, never placed on a
   await expect(page.getByRole('button', { name: 'Import reference…' })).toBeVisible();
   await reel.click();
   await expect(page.getByTestId('reference-note')).toContainText('read-only');
+
+  // It's measured automatically: pacing stats, a shot strip and a contact sheet.
+  const analysis = page.getByRole('region', { name: 'Reference analysis' });
+  await expect(analysis).toBeVisible({ timeout: 30_000 });
+  await expect(analysis).toContainText('Cuts per minute');
+  await expect(analysis.getByTestId('shot-strip')).toBeVisible();
+  const sheet = analysis.getByRole('img', { name: /Contact sheet/ });
+  await expect
+    .poll(() => sheet.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
   expect(await reel.getAttribute('draggable')).toBe('false');
 
   // It can be viewed, but ". " (overwrite at playhead) refuses to place it.

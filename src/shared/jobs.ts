@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-export const JOB_KINDS = ['import', 'thumbnail', 'filmstrip', 'waveform', 'proxy'] as const;
+export const JOB_KINDS = [
+  'import',
+  'thumbnail',
+  'filmstrip',
+  'waveform',
+  'proxy',
+  'analysis',
+] as const;
 export const JobKindSchema = z.enum(JOB_KINDS);
 export type JobKind = z.infer<typeof JobKindSchema>;
 

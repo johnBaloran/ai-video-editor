@@ -9,6 +9,7 @@ export const PROJECT_SUBDIRS = [
   'cache/filmstrips',
   'cache/waveforms',
   'cache/proxies',
+  'cache/analysis',
   'transcripts',
   'backups',
   'exports',

@@ -17,8 +17,11 @@ import type {
   MediaRecord,
   MediaRole,
 } from '../../shared/model/media';
+import { displaySize } from '../../shared/model/media';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
+import { StyleProfileSchema } from '../../shared/model/style-profile';
+import type { StyleProfile } from '../../shared/model/style-profile';
 import type { AppSettings } from '../../shared/settings';
 import { transaction } from '../db/sqlite';
 import { runFfmpeg, runFfmpegToStream } from '../ffmpeg/run';
@@ -38,6 +41,7 @@ import {
   findMediaIdByPath,
   getDerived,
   getMediaRecord,
+  getStyleProfile,
   insertMedia,
   listCollections,
   listDerived,
@@ -45,10 +49,26 @@ import {
   listMediaRecords,
   relinkMedia,
   setDerived,
+  setStyleProfile,
   setMediaStatus,
 } from './media-repository';
+import {
+  AUDIO_KEYS,
+  audioAnalysisArgs,
+  buildProfile,
+  contactSheetArgs,
+  MetadataParser,
+  VIDEO_KEYS,
+  videoAnalysisArgs,
+} from './analyse';
+import type { FrameRecord } from './analyse';
 import { normaliseProbe, runFfprobe } from './probe';
 import { fingerprint, scanPaths } from './scan';
+
+/** Derived results other than a style profile carry no extra data. */
+function noProfile(result: Result<void>): Result<null> {
+  return result.ok ? ok(null) : result;
+}
 
 export interface MediaTools {
   readonly ffmpeg: string;
@@ -253,7 +273,7 @@ export class MediaService {
         favourite: false,
         role,
       };
-      const kinds = automaticKinds(record.info, probe.value.proxyRecommended);
+      const kinds = automaticKinds(record.info, probe.value.proxyRecommended, role);
       transaction(target.db, () => {
         insertMedia(target.db, record);
         for (const kind of kinds) {
@@ -277,7 +297,7 @@ export class MediaService {
   }
 
   regenerate(mediaIds: readonly string[]): Result<void> {
-    return this.queueKinds(mediaIds, (record) => automaticKinds(record.info, false));
+    return this.queueKinds(mediaIds, (record) => automaticKinds(record.info, false, record.role));
   }
 
   private queueKinds(
@@ -326,6 +346,7 @@ export class MediaService {
       filmstrip: 'Filmstrip',
       waveform: 'Waveform',
       proxy: 'Proxy',
+      analysis: 'Analysing reference',
     };
     this.deps.jobs.enqueue({
       kind,
@@ -377,7 +398,13 @@ export class MediaService {
       return err(appError('CANCELLED', 'Media or project no longer open'));
     }
     renameSync(partial, output);
-    setDerived(after.db, mediaId, kind, 'ready', relative, null);
+    const profile = result.value;
+    transaction(after.db, () => {
+      if (profile !== null) {
+        setStyleProfile(after.db, mediaId, profile);
+      }
+      setDerived(after.db, mediaId, kind, 'ready', relative, null);
+    });
     this.notifyLibrary();
     return ok(undefined);
   }
@@ -388,7 +415,7 @@ export class MediaService {
     output: string,
     tools: MediaTools,
     context: JobContext,
-  ): Promise<Result<void>> {
+  ): Promise<Result<StyleProfile | null>> {
     const { durationUs } = record.info;
     const options = {
       signal: context.signal,
@@ -399,19 +426,25 @@ export class MediaService {
     };
     switch (kind) {
       case 'thumbnail':
-        return runFfmpeg(
-          tools.ffmpeg,
-          thumbnailArgs(record.path, output, durationUs),
-          'Thumbnail',
-          options,
+        return noProfile(
+          await runFfmpeg(
+            tools.ffmpeg,
+            thumbnailArgs(record.path, output, durationUs),
+            'Thumbnail',
+            options,
+          ),
         );
       case 'filmstrip':
-        return runFfmpeg(
-          tools.ffmpeg,
-          filmstripArgs(record.path, output, durationUs),
-          'Filmstrip',
-          options,
+        return noProfile(
+          await runFfmpeg(
+            tools.ffmpeg,
+            filmstripArgs(record.path, output, durationUs),
+            'Filmstrip',
+            options,
+          ),
         );
+      case 'analysis':
+        return this.analyse(record, output, tools, context);
       case 'proxy': {
         const video = record.info.video;
         if (video === null) {
@@ -421,11 +454,13 @@ export class MediaService {
           this.deps.settings().proxyHeight,
           Math.max(video.width, video.height),
         );
-        return runFfmpeg(
-          tools.ffmpeg,
-          proxyArgs(record.path, output, height, video.frameRate, video.variableFrameRate),
-          'Proxy',
-          options,
+        return noProfile(
+          await runFfmpeg(
+            tools.ffmpeg,
+            proxyArgs(record.path, output, height, video.frameRate, video.variableFrameRate),
+            'Proxy',
+            options,
+          ),
         );
       }
       case 'waveform': {
@@ -442,9 +477,83 @@ export class MediaService {
         if (result.ok) {
           writeFileSync(output, builder.finish());
         }
-        return result;
+        return noProfile(result);
       }
     }
+  }
+
+  /**
+   * Measures a reference (ADR-0008): one video pass for cuts and colour, one audio pass for
+   * silences and loudness, then a contact sheet of each shot's middle frame (the asset's file).
+   */
+  private async analyse(
+    record: MediaRecord,
+    output: string,
+    tools: MediaTools,
+    context: JobContext,
+  ): Promise<Result<StyleProfile>> {
+    const video = record.info.video;
+    if (video === null) {
+      return err(appError('UNSUPPORTED', 'Only video references can be analysed'));
+    }
+    const pictures = new MetadataParser(VIDEO_KEYS);
+    const scanned = await runFfmpegToStream(
+      tools.ffmpeg,
+      videoAnalysisArgs(record.path),
+      'Reference analysis',
+      context.signal,
+      (chunk) => {
+        pictures.push(chunk);
+      },
+    );
+    if (!scanned.ok) {
+      return scanned;
+    }
+    context.progress(0.6);
+    let audio: FrameRecord[] | null = null;
+    if (record.info.audio !== null) {
+      const sound = new MetadataParser(AUDIO_KEYS);
+      const listened = await runFfmpegToStream(
+        tools.ffmpeg,
+        audioAnalysisArgs(record.path),
+        'Reference sound analysis',
+        context.signal,
+        (chunk) => {
+          sound.push(chunk);
+        },
+      );
+      if (!listened.ok) {
+        return listened;
+      }
+      audio = sound.finish();
+    }
+    context.progress(0.85);
+    const size = displaySize(video);
+    const parsed = StyleProfileSchema.safeParse(
+      buildProfile({
+        frameRate: video.frameRate,
+        width: size.width,
+        height: size.height,
+        video: pictures.finish(),
+        audio,
+        analysedAt: new Date().toISOString(),
+      }),
+    );
+    if (!parsed.success) {
+      return err(appError('INTERNAL', 'The reference could not be measured (no frames decoded)'));
+    }
+    const profile = parsed.data;
+    const sheet = await runFfmpeg(
+      tools.ffmpeg,
+      contactSheetArgs(
+        record.path,
+        output,
+        profile.shots.map((shot) => shot.start + Math.floor(shot.duration / 2)),
+      ),
+      'Contact sheet',
+      { signal: context.signal },
+    );
+    return sheet.ok ? ok(profile) : sheet;
   }
 
   // --- missing media and relinking -----------------------------------------------------------
@@ -578,6 +687,12 @@ export class MediaService {
       path,
       contentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
     };
+  }
+
+  /** A reference's measured style profile, once its analysis has finished. */
+  styleProfile(mediaId: string): StyleProfile | null {
+    const target = this.deps.projects.currentTarget();
+    return target === null ? null : (getStyleProfile(target.db, mediaId) ?? null);
   }
 
   mediaPath(mediaId: string): string | null {

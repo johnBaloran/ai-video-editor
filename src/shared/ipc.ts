@@ -10,6 +10,7 @@ import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
 import { LibrarySnapshotSchema, MediaRoleSchema } from './model/media';
+import { StyleProfileSchema } from './model/style-profile';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
 import { TimelineSnapshotSchema } from './model/timeline';
 import { AppSettingsSchema, AppSettingsUpdateSchema } from './settings';
@@ -99,6 +100,11 @@ export const INVOKE_CHANNELS = {
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
+  /** A reference's style profile (null until analysed). */
+  'media:styleProfile': channel(
+    z.object({ mediaId: z.uuid() }).readonly(),
+    StyleProfileSchema.nullable(),
+  ),
 
   'jobs:list': channel(Empty, z.array(JobSummarySchema).readonly()),
   'jobs:cancel': channel(z.object({ jobId: z.string() }).readonly(), Nothing),

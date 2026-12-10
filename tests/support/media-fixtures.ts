@@ -112,3 +112,31 @@ export function makeFixtures(tools: MediaTools, root: string): Fixtures {
   writeFileSync(text, 'shot list');
   return { root, h264, h264Copy, hevcRotated, wav, nested, text };
 }
+
+/**
+ * A generated "reference reel" with known answers (ADR-0008 tests): 25 fps, 100 frames, shots
+ * red 20 / test pattern 35 / blue 15 / white 30 (cuts at frames 20, 55, 70), and sound that is
+ * a tone for 1 s, silent 1–2 s, then a tone to the end. Long GOP, so cuts aren't on keyframes.
+ */
+export const REFERENCE_REEL = {
+  cuts: [20, 55, 70],
+  frames: 100,
+  silence: { startSeconds: 1, endSeconds: 2 },
+} as const;
+
+export function makeReferenceReel(tools: MediaTools, path: string): void {
+  ffmpeg(tools, [
+    ...['-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=25:d=0.8'],
+    ...['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=1.4'],
+    ...['-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=25:d=0.6'],
+    ...['-f', 'lavfi', '-i', 'color=c=white:s=320x180:r=25:d=1.2'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1'],
+    ...['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=1'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2'],
+    '-filter_complex',
+    '[0][1][2][3]concat=n=4:v=1:a=0,format=yuv420p[v];[4][5][6]concat=n=3:v=0:a=1[a]',
+    ...['-map', '[v]', '-map', '[a]'],
+    ...['-c:v', 'libx264', '-g', '250', '-c:a', 'aac', '-shortest'],
+    path,
+  ]);
+}

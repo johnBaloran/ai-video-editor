@@ -15,6 +15,7 @@ import {
 } from '../../lib/format';
 import { applyEdit, relinkMedia, removeMedia } from '../../state/actions';
 import { call, notify, useAppState } from '../../state/store';
+import { ReferenceAnalysis } from './ReferenceAnalysis';
 
 function Row({
   label,
@@ -96,6 +97,7 @@ function SingleMedia({
           it never ends up in an export.
         </p>
       ) : null}
+      {item.role === 'reference' ? <ReferenceAnalysis item={item} /> : null}
       {item.status === 'missing' ? (
         <div className="mx-3 mb-2 rounded border border-red-900 bg-red-950/60 p-2 text-red-200">
           <p>The original file can't be found at:</p>

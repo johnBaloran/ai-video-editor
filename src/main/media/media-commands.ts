@@ -17,6 +17,7 @@ import {
   findCollectionByName,
   getCollection,
   getMediaRecord,
+  getStyleProfile,
   getTags,
   insertCollection,
   insertMedia,
@@ -29,6 +30,7 @@ import {
   renameCollection,
   setDerived,
   setFavourite,
+  setStyleProfile,
   setTags,
 } from './media-repository';
 
@@ -214,6 +216,7 @@ export const removeMediaHandler: CommandHandler<'media.remove'> = {
               record,
               tags: getTags(db, id),
               collectionIds: mediaCollectionIds(db, id),
+              styleProfile: getStyleProfile(db, id) ?? null,
               derived: listDerived(db, id).map((row) => ({
                 kind: row.kind,
                 status: row.status,
@@ -257,10 +260,16 @@ export function restoreMediaHandler(projectDir: () => string): CommandHandler<'m
             addToCollection(db, collectionId, [item.record.id]);
           }
         }
+        const profile = item.styleProfile ?? null;
+        if (profile !== null) {
+          setStyleProfile(db, item.record.id, profile);
+        }
         for (const asset of item.derived) {
           const fileExists = asset.file !== null && existsSync(join(projectDir(), asset.file));
           const kind: DerivedKind = asset.kind;
-          if (asset.status === 'ready' && !fileExists) {
+          // An analysis is only ready with its profile (re-analyse if the profile wasn't kept).
+          const usable = fileExists && (kind !== 'analysis' || profile !== null);
+          if (asset.status === 'ready' && !usable) {
             if (kind !== 'proxy') {
               setDerived(db, item.record.id, kind, 'pending', null, null);
             }
