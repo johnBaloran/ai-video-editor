@@ -12,6 +12,7 @@ import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
+import { playedFrames, speedAt } from '../../../../shared/timeline/speed';
 import { framesBeforeCut, transitionWindow } from '../../../../shared/timeline/transitions';
 import {
   BLOCK_COLUMNS,
@@ -399,12 +400,12 @@ export class PlaybackEngine {
     }
     idle.clipId = partner.id;
     idle.running = false;
-    idle.element.playbackRate = 1;
+    idle.element.playbackRate = speedAt(partner.speed, frame - partner.start);
     const rate = sequence.sequence.frameRate;
     idle.element.currentTime = Math.max(
       0,
       framesToSeconds(partner.sourceIn, facts.rate) +
-        ((frame - partner.start + 0.5) * rate.den) / rate.num,
+        (playedFrames(partner.speed, frame - partner.start + 0.5) * rate.den) / rate.num,
     );
     return { role, until: window.end };
   }
@@ -472,7 +473,7 @@ export class PlaybackEngine {
     }
     slot.clipId = clip.id;
     slot.running = false;
-    slot.element.playbackRate = 1;
+    slot.element.playbackRate = speedAt(clip.speed, frame - clip.start);
     slot.element.currentTime = sourceSeconds(
       clip,
       frame,
@@ -503,7 +504,11 @@ export class PlaybackEngine {
     const facts = this.facts.get(next.mediaId);
     if (facts !== undefined && idle.clipId === next.id) {
       const inPoint = framesToSeconds(next.sourceIn, facts.rate);
-      idle.element.currentTime = Math.max(0, inPoint - this.leadSeconds(next));
+      idle.element.currentTime = Math.max(
+        0,
+        inPoint - this.leadSeconds(next) * speedAt(next.speed, 0),
+      );
+      idle.element.playbackRate = speedAt(next.speed, 0);
     }
   }
 
@@ -520,9 +525,11 @@ export class PlaybackEngine {
     const untilCut =
       (this.startTime + elapsedAtFrame(this.startFrame, next.start, rate) - now) / 1000;
     const inPoint = framesToSeconds(next.sourceIn, facts.rate);
-    const expected = inPoint - untilCut;
+    // Before its cut the incoming clip runs at its starting speed.
+    const startSpeed = speedAt(next.speed, 0);
+    const expected = inPoint - untilCut * startSpeed;
     if (!idle.running) {
-      if (untilCut <= Math.min(this.leadSeconds(next), inPoint) && untilCut > 0) {
+      if (untilCut <= Math.min(this.leadSeconds(next), inPoint / startSpeed) && untilCut > 0) {
         idle.running = true;
         void idle.element.play().catch(() => undefined);
       }
@@ -531,7 +538,7 @@ export class PlaybackEngine {
     if (idle.element.readyState >= 2 && !idle.element.paused) {
       const drift = idle.element.currentTime - expected;
       idle.element.playbackRate =
-        1 - Math.max(-MAX_LEAD_NUDGE, Math.min(MAX_LEAD_NUDGE, drift * 3));
+        startSpeed * (1 - Math.max(-MAX_LEAD_NUDGE, Math.min(MAX_LEAD_NUDGE, drift * 3)));
     }
   }
 
@@ -642,6 +649,10 @@ export class PlaybackEngine {
       return;
     }
     this.leadIn(player, now);
+    if (clip?.speed !== undefined && clip.speed.keys.length > 1 && !checkDrift) {
+      // A ramp: follow the speed curve every frame (drift is checked on its own schedule).
+      active.element.playbackRate = speedAt(clip.speed, frame - clip.start);
+    }
     if (clip === undefined || !checkDrift || this.sequence === null) {
       return;
     }
@@ -652,18 +663,21 @@ export class PlaybackEngine {
     const rate = this.sequence.sequence.frameRate;
     const elapsed =
       (now - this.startTime - elapsedAtFrame(this.startFrame, clip.start, rate)) / 1000;
-    const expected = expectedSourceSeconds(clip, facts, elapsed);
+    const expected = expectedSourceSeconds(clip, facts, elapsed, rate);
     const drift = active.element.currentTime - expected; // negative: behind the clock
     this.stats.maxDriftMs = Math.max(this.stats.maxDriftMs, Math.abs(drift) * 1000);
+    // The clip's own speed at this frame (ramps change it as they play), times any nudge.
+    const speed = speedAt(clip.speed, frame - clip.start);
     if (Math.abs(drift) > DRIFT_SEEK) {
       active.element.currentTime = expected;
-      active.element.playbackRate = 1;
+      active.element.playbackRate = speed;
       this.stats.corrections++;
     } else if (Math.abs(drift) > DRIFT_TOLERANCE) {
       // Converge over about a second by running slightly fast or slow.
-      active.element.playbackRate = 1 - Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, drift));
+      active.element.playbackRate =
+        speed * (1 - Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, drift / speed)));
     } else {
-      active.element.playbackRate = 1;
+      active.element.playbackRate = speed;
     }
   }
 
@@ -692,7 +706,7 @@ export class PlaybackEngine {
       }
       const elapsed =
         (now - this.startTime - elapsedAtFrame(this.startFrame, clip.start, rate)) / 1000;
-      lags.push(expectedSourceSeconds(clip, facts, elapsed) - slot.element.currentTime);
+      lags.push(expectedSourceSeconds(clip, facts, elapsed, rate) - slot.element.currentTime);
     }
     this.calibrated = true;
     if (lags.length === 0) {

@@ -4,6 +4,7 @@ import type { PointerEvent, ReactElement } from 'react';
 import { mediaUrl } from '../../../../shared/media-urls';
 import { displaySize, FILMSTRIP_FRAMES } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
+import { playedFrames } from '../../../../shared/timeline/speed';
 import { framesBeforeCut } from '../../../../shared/timeline/transitions';
 import { TRANSITION_NAMES } from './transition-names';
 import type { Clip, TrackKind } from '../../../../shared/model/timeline';
@@ -39,7 +40,7 @@ function sourceSeconds(
   sourceRate: number,
 ): number {
   const sequenceFps = props.sequenceRate.num / props.sequenceRate.den;
-  return clip.sourceIn / sourceRate + x / props.pxPerFrame / sequenceFps;
+  return clip.sourceIn / sourceRate + playedFrames(clip.speed, x / props.pxPerFrame) / sequenceFps;
 }
 
 function sourceRateOf(item: MediaItem): number {

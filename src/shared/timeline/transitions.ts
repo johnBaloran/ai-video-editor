@@ -3,10 +3,9 @@
  * starts, both clips long enough to hold their half, and media beyond the cut on both sides (the
  * outgoing clip plays on past its out point, the incoming one starts before its in point).
  */
-import { toFrames } from '../brand';
 import type { Clip, SequenceTimeline, Track, Transition } from '../model/timeline';
-import { convertFrames } from '../time';
 import type { MediaLookup } from './media-facts';
+import { sourceUnits } from './speed';
 
 /** Frames of the transition before the cut (the rest come after it). */
 export function framesBeforeCut(transition: Transition): number {
@@ -65,14 +64,13 @@ export function transitionProblem(
   // The incoming clip starts `before` frames early; the outgoing one runs `after` frames late.
   if (
     incoming.still !== true &&
-    clip.sourceIn < convertFrames(toFrames(before), rate, incoming.rate, 'ceil')
+    clip.sourceIn + sourceUnits(clip, 0 - before, rate, incoming.rate, 'floor') < 0
   ) {
     return 'There isn’t enough footage before the next clip’s start for the transition';
   }
   if (outgoing.still !== true) {
-    const used = convertFrames(previous.duration, rate, outgoing.rate, 'ceil');
-    const extra = convertFrames(toFrames(after), rate, outgoing.rate, 'ceil');
-    if (previous.sourceIn + used + extra > outgoing.length) {
+    const used = sourceUnits(previous, previous.duration + after, rate, outgoing.rate, 'ceil');
+    if (previous.sourceIn + used > outgoing.length) {
       return 'There isn’t enough footage after the previous clip’s end for the transition';
     }
   }
@@ -92,7 +90,15 @@ export function withoutTransition(clip: Clip): Clip {
     ...(clip.transform === undefined ? {} : { transform: clip.transform }),
     ...(clip.colour === undefined ? {} : { colour: clip.colour }),
     ...(clip.opacity === undefined ? {} : { opacity: clip.opacity }),
+    ...(clip.speed === undefined ? {} : { speed: clip.speed }),
   };
+}
+
+/** The clip at normal speed (keeping its transition and look). */
+export function withoutSpeed(clip: Clip): Clip {
+  const { transition } = clip;
+  const base = withoutTransition({ ...clip, speed: undefined });
+  return transition === undefined ? base : { ...base, transition };
 }
 
 /** The state with every transition that can no longer play removed (after trims, moves…). */

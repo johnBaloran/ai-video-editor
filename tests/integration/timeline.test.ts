@@ -240,6 +240,18 @@ describe('timeline in a project', () => {
     unwrap(
       await service.applyEdit(
         {
+          type: 'clip.speed',
+          sequenceId: only().sequence.id,
+          clipIds: [video.id],
+          speed: { ease: 'smooth', keys: [{ frame: 0, speed: 1.5 }] },
+          keepSource: false,
+        },
+        'user',
+      ),
+    );
+    unwrap(
+      await service.applyEdit(
+        {
           type: 'clip.opacity',
           sequenceId: only().sequence.id,
           clipIds: [video.id],
@@ -254,8 +266,11 @@ describe('timeline in a project', () => {
     expect(stored?.transform).toEqual({ scale: 3.16, x: 0.1, y: 0 });
     expect(stored?.colour).toEqual({ ...NEUTRAL_COLOUR, temperature: 35, contrast: 10 });
     expect(stored?.opacity).toBe(0.5);
+    expect(stored?.speed).toEqual({ ease: 'smooth', keys: [{ frame: 0, speed: 1.5 }] });
     unwrap(await service.undo());
     expect(only().clips.find((clip) => clip.id === video.id)?.opacity).toBeUndefined();
+    unwrap(await service.undo());
+    expect(only().clips.find((clip) => clip.id === video.id)?.speed).toBeUndefined();
     unwrap(await service.undo());
     expect(only().clips.find((clip) => clip.id === video.id)?.colour).toBeUndefined();
     unwrap(await service.undo());

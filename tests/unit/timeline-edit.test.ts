@@ -602,6 +602,75 @@ describe('clip.transition', () => {
   });
 });
 
+describe('clip.speed', () => {
+  it('a constant speed keeps the footage and changes the length; splits keep their place', () => {
+    let state = add(emptySequence(), 0, VID, 0, 80, { audio: null });
+    const id = clipAt(state, V1, 0).id;
+    state = apply(state, {
+      type: 'clip.speed',
+      sequenceId: SEQ,
+      clipIds: [id],
+      speed: { ease: 'linear', keys: [{ frame: 0, speed: 2 }] },
+      keepSource: true,
+    });
+    expect(layout(state, V1)).toEqual([[0, 40, 0]]);
+    // Split at 10: the right half starts 20 source frames in (2× speed).
+    state = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 10,
+      clipIds: [id],
+      newIds: ids(6000),
+    });
+    expect(layout(state, V1)).toEqual([
+      [0, 10, 0],
+      [10, 30, 20],
+    ]);
+    expect(clipAt(state, V1, 10).speed?.keys).toEqual([{ frame: 0, speed: 2 }]);
+    // Back to normal: the same footage at 1× is twice as long again.
+    state = apply(state, {
+      type: 'clip.speed',
+      sequenceId: SEQ,
+      clipIds: [clipAt(state, V1, 10).id],
+      speed: null,
+      keepSource: true,
+    });
+    expect(layout(state, V1)).toEqual([
+      [0, 10, 0],
+      [10, 60, 20],
+    ]);
+    expect('speed' in clipAt(state, V1, 10)).toBe(false);
+  });
+
+  it('a ramp keeps the length, and is refused if it would play past the end of the media', () => {
+    const state = add(emptySequence(), 0, VID, 0, 40, { audio: null });
+    const id = clipAt(state, V1, 0).id;
+    const ramped = apply(state, {
+      type: 'clip.speed',
+      sequenceId: SEQ,
+      clipIds: [id],
+      speed: {
+        ease: 'smooth',
+        keys: [
+          { frame: 0, speed: 1 },
+          { frame: 40, speed: 2 },
+        ],
+      },
+      keepSource: false,
+    });
+    expect(layout(ramped, V1)).toEqual([[0, 40, 0]]);
+    expect(
+      failure(state, {
+        type: 'clip.speed',
+        sequenceId: SEQ,
+        clipIds: [id],
+        speed: { ease: 'linear', keys: [{ frame: 0, speed: 4 }] },
+        keepSource: false,
+      }),
+    ).toMatch(/past the end of its media/);
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -1104,7 +1173,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(16);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(17);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1185,6 +1254,25 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 16:
+        return {
+          type: 'clip.speed',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          speed:
+            pick(3) === 0
+              ? null
+              : pick(2) === 0
+                ? { ease: 'linear', keys: [{ frame: 0, speed: [0.5, 2, 1.5][pick(3)] ?? 2 }] }
+                : {
+                    ease: 'smooth',
+                    keys: [
+                      { frame: 0, speed: 0.5 },
+                      { frame: 1 + pick(20), speed: 1.5 },
+                    ],
+                  },
+          keepSource: pick(2) === 0,
         };
       case 15:
         return {

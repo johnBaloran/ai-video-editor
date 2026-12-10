@@ -2,6 +2,7 @@
  * Rules every sequence must satisfy after every edit. The edit
  * engine rejects any command whose result breaks one, so an invalid timeline is never stored.
  */
+import { sourceUnits } from './speed';
 import { transitionProblem } from './transitions';
 import { toFrames } from '../brand';
 import type { Frames } from '../brand';
@@ -10,7 +11,6 @@ import { MAX_TIMELINE_FRAMES, TRACK_KINDS } from '../model/timeline';
 import type { Clip, SequenceTimeline, Track } from '../model/timeline';
 import { err, ok } from '../result';
 import type { Result } from '../result';
-import { convertFrames } from '../time';
 import type { MediaLookup } from './media-facts';
 
 const invalid = (message: string): Result<void> => err(appError('VALIDATION', message));
@@ -65,7 +65,7 @@ function checkClip(
   if (clipEnd(clip) > MAX_TIMELINE_FRAMES) {
     return invalid('The timeline would become too long');
   }
-  const sourceSpan = convertFrames(clip.duration, state.sequence.frameRate, facts.rate, 'ceil');
+  const sourceSpan = sourceUnits(clip, clip.duration, state.sequence.frameRate, facts.rate, 'ceil');
   if (clip.sourceIn + sourceSpan > facts.length) {
     return invalid(`A clip on ${track.name} would run past the end of its media`);
   }

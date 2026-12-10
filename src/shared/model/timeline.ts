@@ -117,6 +117,39 @@ export const TransitionSchema = z
   .readonly();
 export type Transition = z.infer<typeof TransitionSchema>;
 
+/** Slowest and fastest playback speeds (what the preview's media elements can play smoothly). */
+export const MIN_SPEED = 0.1;
+export const MAX_SPEED = 8;
+export const SPEED_EASES = ['linear', 'smooth'] as const;
+/**
+ * Playback speed over a clip: keyframes at sequence-frame offsets into the clip (the first at 0),
+ * joined linearly or with an ease in and out. One keyframe = a constant speed.
+ */
+export const SpeedSchema = z
+  .object({
+    keys: z
+      .array(
+        z
+          .object({
+            frame: FramesSchema,
+            speed: z.number().min(MIN_SPEED).max(MAX_SPEED),
+          })
+          .readonly(),
+      )
+      .min(1)
+      .max(32)
+      .readonly()
+      .refine((keys) => keys[0]?.frame === 0, 'The first speed keyframe is at the clip start')
+      .refine(
+        (keys) =>
+          keys.every((key, index) => index === 0 || key.frame > (keys[index - 1]?.frame ?? 0)),
+        'Speed keyframes must be in order',
+      ),
+    ease: z.enum(SPEED_EASES),
+  })
+  .readonly();
+export type Speed = z.infer<typeof SpeedSchema>;
+
 export const ClipSchema = z
   .object({
     id: z.uuid(),
@@ -138,6 +171,8 @@ export const ClipSchema = z
     opacity: z.number().min(0).max(1).optional(),
     /** The transition into this clip from the previous one on its track; absent = a cut. */
     transition: TransitionSchema.optional(),
+    /** Playback speed (constant or ramped); absent = normal speed. */
+    speed: SpeedSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

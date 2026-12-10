@@ -254,6 +254,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN transition_json TEXT;
     `,
   },
+  {
+    version: 14,
+    name: 'clip speed',
+    sql: `
+      -- Speed keyframes; NULL = normal speed.
+      ALTER TABLE clips ADD COLUMN speed_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

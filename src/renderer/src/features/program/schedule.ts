@@ -5,6 +5,7 @@
 import { toFrames } from '../../../../shared/brand';
 import type { Clip, SequenceTimeline, Track } from '../../../../shared/model/timeline';
 import type { MediaFacts } from '../../../../shared/timeline/media-facts';
+import { playedFrames } from '../../../../shared/timeline/speed';
 import { convertFrames, framesToSeconds } from '../../../../shared/time';
 import type { Rational } from '../../../../shared/time';
 
@@ -35,6 +36,14 @@ export function sourceSeconds(
   facts: MediaFacts,
   target: SeekTarget,
 ): number {
+  if (clip.speed !== undefined) {
+    // Through the speed curve: source played up to the middle (or start) of this frame.
+    const into = frame - clip.start + (target === 'centre' ? 0.5 : 0);
+    const seconds =
+      framesToSeconds(clip.sourceIn, facts.rate) +
+      (playedFrames(clip.speed, into) * sequenceRate.den) / sequenceRate.num;
+    return target === 'centre' ? seconds : seconds + START_EPSILON_SECONDS;
+  }
   const offset = convertFrames(toFrames(frame - clip.start), sequenceRate, facts.rate, 'floor');
   const sourceFrame = toFrames(clip.sourceIn + offset);
   const seconds = framesToSeconds(sourceFrame, facts.rate);
@@ -51,8 +60,14 @@ export function expectedSourceSeconds(
   clip: Clip,
   facts: MediaFacts,
   elapsedSeconds: number,
+  sequenceRate: Rational,
 ): number {
-  return framesToSeconds(clip.sourceIn, facts.rate) + Math.max(0, elapsedSeconds);
+  const elapsed = Math.max(0, elapsedSeconds);
+  if (clip.speed === undefined) {
+    return framesToSeconds(clip.sourceIn, facts.rate) + elapsed;
+  }
+  const fps = sequenceRate.num / sequenceRate.den;
+  return framesToSeconds(clip.sourceIn, facts.rate) + playedFrames(clip.speed, elapsed * fps) / fps;
 }
 
 /** Video tracks that are shown, top first (V2 covers V1). */

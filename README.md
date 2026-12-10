@@ -50,6 +50,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Sequences:** several per project, any aspect ratio including 9:16.
   - **Layers:** every video track is composited, top over bottom, with opacity — so stills, logos and overlays sit over your footage.
   - **Transitions:** cross-dissolve, dip to black or white, and reel-style flash, zoom blur and block reveal, with a matching audio crossfade on linked sound.
+  - **Speed:** constant speeds (the same footage in a new length) and eased speed ramps — ramp up, ramp down, fast–slow–fast — with sound kept in sync.
   - **Reframing:** fit or fill the frame, scale, and drag the picture in the viewer to reposition it.
 - **Colour grading** per clip: exposure, contrast, highlights and shadows, white balance, saturation and vibrance, previewed live on the GPU. Start from seven gentle looks (natural, warm or moody cinematic, cool night, golden hour, muted, high contrast) and save your own as presets for every project. The grade compiles to a 3D LUT that's also written as a `.cube` file for FFmpeg, so the export will match the preview; a test checks FFmpeg's result against our own.
 - **Frame-accurate playback**, with picture and sound kept in sync across cuts.
@@ -127,6 +128,7 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [ ] Curves, colour wheels, LUT import
 - [x] Multi-track compositing with opacity, still images
 - [x] Transitions: dissolves, dips, flash, zoom blur, block reveal, audio crossfades
+- [x] Speed and eased speed ramps
 - [ ] Export, with text, captions and text animation
 - [ ] Person masks: text behind people, silhouette effects
 - [ ] Transcription, footage search and hidden-cut detection

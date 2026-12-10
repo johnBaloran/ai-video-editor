@@ -104,8 +104,28 @@ describe('playback schedule', () => {
 
   it('knows where a playing clip should be for drift correction', () => {
     const c = clip(10, 2, 30, 30, 50);
-    expect(expectedSourceSeconds(c, VIDEO_25, 0.5)).toBeCloseTo(2.5, 9);
-    expect(expectedSourceSeconds(c, VIDEO_25, -1)).toBeCloseTo(2, 9);
+    expect(expectedSourceSeconds(c, VIDEO_25, 0.5, NTSC)).toBeCloseTo(2.5, 9);
+    expect(expectedSourceSeconds(c, VIDEO_25, -1, NTSC)).toBeCloseTo(2, 9);
+  });
+
+  it('follows the speed curve: 2× plays twice the source, a ramp follows its integral', () => {
+    const fast = {
+      ...clip(10, 2, 30, 30, 50),
+      speed: { ease: 'linear' as const, keys: [{ frame: toFrames(0), speed: 2 }] },
+    };
+    expect(expectedSourceSeconds(fast, VIDEO_25, 0.5, NTSC)).toBeCloseTo(3, 9);
+    // Ramping linearly from 1× to 3× over 30 frames (1 s at 30 fps): the average is 2×.
+    const ramp = {
+      ...clip(10, 2, 30, 30, 50),
+      speed: {
+        ease: 'linear' as const,
+        keys: [
+          { frame: toFrames(0), speed: 1 },
+          { frame: toFrames(30), speed: 3 },
+        ],
+      },
+    };
+    expect(expectedSourceSeconds(ramp, VIDEO_25, 1, { num: 30, den: 1 })).toBeCloseTo(4, 9);
   });
 
   it('shows the top visible video track', () => {

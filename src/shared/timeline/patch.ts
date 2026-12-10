@@ -46,19 +46,26 @@ function sameTrack(a: Track, b: Track): boolean {
   );
 }
 
+/**
+ * Every field of the two clips is equal (nested values included, key order ignored), so a field
+ * added to clips later is compared without anyone remembering to list it here.
+ */
 export function sameClip(a: Clip, b: Clip): boolean {
-  return (
-    a.trackId === b.trackId &&
-    a.mediaId === b.mediaId &&
-    a.start === b.start &&
-    a.duration === b.duration &&
-    a.sourceIn === b.sourceIn &&
-    a.linkId === b.linkId &&
-    JSON.stringify(a.transform ?? null) === JSON.stringify(b.transform ?? null) &&
-    JSON.stringify(a.colour ?? null) === JSON.stringify(b.colour ?? null) &&
-    a.opacity === b.opacity &&
-    JSON.stringify(a.transition ?? null) === JSON.stringify(b.transition ?? null)
-  );
+  return canonical(a) === canonical(b);
+}
+
+/** JSON with object keys sorted and undefined fields dropped, for order-independent comparison. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) => {
+    if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) {
+      return inner;
+    }
+    return Object.fromEntries(
+      Object.entries(inner)
+        .filter(([, field]) => field !== undefined)
+        .sort(([x], [y]) => x.localeCompare(y)),
+    );
+  });
 }
 
 function sameMarker(a: Marker, b: Marker): boolean {

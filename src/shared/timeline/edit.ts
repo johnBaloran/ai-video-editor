@@ -7,12 +7,25 @@
  * holding a clip linked to one that shifts, so linked picture and sound never drift apart.
  * Other tracks stay put.
  */
-import { transitionProblem, withoutBrokenTransitions, withoutTransition } from './transitions';
+import {
+  framesToPlay,
+  isNormalSpeed,
+  playedFrames,
+  sourceUnits,
+  speedFrom,
+  speedUntil,
+} from './speed';
+import {
+  transitionProblem,
+  withoutBrokenTransitions,
+  withoutSpeed,
+  withoutTransition,
+} from './transitions';
 import { isNeutral } from '../colour/grade';
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
 import { appError } from '../errors';
-import type { Clip, Marker, SequenceTimeline, Track, TrackKind } from '../model/timeline';
+import type { Clip, Marker, SequenceTimeline, Speed, Track, TrackKind } from '../model/timeline';
 import { err, ok } from '../result';
 import type { Result } from '../result';
 import { convertFrames } from '../time';
@@ -69,6 +82,12 @@ function trackFor(context: Context, trackId: string, kind?: TrackKind): Track {
   return track;
 }
 
+/** The clip with its speed replaced (undefined = normal speed, stored as no field). */
+function withSpeed(clip: Clip, speed: Speed | undefined): Clip {
+  const base = withoutSpeed(clip);
+  return speed === undefined || isNormalSpeed(speed) ? base : { ...base, speed };
+}
+
 function requireClips(context: Context, clipIds: readonly string[]): void {
   const known = new Set(context.state.clips.map((clip) => clip.id));
   if (clipIds.some((id) => !known.has(id))) {
@@ -79,7 +98,7 @@ function requireClips(context: Context, clipIds: readonly string[]): void {
 /** Source units covered by `frames` sequence frames of this clip (rounded down). */
 function sourceOffset(context: Context, clip: Clip, frames: number): number {
   const facts = factsFor(context, clip.mediaId);
-  return convertFrames(toFrames(frames), context.state.sequence.frameRate, facts.rate, 'floor');
+  return sourceUnits(clip, frames, context.state.sequence.frameRate, facts.rate, 'floor');
 }
 
 /** The ids plus every clip linked to one of them. */
@@ -98,12 +117,16 @@ function withLinked(clips: readonly Clip[], ids: Iterable<string>): Set<string> 
 
 /** Moves the clip's head to `newStart` (later than its start), keeping its tail in place. */
 function trimHead(context: Context, clip: Clip, newStart: number): Clip {
-  return {
-    ...clip,
-    start: toFrames(newStart),
-    duration: toFrames(clipEnd(clip) - newStart),
-    sourceIn: toFrames(clip.sourceIn + sourceOffset(context, clip, newStart - clip.start)),
-  };
+  const offset = newStart - clip.start;
+  return withSpeed(
+    {
+      ...clip,
+      start: toFrames(newStart),
+      duration: toFrames(clipEnd(clip) - newStart),
+      sourceIn: toFrames(clip.sourceIn + sourceOffset(context, clip, offset)),
+    },
+    speedFrom(clip.speed, offset),
+  );
 }
 
 function splitClip(
@@ -113,7 +136,10 @@ function splitClip(
   rightId: string,
   rightLinkId: string | null,
 ): [Clip, Clip] {
-  const left: Clip = { ...clip, duration: toFrames(at - clip.start) };
+  const left = withSpeed(
+    { ...clip, duration: toFrames(at - clip.start) },
+    speedUntil(clip.speed, at - clip.start),
+  );
   // The right half starts at a fresh cut inside the clip: it has no transition into it.
   const right = trimHead(
     context,
@@ -388,6 +414,7 @@ function withLook(
     ...(look.colour === undefined ? {} : { colour: look.colour }),
     ...(look.opacity === undefined ? {} : { opacity: look.opacity }),
     ...(clip.transition === undefined ? {} : { transition: clip.transition }),
+    ...(clip.speed === undefined ? {} : { speed: clip.speed }),
   };
 }
 
@@ -425,6 +452,22 @@ function setTransitions(context: Context, command: TimelineCommandOf<'clip.trans
       throw new TimelineEditError(problem);
     }
     return { ...clip, transition };
+  });
+}
+
+function retimeClips(context: Context, command: TimelineCommandOf<'clip.speed'>): Clip[] {
+  requireClips(context, command.clipIds);
+  const ids = new Set(command.clipIds);
+  const speed = command.speed ?? undefined;
+  return context.state.clips.map((clip) => {
+    if (!ids.has(clip.id)) {
+      return clip;
+    }
+    // Same footage, new length: the source the clip plays now, at the new speed.
+    const duration = command.keepSource
+      ? framesToPlay(speed, playedFrames(clip.speed, clip.duration))
+      : clip.duration;
+    return withSpeed({ ...clip, duration }, speedUntil(speed, duration));
   });
 }
 
@@ -498,7 +541,10 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
         if (duration < 1) {
           return fail('A clip must be at least one frame long');
         }
-        return [clip.id, { ...clip, duration: toFrames(duration) }];
+        return [
+          clip.id,
+          withSpeed({ ...clip, duration: toFrames(duration) }, speedUntil(clip.speed, duration)),
+        ];
       }
       const sourceIn = clip.sourceIn + sourceOffset(context, clip, delta);
       if (sourceIn < 0) {
@@ -514,12 +560,15 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
       }
       return [
         clip.id,
-        {
-          ...clip,
-          start: toFrames(start),
-          duration: toFrames(duration),
-          sourceIn: toFrames(sourceIn),
-        },
+        withSpeed(
+          {
+            ...clip,
+            start: toFrames(start),
+            duration: toFrames(duration),
+            sourceIn: toFrames(sourceIn),
+          },
+          speedFrom(clip.speed, delta),
+        ),
       ];
     }),
   );
@@ -766,6 +815,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, fadeClips(context, command));
     case 'clip.transition':
       return withClips(state, setTransitions(context, command));
+    case 'clip.speed':
+      return withClips(state, retimeClips(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

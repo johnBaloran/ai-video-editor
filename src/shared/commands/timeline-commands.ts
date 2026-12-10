@@ -23,6 +23,7 @@ import {
   TrackSchema,
   TransformSchema,
   TransitionSchema,
+  SpeedSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -133,6 +134,20 @@ export const TransitionClipsCommandSchema = z
       .min(1)
       .max(1000)
       .readonly(),
+  })
+  .readonly();
+
+/**
+ * Sets clips' speed (null = normal). `keepSource` plays the same footage in a new length (a
+ * constant 200% halves the clip); otherwise the length stays and more or less footage plays.
+ */
+export const SpeedClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.speed'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    speed: SpeedSchema.nullable(),
+    keepSource: z.boolean(),
   })
   .readonly();
 
@@ -348,6 +363,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   GradeClipsCommandSchema,
   OpacityClipsCommandSchema,
   TransitionClipsCommandSchema,
+  SpeedClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

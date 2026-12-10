@@ -8,7 +8,9 @@ import { EmptyState } from '../../components/Panel';
 import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
+import { SpeedControls } from './SpeedControls';
 import { TransitionControls } from './TransitionControls';
+import { sourceUnits } from '../../../../shared/timeline/speed';
 import { libraryLookup } from '../timeline/edits';
 import { TransformControls } from './TransformControls';
 import { sendTimelineCommand } from '../timeline/run-action';
@@ -164,7 +166,7 @@ function ClipDetails({
       ? '—'
       : formatTimecode(convertFrames(toFrames(units), facts.rate, sourceRate, 'floor'), sourceRate);
   const sourceLength =
-    facts === undefined ? 0 : convertFrames(clip.duration, rate, facts.rate, 'ceil');
+    facts === undefined ? 0 : sourceUnits(clip, clip.duration, rate, facts.rate, 'ceil');
   const partners = sequence.clips.filter(
     (other) => other.id !== clip.id && clip.linkId !== null && other.linkId === clip.linkId,
   );
@@ -191,6 +193,7 @@ function ClipDetails({
       {transform}
       {colour}
       <TransitionControls sequence={sequence} clip={clip} lookup={libraryLookup(media)} />
+      <SpeedControls sequence={sequence} clip={clip} />
       {item !== undefined ? (
         <button
           type="button"

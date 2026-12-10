@@ -836,3 +836,57 @@ test('transitions: dip to white on a cut, carried to the linked sound, undoable'
   await expect.poll(brightness).toBeLessThan(200);
   await app.close();
 });
+
+test('speed: 200% halves a clip and its sound, ramps keep the length, and it plays', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Speed'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await video.click();
+  const inspector = page.getByTestId('clip-inspector');
+  await expect(inspector).toContainText('00:00:03:00');
+
+  const speed = inspector.getByRole('region', { name: 'Speed' });
+  await speed.getByLabel('Speed percent').fill('200');
+  await speed.getByLabel('Speed percent').press('Enter');
+  await expect(speed.getByTestId('speed-summary')).toHaveText('Constant 200%');
+  // Same footage in half the time; the linked sound follows.
+  await expect(inspector).toContainText('00:00:01:15');
+  const audio = timeline.getByRole('button', { name: 'Audio clip DJI_0001.MP4' });
+  const [videoBox, audioBox] = await Promise.all([video.boundingBox(), audio.boundingBox()]);
+  expect(Math.abs((videoBox?.width ?? 0) - (audioBox?.width ?? 1))).toBeLessThan(2);
+
+  // It plays through to its new end.
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const program = page.getByTestId('program-viewer');
+  await program.getByRole('button', { name: 'Go to start' }).click();
+  await program.getByRole('button', { name: 'Play timeline' }).click();
+  await expect(program.getByRole('button', { name: 'Play timeline' })).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(program.getByTestId('program-timecode')).toHaveText('00:00:01:14');
+
+  // A ramp keeps the length; Normal puts the footage back at 1× (3 s).
+  await speed.getByRole('button', { name: 'Ramp down' }).click();
+  await expect(speed.getByTestId('speed-summary')).toHaveText('Ramp 200% → 50%');
+  await expect(inspector).toContainText('00:00:01:15');
+  await speed.getByRole('button', { name: 'Normal' }).click();
+  await expect(speed.getByTestId('speed-summary')).toHaveText('Normal (100%)');
+  await sendMenuAction(app, 'edit.undo');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(speed.getByTestId('speed-summary')).toHaveText('Constant 200%');
+  await app.close();
+});
