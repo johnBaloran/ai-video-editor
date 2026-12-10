@@ -27,11 +27,15 @@ export interface Mix {
 export const BLOCK_COLUMNS = 8;
 export const BLOCK_ROWS = 5;
 const BLOCK_COUNT = BLOCK_COLUMNS * BLOCK_ROWS;
-/** A fixed shuffle of the blocks (so the reveal is the same every time it plays). */
-const BLOCK_ORDER: readonly number[] = Array.from({ length: BLOCK_COUNT }, (_, index) => index)
-  .map((index) => ({ index, key: (index * 2654435761) % 4294967296 }))
-  .sort((a, b) => a.key - b.key)
-  .map(({ index }) => index);
+/**
+ * When each block appears (0–1): the golden-ratio sequence spreads them evenly and in a fixed,
+ * scattered order — a closed form, so the export's FFmpeg expression computes the same.
+ */
+export function blockThreshold(block: number): number {
+  const v = (block + 1) * GOLDEN;
+  return v - Math.floor(v);
+}
+const GOLDEN = 0.6180339887498949;
 
 const side = (alpha: number, scale = 1, blur = 0): SideDraw => ({ alpha, scale, blur });
 
@@ -73,15 +77,15 @@ export function transitionMix(kind: TransitionKind, progress: number): Mix {
         blocks: null,
       };
     }
-    case 'blocks': {
-      const shown = Math.round(p * BLOCK_COUNT);
+    case 'blocks':
       return {
         from: side(1),
         to: side(1),
         overlay: null,
-        blocks: BLOCK_ORDER.slice(0, shown),
+        blocks: Array.from({ length: BLOCK_COUNT }, (_, block) => block).filter(
+          (block) => blockThreshold(block) < p,
+        ),
       };
-    }
   }
 }
 

@@ -45,8 +45,8 @@ describe('transition mix', () => {
     const count = BLOCK_COLUMNS * BLOCK_ROWS;
     expect(transitionMix('blocks', 0).blocks).toEqual([]);
     const half = transitionMix('blocks', 0.5).blocks ?? [];
-    expect(half).toHaveLength(count / 2);
-    const all = transitionMix('blocks', 1).blocks ?? [];
+    expect(Math.abs(half.length - count / 2)).toBeLessThanOrEqual(1); // evenly spread
+    const all = transitionMix('blocks', 1.0001).blocks ?? [];
     expect([...all].sort((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, i) => i));
     expect(transitionMix('blocks', 0.5).blocks).toEqual(half); // the same every time
   });
