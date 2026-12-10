@@ -19,7 +19,10 @@ export type TimelineAction =
   | { readonly type: 'toggleSnapping' }
   | { readonly type: 'zoom'; readonly factor: number }
   | { readonly type: 'fit' }
-  | { readonly type: 'placeSource'; readonly mode: 'insert' | 'overwrite' };
+  | { readonly type: 'placeSource'; readonly mode: 'insert' | 'overwrite' }
+  | { readonly type: 'addMarker'; readonly range: boolean }
+  | { readonly type: 'previousMarker' }
+  | { readonly type: 'nextMarker' };
 
 export interface KeyInput {
   readonly key: string;
@@ -73,9 +76,11 @@ export function timelineAction(input: KeyInput): TimelineAction | null {
     case 'ArrowRight':
       return arrow(input, 1);
     case 'ArrowUp':
-      return { type: 'previousEdit' };
+      return input.alt ? { type: 'previousMarker' } : { type: 'previousEdit' };
     case 'ArrowDown':
-      return { type: 'nextEdit' };
+      return input.alt ? { type: 'nextMarker' } : { type: 'nextEdit' };
+    case 'm':
+      return { type: 'addMarker', range: input.shift };
     case 'Home':
       return { type: 'toStart' };
     case 'End':
@@ -110,9 +115,11 @@ export const SHORTCUTS: readonly { readonly keys: string; readonly action: strin
   { keys: '↑ ↓', action: 'Previous / next edit point' },
   { keys: 'Home / End', action: 'Start / end of sequence' },
   { keys: '⌘K or ⌘B', action: 'Split at playhead (blade)' },
-  { keys: 'Delete', action: 'Delete selected clips (leave gap)' },
+  { keys: 'Delete', action: 'Delete selected clips (or the selected marker)' },
   { keys: '⇧Delete', action: 'Ripple delete selected clips' },
   { keys: '⌥← ⌥→', action: 'Nudge selected clips one frame (⇧ ten)' },
+  { keys: 'M / ⇧M', action: 'Add marker / range marker over selected clips' },
+  { keys: '⌥↑ ⌥↓', action: 'Previous / next marker' },
   { keys: '⌘A / Esc', action: 'Select all / deselect clips' },
   { keys: 'S', action: 'Snapping on/off' },
   { keys: '= − \\', action: 'Zoom in / out / to fit' },

@@ -43,6 +43,7 @@ export const createSequenceHandler: CommandHandler<'sequence.create'> = {
     writePatch(db, {
       tracks: { upsert: defaultTracks(command.sequenceId, command.trackIds), remove: [] },
       clips: { upsert: [], remove: [] },
+      markers: { upsert: [], remove: [] },
     });
   },
 };
@@ -132,6 +133,7 @@ export const restoreSequenceHandler: CommandHandler<'sequence.restore'> = {
       command.sequence.id,
       ...command.tracks.map((track) => track.id),
       ...command.clips.map((clip) => clip.id),
+      ...command.markers.map((marker) => marker.id),
     ]);
     if (!unused.ok) {
       return unused;
@@ -145,6 +147,7 @@ export const restoreSequenceHandler: CommandHandler<'sequence.restore'> = {
     writePatch(db, {
       tracks: { upsert: command.tracks, remove: [] },
       clips: { upsert: command.clips, remove: [] },
+      markers: { upsert: command.markers, remove: [] },
     });
   },
 };

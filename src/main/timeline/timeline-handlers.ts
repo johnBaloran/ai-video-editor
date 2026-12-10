@@ -47,6 +47,9 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'track.remove':
     case 'track.update':
     case 'timeline.restore':
+    case 'marker.add':
+    case 'marker.update':
+    case 'marker.remove':
       return command;
     case 'project.rename':
     case 'media.setFavourite':

@@ -4,7 +4,7 @@ import type { DragEvent, PointerEvent as ReactPointerEvent, ReactElement } from 
 import { toFrames } from '../../../../shared/brand';
 import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Clip, SequenceTimeline, TrackKind } from '../../../../shared/model/timeline';
+import type { Clip, Marker, SequenceTimeline, TrackKind } from '../../../../shared/model/timeline';
 import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
@@ -51,6 +51,7 @@ import {
 import { TimelineClip } from './TimelineClip';
 import type { ClipPart } from './TimelineClip';
 import { TimelineRuler } from './TimelineRuler';
+import { MARKER_CLASSES } from './marker-colours';
 import { SequenceBar } from './SequenceBar';
 import { TimelineToolbar } from './TimelineToolbar';
 import { TrackHeader } from './TrackHeader';
@@ -75,6 +76,13 @@ interface Pending {
 }
 
 const send = sendTimelineCommand;
+
+/** Marker starts and ends (snap targets), leaving out one marker being dragged. */
+function markerPoints(sequence: SequenceTimeline, exclude: string | null): number[] {
+  return sequence.markers
+    .filter((marker) => marker.id !== exclude)
+    .flatMap((marker) => [marker.start, marker.start + marker.duration]);
+}
 
 export function Timeline(): ReactElement {
   const sequence = useAppState(activeSequence);
@@ -198,7 +206,10 @@ function TimelineEditor({
       gesture.moved = true;
       const zoom = currentView.pxPerFrame;
       const moving = withLinked(current.clips, gesture.clipIds);
-      const targets = snapTargets(current.clips, moving, currentView.playhead);
+      const targets = [
+        ...snapTargets(current.clips, moving, currentView.playhead),
+        ...markerPoints(current, null),
+      ];
       const threshold = currentView.snapping ? SNAP_PIXELS / zoom : 0;
       let build: (delta: number) => TimelineCommand;
       let edges: number[];
@@ -271,6 +282,56 @@ function TimelineEditor({
     });
   };
 
+  /** Selects a marker; dragging moves it (snapping to clips, the playhead and other markers). */
+  const onMarkerPointerDown = (event: ReactPointerEvent<HTMLDivElement>, marker: Marker): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    updateTimelineView({ selectedMarkerId: marker.id, selection: [] });
+    const startX = event.clientX;
+    let moved = false;
+    let command: TimelineCommand | null = null;
+    const onMove = (move: PointerEvent): void => {
+      const dx = move.clientX - startX;
+      if (!moved && Math.abs(dx) < DRAG_THRESHOLD) {
+        return;
+      }
+      moved = true;
+      const { sequence: current, lookup: currentLookup, view: currentView } = live.current;
+      const zoom = currentView.pxPerFrame;
+      const targets = [
+        ...snapTargets(current.clips, new Set(), currentView.playhead),
+        ...markerPoints(current, marker.id),
+      ];
+      const delta = snapDelta(
+        [marker.start, marker.start + marker.duration],
+        Math.round(dx / zoom),
+        targets,
+        currentView.snapping ? SNAP_PIXELS / zoom : 0,
+      );
+      const next: TimelineCommand = {
+        type: 'marker.update',
+        sequenceId: current.sequence.id,
+        markerId: marker.id,
+        start: toFrames(Math.max(0, marker.start + delta)),
+      };
+      const result = preview(current, next, currentLookup);
+      command = result === null ? null : next;
+      setPending(result === null ? null : { command: next, result });
+    };
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setPending(null);
+      if (moved && command !== null) {
+        send(command);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const onRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) {
       return;
@@ -309,7 +370,7 @@ function TimelineEditor({
           snapDelta(
             [0],
             raw,
-            snapTargets(sequence.clips, new Set(), playhead),
+            [...snapTargets(sequence.clips, new Set(), playhead), ...markerPoints(sequence, null)],
             SNAP_PIXELS / pxPerFrame,
           ),
         )
@@ -424,6 +485,9 @@ function TimelineEditor({
               from={window_.from}
               to={window_.to}
               onPointerDown={onRulerPointerDown}
+              markers={shown.markers}
+              selectedMarkerId={view.selectedMarkerId}
+              onMarkerPointerDown={onMarkerPointerDown}
             />
           </div>
           <div className="flex">
@@ -524,6 +588,16 @@ function TimelineEditor({
                     ))}
                 </div>
               ))}
+              {shown.markers
+                .filter((marker) => marker.duration > 0)
+                .map((marker) => (
+                  <div
+                    key={marker.id}
+                    aria-hidden
+                    className={`pointer-events-none absolute top-0 bottom-0 ${MARKER_CLASSES[marker.colour].band}`}
+                    style={{ left: marker.start * pxPerFrame, width: marker.duration * pxPerFrame }}
+                  />
+                ))}
               <div
                 aria-hidden
                 data-testid="timeline-playhead"

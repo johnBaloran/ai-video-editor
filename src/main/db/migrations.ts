@@ -118,6 +118,21 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX clips_media ON clips (media_id);
     `,
   },
+  {
+    version: 4,
+    name: 'timeline markers',
+    sql: `
+      CREATE TABLE markers (
+        id TEXT PRIMARY KEY,
+        sequence_id TEXT NOT NULL REFERENCES sequences (id) ON DELETE CASCADE,
+        start INTEGER NOT NULL CHECK (start >= 0),
+        duration INTEGER NOT NULL CHECK (duration >= 0),
+        note TEXT NOT NULL,
+        colour TEXT NOT NULL CHECK (colour IN ('amber', 'sky', 'emerald', 'rose', 'violet'))
+      ) STRICT;
+      CREATE INDEX markers_sequence ON markers (sequence_id, start);
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

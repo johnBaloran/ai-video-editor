@@ -10,6 +10,9 @@ import {
   ClipSchema,
   FrameDeltaSchema,
   FramesSchema,
+  MarkerColourSchema,
+  MarkerNoteSchema,
+  MarkerSchema,
   SequenceNameSchema,
   SequenceSchema,
   SourceUnitsSchema,
@@ -194,6 +197,7 @@ export const RestoreSequenceCommandSchema = z
     sequence: SequenceSchema,
     tracks: z.array(TrackSchema).max(1000).readonly(),
     clips: z.array(ClipSchema).max(100_000).readonly(),
+    markers: z.array(MarkerSchema).max(100_000).readonly(),
   })
   .readonly();
 
@@ -203,6 +207,39 @@ export const USER_SEQUENCE_COMMAND_SCHEMAS = [
   UpdateSequenceCommandSchema,
   DeleteSequenceCommandSchema,
 ] as const;
+
+export const AddMarkerCommandSchema = z
+  .object({
+    type: z.literal('marker.add'),
+    sequenceId: z.uuid(),
+    markerId: z.uuid(),
+    start: FramesSchema,
+    /** 0 for a point marker. */
+    duration: FramesSchema,
+    note: MarkerNoteSchema,
+    colour: MarkerColourSchema,
+  })
+  .readonly();
+
+export const UpdateMarkerCommandSchema = z
+  .object({
+    type: z.literal('marker.update'),
+    sequenceId: z.uuid(),
+    markerId: z.uuid(),
+    start: FramesSchema.optional(),
+    duration: FramesSchema.optional(),
+    note: MarkerNoteSchema.optional(),
+    colour: MarkerColourSchema.optional(),
+  })
+  .readonly();
+
+export const RemoveMarkersCommandSchema = z
+  .object({
+    type: z.literal('marker.remove'),
+    sequenceId: z.uuid(),
+    markerIds: z.array(z.uuid()).min(1).max(10_000).readonly(),
+  })
+  .readonly();
 
 /** Internal inverse of every timeline command. Never accepted from the renderer. */
 export const RestoreTimelineCommandSchema = z
@@ -224,6 +261,9 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   AddTrackCommandSchema,
   RemoveTrackCommandSchema,
   UpdateTrackCommandSchema,
+  AddMarkerCommandSchema,
+  UpdateMarkerCommandSchema,
+  RemoveMarkersCommandSchema,
 ] as const;
 
 export const TimelineCommandSchema = z.discriminatedUnion('type', [

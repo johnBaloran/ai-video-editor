@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import {
   ClipSchema,
+  MarkerSchema,
   DEFAULT_TRACKS,
   SequenceSchema,
   TrackSchema,
@@ -42,6 +43,14 @@ const TrackRow = z.object({
   locked: z.number(),
   hidden: z.number(),
   muted: z.number(),
+});
+const MarkerRow = z.object({
+  id: z.string(),
+  sequence_id: z.string(),
+  start: z.number(),
+  duration: z.number(),
+  note: z.string(),
+  colour: z.string(),
 });
 const ClipRow = z.object({
   id: z.string(),
@@ -100,7 +109,21 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
         linkId: clip.link_id,
       });
     });
-  return { sequence, tracks, clips };
+  const markers = db
+    .prepare('SELECT * FROM markers WHERE sequence_id = ? ORDER BY start, id')
+    .all(sequenceId)
+    .map((value) => {
+      const marker = parseRow(MarkerRow, value, 'marker');
+      return MarkerSchema.parse({
+        id: marker.id,
+        sequenceId: marker.sequence_id,
+        start: marker.start,
+        duration: marker.duration,
+        note: marker.note,
+        colour: marker.colour,
+      });
+    });
+  return { sequence, tracks, clips, markers };
 }
 
 const IdRow = z.object({ id: z.string() });
@@ -152,6 +175,25 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
   const deleteClip = db.prepare('DELETE FROM clips WHERE id = ?');
   for (const id of patch.clips.remove) {
     deleteClip.run(id);
+  }
+  const upsertMarker = db.prepare(
+    `INSERT INTO markers (id, sequence_id, start, duration, note, colour) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET sequence_id = excluded.sequence_id, start = excluded.start,
+       duration = excluded.duration, note = excluded.note, colour = excluded.colour`,
+  );
+  for (const marker of patch.markers.upsert) {
+    upsertMarker.run(
+      marker.id,
+      marker.sequenceId,
+      marker.start,
+      marker.duration,
+      marker.note,
+      marker.colour,
+    );
+  }
+  const deleteMarker = db.prepare('DELETE FROM markers WHERE id = ?');
+  for (const id of patch.markers.remove) {
+    deleteMarker.run(id);
   }
   const deleteTrack = db.prepare('DELETE FROM tracks WHERE id = ?');
   for (const id of patch.tracks.remove) {
@@ -216,9 +258,13 @@ export function usedIds(db: Db, ids: readonly string[]): string[] {
   const track = db.prepare('SELECT 1 FROM tracks WHERE id = ?');
   const clip = db.prepare('SELECT 1 FROM clips WHERE id = ?');
   const sequence = db.prepare('SELECT 1 FROM sequences WHERE id = ?');
+  const marker = db.prepare('SELECT 1 FROM markers WHERE id = ?');
   return ids.filter(
     (id) =>
-      track.get(id) !== undefined || clip.get(id) !== undefined || sequence.get(id) !== undefined,
+      track.get(id) !== undefined ||
+      clip.get(id) !== undefined ||
+      sequence.get(id) !== undefined ||
+      marker.get(id) !== undefined,
   );
 }
 
@@ -244,6 +290,7 @@ export function ensureDefaultSequence(
   writePatch(db, {
     tracks: { upsert: defaultTracks(sequenceId, []), remove: [] },
     clips: { upsert: [], remove: [] },
+    markers: { upsert: [], remove: [] },
   });
 }
 

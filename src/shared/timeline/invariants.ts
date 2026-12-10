@@ -89,6 +89,16 @@ export function checkTimeline(state: SequenceTimeline, media: MediaLookup): Resu
     onTrack.push(clip);
     byTrack.set(clip.trackId, onTrack);
   }
+  const markerIds = new Set<string>();
+  for (const marker of state.markers) {
+    if (marker.sequenceId !== state.sequence.id || markerIds.has(marker.id)) {
+      return invalid('A marker appears twice or belongs to another sequence');
+    }
+    markerIds.add(marker.id);
+    if (marker.start + marker.duration > MAX_TIMELINE_FRAMES) {
+      return invalid('The marker would run past the end of the timeline');
+    }
+  }
   for (const [trackId, clips] of byTrack) {
     clips.sort((a, b) => a.start - b.start);
     for (let index = 1; index < clips.length; index++) {

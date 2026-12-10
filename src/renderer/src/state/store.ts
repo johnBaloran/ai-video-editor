@@ -32,6 +32,8 @@ export interface TimelineView {
   readonly snapping: boolean;
   /** The timeline is playing in the viewer. */
   readonly playing: boolean;
+  /** The marker selected on the ruler (edited in the Inspector). */
+  readonly selectedMarkerId: string | null;
 }
 
 const DEFAULT_TIMELINE_VIEW: TimelineView = {
@@ -40,6 +42,7 @@ const DEFAULT_TIMELINE_VIEW: TimelineView = {
   pxPerFrame: 2,
   snapping: true,
   playing: false,
+  selectedMarkerId: null,
 };
 
 export type ViewerMode = 'source' | 'timeline';
@@ -62,7 +65,7 @@ export interface AppState {
   /** In/out marks per media item (UI state; not saved in the project). */
   readonly sourceMarks: Readonly<Record<string, SourceMarks>>;
   /** Which selection the Inspector shows: media in the browser, or clips in the timeline. */
-  readonly inspectorTarget: 'media' | 'clips';
+  readonly inspectorTarget: 'media' | 'clips' | 'marker';
   readonly browser: BrowserState;
   readonly timelineView: TimelineView;
   /** The sequence shown in the timeline (null: the first one). */
@@ -177,7 +180,13 @@ export function setActiveSequence(sequenceId: string): void {
   setState((previous) => ({
     ...previous,
     activeSequenceId: sequenceId,
-    timelineView: { ...previous.timelineView, selection: [], playhead: 0, playing: false },
+    timelineView: {
+      ...previous.timelineView,
+      selection: [],
+      selectedMarkerId: null,
+      playhead: 0,
+      playing: false,
+    },
   }));
 }
 
@@ -186,9 +195,11 @@ export function updateTimelineView(update: Partial<TimelineView>): void {
     ...previous,
     timelineView: { ...previous.timelineView, ...update },
     inspectorTarget:
-      update.selection !== undefined && update.selection.length > 0
-        ? 'clips'
-        : previous.inspectorTarget,
+      update.selectedMarkerId !== undefined && update.selectedMarkerId !== null
+        ? 'marker'
+        : update.selection !== undefined && update.selection.length > 0
+          ? 'clips'
+          : previous.inspectorTarget,
   }));
 }
 

@@ -56,6 +56,7 @@ function sequence(tracks: Track[], clips: Clip[]): SequenceTimeline {
     },
     tracks,
     clips,
+    markers: [],
   };
 }
 

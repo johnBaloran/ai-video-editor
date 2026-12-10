@@ -300,3 +300,78 @@ test('sequences: create a 9:16 sequence, switch between sequences, change settin
 
   await app.close();
 });
+
+test('markers: add with M / ⇧M, note and colour in the Inspector, jump, drag, undo, delete', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Marks'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const markers = timeline.getByTestId('timeline-marker');
+  const timecode = timeline.getByTestId('timeline-timecode');
+
+  // M: a point marker at the playhead (frame 10), selected in the Inspector.
+  await timeline.getByTestId('lane-V2').click({ position: { x: 400, y: 10 } });
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('m');
+  await expect(markers).toHaveCount(1);
+  const inspector = page.getByTestId('marker-inspector');
+  await expect(inspector).toContainText('Start00:00:00:10');
+  await inspector.getByLabel('Marker note').fill('Drop here');
+  await inspector.getByRole('radio', { name: 'Colour rose' }).click(); // blurs the note: saved
+  await expect(
+    timeline.getByRole('button', { name: 'Marker at 00:00:00:10: Drop here' }),
+  ).toBeVisible();
+  await expect(inspector.getByRole('radio', { name: 'Colour rose' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+
+  // ⇧M with a clip selected: a range marker over the clip.
+  await timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' }).click();
+  await page.keyboard.press('Shift+M');
+  await expect(markers).toHaveCount(2);
+  await expect(page.getByTestId('marker-inspector')).toContainText('Range marker');
+
+  // ⌥↓ / ⌥↑ jump between marker starts (0 and 10).
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(timecode).toHaveText('00:00:00:10');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(timecode).toHaveText('00:00:00:00');
+
+  // Drag the point marker 20 px (10 frames) right; undo puts it back.
+  const point = timeline.getByRole('button', { name: /Marker at 00:00:00:10/ });
+  const box = await point.boundingBox();
+  if (box === null) {
+    throw new Error('Marker not laid out');
+  }
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(
+    timeline.getByRole('button', { name: 'Marker at 00:00:00:20: Drop here' }),
+  ).toBeVisible();
+  await sendMenuAction(app, 'edit.undo');
+  await expect(
+    timeline.getByRole('button', { name: 'Marker at 00:00:00:10: Drop here' }),
+  ).toBeVisible();
+
+  // Delete removes the selected marker.
+  await timeline.getByRole('button', { name: 'Marker at 00:00:00:10: Drop here' }).click();
+  await timeline.focus();
+  await page.keyboard.press('Delete');
+  await expect(markers).toHaveCount(1);
+
+  await app.close();
+});

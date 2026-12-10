@@ -8,7 +8,7 @@ import type { UserEditCommand } from '../../../../shared/commands/edit-command';
 import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
 import { sequenceDuration } from '../../../../shared/timeline/invariants';
-import { convertFrames } from '../../../../shared/time';
+import { convertFrames, nominalFps } from '../../../../shared/time';
 import { applyEdit } from '../../state/actions';
 import {
   activeSequence,
@@ -101,6 +101,37 @@ function placeSource(
   }
 }
 
+/**
+ * A point marker at the playhead, or a range marker spanning the selected clips (one second at
+ * the playhead when nothing is selected). The new marker is selected for editing.
+ */
+function addMarker(sequence: SequenceTimeline, state: AppState, range: boolean): void {
+  const { selection, playhead } = state.timelineView;
+  const selected = withLinked(sequence.clips, selection);
+  const clips = sequence.clips.filter((clip) => selected.has(clip.id));
+  let start = playhead;
+  let length = 0;
+  if (range) {
+    if (clips.length > 0) {
+      start = Math.min(...clips.map((clip) => clip.start));
+      length = Math.max(...clips.map((clip) => clip.start + clip.duration)) - start;
+    } else {
+      length = nominalFps(sequence.sequence.frameRate);
+    }
+  }
+  const markerId = crypto.randomUUID();
+  sendTimelineCommand({
+    type: 'marker.add',
+    sequenceId: sequence.sequence.id,
+    markerId,
+    start: toFrames(start),
+    duration: toFrames(length),
+    note: '',
+    colour: range ? 'sky' : 'amber',
+  });
+  updateTimelineView({ selectedMarkerId: markerId });
+}
+
 export function runTimelineAction(action: TimelineAction, fit: () => void): void {
   const state = getState();
   const sequence = activeSequence(state);
@@ -157,6 +188,15 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       return;
     }
     case 'delete':
+      if (view.selection.length === 0 && view.selectedMarkerId !== null) {
+        sendTimelineCommand({
+          type: 'marker.remove',
+          sequenceId: sequence.sequence.id,
+          markerIds: [view.selectedMarkerId],
+        });
+        updateTimelineView({ selectedMarkerId: null });
+        return;
+      }
       if (view.selection.length > 0) {
         sendTimelineCommand({
           type: 'timeline.delete',
@@ -189,8 +229,25 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       return;
     }
     case 'deselect':
-      updateTimelineView({ selection: [] });
+      updateTimelineView({ selection: [], selectedMarkerId: null });
       return;
+    case 'addMarker':
+      addMarker(sequence, state, action.range);
+      return;
+    case 'previousMarker': {
+      const before = sequence.markers.map((m) => m.start).filter((f) => f < view.playhead);
+      if (before.length > 0) {
+        seek(Math.max(...before), duration);
+      }
+      return;
+    }
+    case 'nextMarker': {
+      const after = sequence.markers.map((m) => m.start).filter((f) => f > view.playhead);
+      if (after.length > 0) {
+        seek(Math.min(...after), duration);
+      }
+      return;
+    }
     case 'toggleSnapping':
       updateTimelineView({ snapping: !view.snapping });
       return;

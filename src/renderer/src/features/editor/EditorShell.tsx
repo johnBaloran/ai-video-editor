@@ -6,6 +6,7 @@ import { EmptyState, Panel } from '../../components/Panel';
 import { activeSequence, useAppState } from '../../state/store';
 import type { Rational } from '../../../../shared/time';
 import { ClipInspector } from '../inspector/ClipInspector';
+import { MarkerInspector } from '../inspector/MarkerInspector';
 import { MediaInspector } from '../inspector/MediaInspector';
 import { MediaBrowser } from '../media-browser/MediaBrowser';
 import { Timeline } from '../timeline/Timeline';
@@ -26,8 +27,12 @@ function InspectorContent(): ReactElement {
   const target = useAppState((state) => state.inspectorTarget);
   const hasMedia = useAppState((state) => state.selection.length > 0);
   const hasClips = useAppState((state) => state.timelineView.selection.length > 0);
+  const hasMarker = useAppState((state) => state.timelineView.selectedMarkerId !== null);
   if (target === 'clips' && hasClips) {
     return <ClipInspector />;
+  }
+  if (target === 'marker' && hasMarker) {
+    return <MarkerInspector />;
   }
   return hasMedia ? (
     <MediaInspector />

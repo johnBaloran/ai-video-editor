@@ -369,8 +369,23 @@ describe('sequences', () => {
     expect(last.ok ? 'ok' : last.error.message).toMatch(/at least one sequence/);
 
     unwrap(await service.applyEdit(addClip(0, 100), 'user'));
+    unwrap(
+      await service.applyEdit(
+        {
+          type: 'marker.add',
+          sequenceId: first,
+          markerId: fresh(600),
+          start: 10,
+          duration: 30,
+          note: 'Slot 1',
+          colour: 'sky',
+        },
+        'user',
+      ),
+    );
     unwrap(await service.applyEdit(create(500), 'user'));
     const before = service.timeline().sequences.find((s) => s.sequence.id === first);
+    expect(before?.markers).toHaveLength(1);
     unwrap(await service.applyEdit({ type: 'sequence.delete', sequenceId: first }, 'user'));
     expect(service.timeline().sequences.map((s) => s.sequence.id)).toEqual([fresh(500)]);
     unwrap(await service.undo());

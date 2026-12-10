@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { ClipSchema, TrackSchema } from '../model/timeline';
-import type { Clip, SequenceTimeline, Track } from '../model/timeline';
+import { ClipSchema, MarkerSchema, TrackSchema } from '../model/timeline';
+import type { Clip, Marker, SequenceTimeline, Track } from '../model/timeline';
 
 const MAX_PATCH = 100_000;
 
@@ -21,6 +21,12 @@ export const TimelinePatchSchema = z
     clips: z
       .object({
         upsert: z.array(ClipSchema).max(MAX_PATCH).readonly(),
+        remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
+      })
+      .readonly(),
+    markers: z
+      .object({
+        upsert: z.array(MarkerSchema).max(MAX_PATCH).readonly(),
         remove: z.array(z.uuid()).max(MAX_PATCH).readonly(),
       })
       .readonly(),
@@ -51,6 +57,16 @@ export function sameClip(a: Clip, b: Clip): boolean {
   );
 }
 
+function sameMarker(a: Marker, b: Marker): boolean {
+  return (
+    a.sequenceId === b.sequenceId &&
+    a.start === b.start &&
+    a.duration === b.duration &&
+    a.note === b.note &&
+    a.colour === b.colour
+  );
+}
+
 function diffRecords<T extends { readonly id: string }>(
   from: readonly T[],
   to: readonly T[],
@@ -71,6 +87,7 @@ export function diffTimeline(from: SequenceTimeline, to: SequenceTimeline): Time
   return {
     tracks: diffRecords(from.tracks, to.tracks, sameTrack),
     clips: diffRecords(from.clips, to.clips, sameClip),
+    markers: diffRecords(from.markers, to.markers, sameMarker),
   };
 }
 
@@ -79,7 +96,9 @@ export function isEmptyPatch(patch: TimelinePatch): boolean {
     patch.tracks.upsert.length === 0 &&
     patch.tracks.remove.length === 0 &&
     patch.clips.upsert.length === 0 &&
-    patch.clips.remove.length === 0
+    patch.clips.remove.length === 0 &&
+    patch.markers.upsert.length === 0 &&
+    patch.markers.remove.length === 0
   );
 }
 
@@ -100,5 +119,6 @@ export function applyPatch(state: SequenceTimeline, patch: TimelinePatch): Seque
     sequence: state.sequence,
     tracks: applyRecords(state.tracks, patch.tracks),
     clips: applyRecords(state.clips, patch.clips),
+    markers: applyRecords(state.markers, patch.markers),
   };
 }

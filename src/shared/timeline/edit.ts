@@ -10,7 +10,7 @@
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
 import { appError } from '../errors';
-import type { Clip, SequenceTimeline, Track, TrackKind } from '../model/timeline';
+import type { Clip, Marker, SequenceTimeline, Track, TrackKind } from '../model/timeline';
 import { err, ok } from '../result';
 import type { Result } from '../result';
 import { convertFrames } from '../time';
@@ -537,6 +537,7 @@ function removeTrack(
           : track,
       ),
     clips: clips.filter((clip) => clip.trackId !== removed.id),
+    markers: context.state.markers,
   };
 }
 
@@ -555,16 +556,64 @@ function updateTrack(context: Context, command: TimelineCommandOf<'track.update'
   );
 }
 
+function addMarker(context: Context, command: TimelineCommandOf<'marker.add'>): Marker[] {
+  if (takenIds(context.state).has(command.markerId)) {
+    return fail('That marker already exists');
+  }
+  return [
+    ...context.state.markers,
+    {
+      id: command.markerId,
+      sequenceId: context.state.sequence.id,
+      start: command.start,
+      duration: command.duration,
+      note: command.note,
+      colour: command.colour,
+    },
+  ];
+}
+
+function updateMarker(context: Context, command: TimelineCommandOf<'marker.update'>): Marker[] {
+  if (!context.state.markers.some((marker) => marker.id === command.markerId)) {
+    return fail('That marker no longer exists');
+  }
+  return context.state.markers.map((marker) =>
+    marker.id === command.markerId
+      ? {
+          ...marker,
+          start: command.start ?? marker.start,
+          duration: command.duration ?? marker.duration,
+          note: command.note ?? marker.note,
+          colour: command.colour ?? marker.colour,
+        }
+      : marker,
+  );
+}
+
+function removeMarkers(context: Context, command: TimelineCommandOf<'marker.remove'>): Marker[] {
+  const ids = new Set(command.markerIds);
+  if ([...ids].some((id) => !context.state.markers.some((marker) => marker.id === id))) {
+    return fail('Some of those markers no longer exist');
+  }
+  return context.state.markers.filter((marker) => !ids.has(marker.id));
+}
+
 function takenIds(state: SequenceTimeline): Set<string> {
   return new Set([
     ...state.tracks.map((track) => track.id),
     ...state.clips.map((clip) => clip.id),
     ...state.clips.flatMap((clip) => (clip.linkId === null ? [] : [clip.linkId])),
+    ...state.markers.map((marker) => marker.id),
   ]);
 }
 
 function withClips(state: SequenceTimeline, clips: readonly Clip[]): SequenceTimeline {
-  return { sequence: state.sequence, tracks: state.tracks, clips: normaliseLinks(clips) };
+  return {
+    sequence: state.sequence,
+    tracks: state.tracks,
+    clips: normaliseLinks(clips),
+    markers: state.markers,
+  };
 }
 
 function run(context: Context, command: TimelineCommand): SequenceTimeline {
@@ -591,6 +640,12 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
     }
     case 'track.update':
       return { ...state, tracks: updateTrack(context, command) };
+    case 'marker.add':
+      return { ...state, markers: addMarker(context, command) };
+    case 'marker.update':
+      return { ...state, markers: updateMarker(context, command) };
+    case 'marker.remove':
+      return { ...state, markers: removeMarkers(context, command) };
     case 'timeline.restore':
       return applyPatch(state, command.patch);
   }

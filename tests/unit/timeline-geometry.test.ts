@@ -57,6 +57,7 @@ const SEQUENCE: SequenceTimeline = {
   },
   tracks: TRACKS,
   clips: [],
+  markers: [],
 };
 
 describe('geometry', () => {

@@ -90,11 +90,31 @@ export const ClipSchema = z
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;
 
+export const MARKER_COLOURS = ['amber', 'sky', 'emerald', 'rose', 'violet'] as const;
+export const MarkerColourSchema = z.enum(MARKER_COLOURS);
+export type MarkerColour = z.infer<typeof MarkerColourSchema>;
+export const MarkerNoteSchema = z.string().max(2000);
+
+/** A point (duration 0) or a range on a sequence, with a note. */
+export const MarkerSchema = z
+  .object({
+    id: z.uuid(),
+    sequenceId: z.uuid(),
+    start: FramesSchema,
+    /** 0 for a point marker. */
+    duration: FramesSchema,
+    note: MarkerNoteSchema,
+    colour: MarkerColourSchema,
+  })
+  .readonly();
+export type Marker = z.infer<typeof MarkerSchema>;
+
 export const SequenceTimelineSchema = z
   .object({
     sequence: SequenceSchema,
     tracks: z.array(TrackSchema).readonly(),
     clips: z.array(ClipSchema).readonly(),
+    markers: z.array(MarkerSchema).readonly(),
   })
   .readonly();
 /** One sequence with everything on it — the unit timeline commands operate on. */

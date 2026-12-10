@@ -46,6 +46,10 @@ describe('timeline keymap', () => {
     expect(timelineAction(key(','))).toEqual({ type: 'placeSource', mode: 'insert' });
     expect(timelineAction(key('.'))).toEqual({ type: 'placeSource', mode: 'overwrite' });
     expect(timelineAction(key('a', { meta: true }))).toEqual({ type: 'selectAll' });
+    expect(timelineAction(key('m'))).toEqual({ type: 'addMarker', range: false });
+    expect(timelineAction(key('M', { shift: true }))).toEqual({ type: 'addMarker', range: true });
+    expect(timelineAction(key('ArrowUp', { alt: true }))).toEqual({ type: 'previousMarker' });
+    expect(timelineAction(key('ArrowDown', { alt: true }))).toEqual({ type: 'nextMarker' });
   });
 
   it('leaves other keys (and other ⌘ shortcuts like ⌘Z) alone', () => {
@@ -163,6 +167,7 @@ describe('edit points', () => {
       },
       tracks: [],
       clips: [clip(10, 20), clip(30, 5), clip(50, 10)],
+      markers: [],
     };
     expect(editPoints(state)).toEqual([0, 10, 30, 35, 50, 60]);
   });

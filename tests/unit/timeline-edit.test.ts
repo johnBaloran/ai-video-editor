@@ -69,6 +69,7 @@ function emptySequence(frameRate: Rational = { num: 25, den: 1 }): SequenceTimel
       track(A2, 'audio', 1, 'A2'),
     ],
     clips: [],
+    markers: [],
   };
 }
 
@@ -695,6 +696,83 @@ describe('links and tracks', () => {
   });
 });
 
+describe('markers', () => {
+  it('adds point and range markers, edits and removes them', () => {
+    let state = apply(emptySequence(), {
+      type: 'marker.add',
+      sequenceId: SEQ,
+      markerId: uuid(700),
+      start: 25,
+      duration: 0,
+      note: 'Drop here',
+      colour: 'amber',
+    });
+    state = apply(state, {
+      type: 'marker.add',
+      sequenceId: SEQ,
+      markerId: uuid(701),
+      start: 50,
+      duration: 75,
+      note: 'Slot 1',
+      colour: 'sky',
+    });
+    expect(state.markers.map((m) => [m.start, m.duration, m.note])).toEqual([
+      [25, 0, 'Drop here'],
+      [50, 75, 'Slot 1'],
+    ]);
+    state = apply(state, {
+      type: 'marker.update',
+      sequenceId: SEQ,
+      markerId: uuid(700),
+      start: 30,
+      colour: 'rose',
+    });
+    expect(state.markers[0]).toMatchObject({ start: 30, note: 'Drop here', colour: 'rose' });
+    state = apply(state, { type: 'marker.remove', sequenceId: SEQ, markerIds: [uuid(701)] });
+    expect(state.markers.map((m) => m.id)).toEqual([uuid(700)]);
+  });
+
+  it('rejects duplicate and unknown markers, and notes that are too long', () => {
+    const base = apply(emptySequence(), {
+      type: 'marker.add',
+      sequenceId: SEQ,
+      markerId: uuid(700),
+      start: 0,
+      duration: 0,
+      note: '',
+      colour: 'amber',
+    });
+    expect(
+      failure(base, {
+        type: 'marker.add',
+        sequenceId: SEQ,
+        markerId: uuid(700),
+        start: 5,
+        duration: 0,
+        note: '',
+        colour: 'amber',
+      }),
+    ).toMatch(/already exists/);
+    expect(
+      failure(base, { type: 'marker.update', sequenceId: SEQ, markerId: uuid(799), note: 'x' }),
+    ).toMatch(/no longer exists/);
+    expect(
+      failure(base, { type: 'marker.remove', sequenceId: SEQ, markerIds: [uuid(799)] }),
+    ).toMatch(/no longer exist/);
+    expect(() =>
+      TimelineCommandSchema.parse({
+        type: 'marker.add',
+        sequenceId: SEQ,
+        markerId: uuid(702),
+        start: 0,
+        duration: 0,
+        note: 'x'.repeat(2001),
+        colour: 'amber',
+      }),
+    ).toThrow();
+  });
+});
+
 describe('undo is exact (seeded random edits)', () => {
   /** Small deterministic PRNG so failures reproduce. */
   function random(seed: number): (max: number) => number {
@@ -713,7 +791,8 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? 0 : pick(8);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(11);
+    const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
     const length = facts?.length ?? 1;
@@ -778,6 +857,26 @@ describe('undo is exact (seeded random edits)', () => {
           clipIds: [clipId, clips[pick(clips.length)]?.id ?? clipId],
           linkId: pick(2) === 0 ? null : uuid(nextId()),
         };
+      case 8:
+        return {
+          type: 'marker.add',
+          sequenceId: SEQ,
+          markerId: uuid(nextId()),
+          start: pick(400),
+          duration: pick(3) === 0 ? 0 : pick(60),
+          note: pick(2) === 0 ? '' : 'slot',
+          colour: (['amber', 'sky', 'rose'] as const)[pick(3)] ?? 'amber',
+        };
+      case 9:
+        return {
+          type: 'marker.update',
+          sequenceId: SEQ,
+          markerId: anyMarker?.id ?? uuid(1),
+          start: pick(400),
+          note: 'moved',
+        };
+      case 10:
+        return { type: 'marker.remove', sequenceId: SEQ, markerIds: [anyMarker?.id ?? uuid(1)] };
       case 6:
         return {
           type: 'track.update',
@@ -802,6 +901,7 @@ describe('undo is exact (seeded random edits)', () => {
     sequence: state.sequence,
     tracks: [...state.tracks].sort((a, b) => a.id.localeCompare(b.id)),
     clips: [...state.clips].sort((a, b) => a.id.localeCompare(b.id)),
+    markers: [...state.markers].sort((a, b) => a.id.localeCompare(b.id)),
   });
 
   it('every applied edit undoes to the exact previous state and redoes identically', () => {
