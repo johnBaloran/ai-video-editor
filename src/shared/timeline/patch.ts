@@ -1,7 +1,7 @@
 /**
  * Timeline patches: the exact difference between two states of one sequence. Every timeline
  * command's inverse is the patch from its result back to the state before it, so undo restores
- * clips and tracks record-for-record (ADR-0004).
+ * clips and tracks record-for-record.
  */
 import { z } from 'zod';
 

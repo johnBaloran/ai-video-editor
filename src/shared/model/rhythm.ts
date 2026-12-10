@@ -1,5 +1,5 @@
 /**
- * Tempo and beat grid of a media item's sound (ADR-0008), from our own beat tracker. Beat times
+ * Tempo and beat grid of a media item's sound, from our own beat tracker. Beat times
  * are exact integer microseconds from the start of the media, like `durationUs`, and are
  * converted to frames only when used on a timeline.
  */

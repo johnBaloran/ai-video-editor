@@ -1,5 +1,5 @@
 /**
- * Media library model (docs/DATA_MODEL.md). MediaInfo is normalised from FFprobe at import; the
+ * Media library model. MediaInfo is normalised from FFprobe at import; the
  * raw probe output is kept in the database for later phases (colour management, etc.).
  */
 import { z } from 'zod';
@@ -61,7 +61,7 @@ export const MEDIA_STATUSES = ['online', 'missing'] as const;
 /**
  * Footage can be edited. A reference (e.g. a reel whose style you want to rebuild) is read-only:
  * viewed, analysed and compared, but never placed on a timeline, so it never reaches an export
- * (ADR-0008). Set at import and never changed.
+ *. Set at import and never changed.
  */
 export const MEDIA_ROLES = ['footage', 'reference'] as const;
 export const MediaRoleSchema = z.enum(MEDIA_ROLES);

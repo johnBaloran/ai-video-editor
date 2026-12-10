@@ -1,5 +1,5 @@
 /**
- * Runs the beat tracker in a worker thread (rule 10: heavy work never blocks). The worker's
+ * Runs the beat tracker in a worker thread, so heavy work never blocks. The worker's
  * reply is validated, since anything crossing a thread boundary is untyped.
  */
 import { Worker } from 'node:worker_threads';

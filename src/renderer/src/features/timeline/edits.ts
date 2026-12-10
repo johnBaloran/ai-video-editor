@@ -247,7 +247,7 @@ export function clipsAt(state: SequenceTimeline, frame: number): Clip[] {
   );
 }
 
-// --- filling recipe slots (ADR-0008) ---------------------------------------------------------
+// --- filling recipe slots ---------------------------------------------------------
 
 /** A slot is any range marker. The shortest one containing `frame` (slots don't usually nest). */
 export function slotAt(state: SequenceTimeline, frame: number): Marker | undefined {

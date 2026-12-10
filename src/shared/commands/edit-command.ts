@@ -1,6 +1,6 @@
 /**
- * Edit commands (ADR-0004). Every project mutation is one of these; the same schema will be the
- * basis of the AI tool schema in Phase 7. Add new variants here — the label table below and the
+ * Edit commands. Every project mutation is one of these; the same schema will be the
+ * basis of the AI tool schema later. Add new variants here — the label table below and the
  * handler table in main/project/edit-engine.ts will then fail to compile until they handle them.
  */
 import { z } from 'zod';
@@ -131,7 +131,7 @@ export const RestoreMediaCommandSchema = z
             record: MediaRecordSchema,
             tags: z.array(z.string()).readonly(),
             collectionIds: z.array(z.uuid()).readonly(),
-            /** A reference's measured profile (absent in history written before Phase 3.5). */
+            /** A reference's measured profile (absent in history written before references existed). */
             styleProfile: StyleProfileSchema.nullable().optional(),
             derived: z
               .array(

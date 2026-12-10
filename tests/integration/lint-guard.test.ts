@@ -1,5 +1,5 @@
 /**
- * Guards the type-safety rules themselves (ADR-0007): if someone loosens eslint.config.mjs,
+ * Guards the type-safety rules themselves: if someone loosens eslint.config.mjs,
  * this test fails. Each probe is written next to real source (so path-based boundary rules and
  * typed linting apply), linted, then deleted.
  */

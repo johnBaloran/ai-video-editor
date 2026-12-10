@@ -114,7 +114,7 @@ export function makeFixtures(tools: MediaTools, root: string): Fixtures {
 }
 
 /**
- * A generated "reference reel" with known answers (ADR-0008 tests): 25 fps, 100 frames, shots
+ * A generated "reference reel" with known answers: 25 fps, 100 frames, shots
  * red 20 / test pattern 35 / blue 15 / white 30 (cuts at frames 20, 55, 70), and sound that is
  * a tone for 1 s, silent 1–2 s, then a tone to the end. Long GOP, so cuts aren't on keyframes.
  */

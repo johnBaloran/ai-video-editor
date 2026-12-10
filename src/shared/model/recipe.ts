@@ -1,5 +1,5 @@
 /**
- * Recipes (ADR-0008): a reference's structure as an editable list of slots, measured in beats so
+ * Recipes: a reference's structure as an editable list of slots, measured in beats so
  * it can be laid onto any piece of music. Saved in the project; savable as a template in the app
  * (available in every project).
  */

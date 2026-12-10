@@ -1,5 +1,5 @@
 /**
- * The only code that mutates project state (ADR-0004). Each command is validated, inverted
+ * The only code that mutates project state. Each command is validated, inverted
  * against the current state, applied and recorded in one transaction. Undo and redo re-validate
  * before replaying, so history can never corrupt the project.
  */

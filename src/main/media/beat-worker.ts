@@ -1,4 +1,4 @@
-/** Worker thread: runs the beat tracker off the main thread (rule 10). */
+/** Worker thread: runs the beat tracker off the main thread. */
 import { parentPort } from 'node:worker_threads';
 
 import { analyseBeats } from './beats';

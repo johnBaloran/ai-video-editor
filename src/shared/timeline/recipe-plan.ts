@@ -1,5 +1,5 @@
 /**
- * Lays a recipe onto music (ADR-0008): a new sequence in the recipe's format with the music on
+ * Lays a recipe onto music: a new sequence in the recipe's format with the music on
  * A1 (starting on its first beat) and one range marker per slot, snapped to the beat grid. Pure,
  * so the result can be previewed, unit-tested, and applied as one exact, undoable edit.
  */

@@ -1,5 +1,5 @@
 /**
- * IPC channel registry (docs/ARCHITECTURE.md §3). Every channel is declared once here; main
+ * IPC channel registry. Every channel is declared once here; main
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
@@ -80,7 +80,7 @@ export const INVOKE_CHANNELS = {
     z
       .object({
         mode: z.enum(['files', 'folder']),
-        /** 'reference' imports read-only reference reels (ADR-0008); default footage. */
+        /** 'reference' imports read-only reference reels; default footage. */
         role: MediaRoleSchema.optional(),
       })
       .readonly(),

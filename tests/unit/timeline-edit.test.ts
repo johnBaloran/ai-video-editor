@@ -395,7 +395,7 @@ describe('timeline.place (filling slots)', () => {
   });
 });
 
-describe('references (ADR-0008)', () => {
+describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
       failure(emptySequence(), {

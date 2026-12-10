@@ -15,7 +15,7 @@ export interface MediaFacts {
   readonly rate: Rational;
   /** Whole source units available (frames or samples). */
   readonly length: Frames;
-  /** A read-only reference (ADR-0008): never allowed on a timeline. */
+  /** A read-only reference: never allowed on a timeline. */
   readonly reference: boolean;
 }
 

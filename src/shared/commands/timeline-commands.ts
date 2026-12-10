@@ -1,5 +1,5 @@
 /**
- * Timeline edit commands (ADR-0004). Behaviour is implemented once, as pure functions, in
+ * Timeline edit commands. Behaviour is implemented once, as pure functions, in
  * src/shared/timeline/edit.ts. Commands that create clips or links carry a pool of fresh ids
  * (`newIds`) and use them in a deterministic order, so redo rebuilds identical records.
  */
@@ -62,7 +62,7 @@ export const AddClipsCommandSchema = z
 
 /**
  * Places clips at exact ranges, overwriting what's there — how recipe slots are filled
- * (ADR-0008). Each placement uses the stream its track plays (picture on video tracks), unlinked.
+ *. Each placement uses the stream its track plays (picture on video tracks), unlinked.
  */
 export const PlaceClipsCommandSchema = z
   .object({
@@ -174,7 +174,7 @@ export const UpdateTrackCommandSchema = z
   })
   .readonly();
 
-/** One of the supported project frame rates (MASTER_PROMPT.md §15). */
+/** One of the supported project frame rates . */
 export const SequenceFrameRateSchema = RationalSchema.refine(
   (rate) => Object.values(FRAME_RATES).some((supported) => rationalEquals(rate, supported)),
   'Choose one of the supported frame rates',
@@ -229,7 +229,7 @@ export const RestoreSequenceCommandSchema = z
   .readonly();
 
 /**
- * A whole new sequence built from a recipe (ADR-0008) — planned in main and applied as one edit,
+ * A whole new sequence built from a recipe — planned in main and applied as one edit,
  * carrying every record so redo rebuilds it exactly. Never accepted from the renderer.
  */
 export const GenerateSequenceCommandSchema = z

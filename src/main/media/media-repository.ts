@@ -356,7 +356,7 @@ export function listMediaItems(db: Db): MediaItem[] {
   });
 }
 
-// --- style profiles (reference analysis, ADR-0008) ----------------------------------------
+// --- style profiles (reference analysis) ----------------------------------------
 
 const ProfileRow = z.object({ profile_json: z.string() });
 
@@ -379,7 +379,7 @@ export function getStyleProfile(db: Db, mediaId: string): StyleProfile | undefin
       );
 }
 
-// --- rhythms (beat tracking, ADR-0008) ------------------------------------------------------
+// --- rhythms (beat tracking) ------------------------------------------------------
 
 const RhythmRow = z.object({ rhythm_json: z.string() });
 

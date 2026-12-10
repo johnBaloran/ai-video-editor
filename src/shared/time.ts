@@ -1,5 +1,5 @@
 /**
- * Frame-accurate time (ADR-0002, docs/DATA_MODEL.md#time).
+ * Frame-accurate time.
  *
  * Frame rates are rationals; timeline positions are integer Frames. Float seconds only appear at
  * I/O edges (video element, FFmpeg args) and are produced exclusively by this module.
@@ -21,7 +21,7 @@ export const RationalSchema = z
   })
   .readonly();
 
-/** Supported project frame rates (MASTER_PROMPT.md §15). */
+/** Supported project frame rates . */
 export const FRAME_RATES = {
   '23.976': { num: 24000, den: 1001 },
   '24': { num: 24, den: 1 },

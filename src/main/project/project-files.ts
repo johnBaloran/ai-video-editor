@@ -1,4 +1,4 @@
-/** On-disk layout of a project folder (docs/DATA_MODEL.md#project-folder). */
+/** On-disk layout of a project folder. */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 

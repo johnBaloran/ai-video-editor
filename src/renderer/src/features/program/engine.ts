@@ -1,10 +1,10 @@
 /**
- * Timeline playback engine (ADR-0005). Each track has two media elements: one plays the current
+ * Timeline playback engine. Each track has two media elements: one plays the current
  * clip while the other is pre-rolled to the next, and they swap at the cut. A master clock owns
  * time; elements that drift from it are corrected. The top visible video track is drawn to a
  * canvas; audio comes from audio tracks only (video elements are always muted).
  *
- * Colour (WebGL shader) arrives in Phase 4; for now frames are drawn with 2D canvas drawImage,
+ * A WebGL colour stage will replace this; for now frames are drawn with 2D canvas drawImage,
  * which also applies the clip's display rotation.
  */
 import { mediaUrl } from '../../../../shared/media-urls';
@@ -281,7 +281,7 @@ export class PlaybackEngine {
       return null;
     }
     const proxy = item.derived.proxy;
-    // ADR-0005 rule 5: proxies only where the original may not play well.
+    // Proxies only where the original may not play well.
     return item.proxyRecommended && proxy?.status === 'ready'
       ? mediaUrl('proxy', item.id, proxy.version)
       : mediaUrl('source', item.id);
@@ -433,7 +433,7 @@ export class PlaybackEngine {
     if ((clip?.id ?? null) !== active.clipId) {
       const idle = player.slots[other(player.active)];
       if (idle.clipId !== null && idle.clipId === clip?.id) {
-        // The cut: the pre-rolled slot takes over on this refresh (ADR-0005 rule 2). It is
+        // The cut: the pre-rolled slot takes over on this refresh. It is
         // normally already running from its lead-in.
         if (!idle.running) {
           void idle.element.play().catch(() => undefined);
@@ -562,7 +562,7 @@ export class PlaybackEngine {
     if (source === null) {
       return;
     }
-    // The clip is fitted inside the frame (fill/crop arrives with clip transforms, Phase 4).
+    // The clip is fitted inside the frame (fill/crop will come with clip transforms).
     const clipAspect = source.videoWidth / source.videoHeight;
     const drawWidth = Math.min(boxWidth, boxHeight * clipAspect);
     const drawHeight = drawWidth / clipAspect;

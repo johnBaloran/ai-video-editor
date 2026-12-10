@@ -114,7 +114,7 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
               >
                 <EmptyState
                   title="AI assistant is off"
-                  detail="Optional. Arrives in Phase 6 and needs your own Claude API key."
+                  detail="Coming later — optional, with your own Claude API key."
                 />
               </Panel>
             </div>

@@ -1,5 +1,5 @@
 /**
- * Branded types (docs/TYPESCRIPT.md §3).
+ * Branded types.
  *
  * This is the ONLY module allowed to contain a type assertion. Every brand is created by a
  * constructor here that validates its input first, so a branded value is always valid.
@@ -10,7 +10,7 @@ declare const brandTag: unique symbol;
 export type Brand<T, B extends string> = T & { readonly [brandTag]: B };
 
 function unsafeBrand<T, B extends string>(value: T): Brand<T, B> {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- branding needs one assertion; every caller in this file validates first (ADR-0007)
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- branding needs one assertion; every caller in this file validates first
   return value as Brand<T, B>;
 }
 

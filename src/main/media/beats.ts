@@ -1,5 +1,5 @@
 /**
- * Beat tracking (ADR-0008), pure TypeScript — FFmpeg has no beat detection. Mono PCM in, tempo
+ * Beat tracking, pure TypeScript — FFmpeg has no beat detection. Mono PCM in, tempo
  * and beat times out:
  *   1. Onset strength: spectral flux of a log-magnitude STFT (how much new sound arrives).
  *   2. Tempo: autocorrelation of the onset envelope, weighted towards common tempos.

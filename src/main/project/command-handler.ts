@@ -6,7 +6,7 @@ import type {
 import type { Result } from '../../shared/result';
 import type { Db } from '../db/sqlite';
 
-/** How the edit engine applies one command type (ADR-0004). */
+/** How the edit engine applies one command type. */
 export interface CommandHandler<T extends EditCommandType> {
   /** References, ranges and uniqueness checks against the current state. */
   validate(db: Db, command: EditCommandOf<T>): Result<void>;

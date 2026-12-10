@@ -1,5 +1,5 @@
 /**
- * Reference analysis (ADR-0008): cut points and per-shot colour from one video pass
+ * Reference analysis: cut points and per-shot colour from one video pass
  * (`signalstats` + `scdet`), silences and loudness from one audio pass (`silencedetect` +
  * `ebur128`), each printed per frame by FFmpeg's `metadata` filter and parsed here. Building the
  * profile is a pure function, unit-tested without FFmpeg.

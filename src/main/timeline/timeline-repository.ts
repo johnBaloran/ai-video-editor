@@ -268,7 +268,7 @@ export function usedIds(db: Db, ids: readonly string[]): string[] {
   );
 }
 
-/** New projects (and projects from before Phase 3) get "Sequence 1" with the default tracks. */
+/** New projects (and projects made before sequences existed) get "Sequence 1" with the default tracks. */
 export function ensureDefaultSequence(
   db: Db,
   settings: ProjectSettings,

@@ -1,7 +1,7 @@
 import type { WebContents, WebPreferences } from 'electron';
 
 /**
- * Non-negotiable renderer settings (CLAUDE.md rule 2). Every BrowserWindow must use these.
+ * Non-negotiable renderer settings. Every BrowserWindow must use these.
  * Asserted by tests/unit/security.test.ts and tests/e2e/app.spec.ts.
  */
 export const SECURE_WEB_PREFERENCES = {

@@ -1,5 +1,5 @@
 /**
- * Owns the open project (single source of truth, docs/ARCHITECTURE.md §1). Electron-free so it
+ * Owns the open project (the single source of truth). Electron-free so it
  * can be tested in plain Node; dialogs live in the IPC layer.
  */
 import { randomUUID } from 'node:crypto';
@@ -84,7 +84,7 @@ export class ProjectService {
     return this.current === null ? { sequences: [] } : timelineSnapshot(this.current.db);
   }
 
-  /** The open project's recipes (ADR-0008). */
+  /** The open project's recipes. */
   recipes(): StoredRecipe[] {
     return this.current === null ? [] : listStored(this.current.db, 'recipes');
   }
@@ -168,7 +168,7 @@ export class ProjectService {
           db.close();
           return migrated;
         }
-        // Validates the project record before switching; projects from before Phase 3 get a sequence.
+        // Validates the project record before switching; projects made before sequences existed get one.
         ensureDefaultSequence(db, readProject(db).settings);
       } catch (caught) {
         db.close();

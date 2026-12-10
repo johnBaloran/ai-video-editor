@@ -1,5 +1,5 @@
 /**
- * Style profile: what was measured about one reference reel (ADR-0008). Everything here is
+ * Style profile: what was measured about one reference reel. Everything here is
  * computed locally (FFmpeg + our own code), with no AI. Positions are in the reference's own
  * frames (its frame rate is stored alongside).
  */

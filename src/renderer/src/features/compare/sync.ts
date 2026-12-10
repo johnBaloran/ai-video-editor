@@ -1,5 +1,5 @@
 /**
- * Compare sync (ADR-0008): slot n of a generated sequence (its n-th range marker) matches shot n
+ * Compare sync: slot n of a generated sequence (its n-th range marker) matches shot n
  * of the reference. A playhead p% into a slot shows the reference p% into the matching shot, and
  * during playback the reference runs at shot length ÷ slot length so both cut together. Pure.
  */

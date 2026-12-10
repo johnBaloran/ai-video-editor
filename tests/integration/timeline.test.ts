@@ -399,7 +399,7 @@ describe('sequences', () => {
   });
 });
 
-describe('references (ADR-0008)', () => {
+describe('references', () => {
   it('the edit engine refuses to put a reference on a timeline', async () => {
     await projectWithMedia();
     const target = service.currentTarget();

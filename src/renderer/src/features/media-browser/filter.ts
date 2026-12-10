@@ -35,7 +35,7 @@ function inScope(
   scope: BrowserScope,
   collections: readonly Collection[],
 ): boolean {
-  // References live only in their own scope: they aren't editing material (ADR-0008).
+  // References live only in their own scope: they aren't editing material.
   if (scope.kind === 'references' || item.role === 'reference') {
     return scope.kind === 'references' && item.role === 'reference';
   }

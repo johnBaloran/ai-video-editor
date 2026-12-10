@@ -71,7 +71,7 @@ export interface AppState {
   readonly timelineView: TimelineView;
   /** The sequence shown in the timeline (null: the first one). */
   readonly activeSequenceId: string | null;
-  /** The project's recipes (ADR-0008), mirrored from main. */
+  /** The project's recipes, mirrored from main. */
   readonly recipes: readonly StoredRecipe[];
   /** Recipe dialogs: the library, or one recipe open in the editor. */
   readonly recipeDialog:

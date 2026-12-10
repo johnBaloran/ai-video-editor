@@ -4,7 +4,7 @@
  */
 import type { Migration } from './migrate';
 
-/** project.sqlite inside each project folder (docs/DATA_MODEL.md). */
+/** project.sqlite inside each project folder. */
 export const PROJECT_MIGRATIONS: readonly Migration[] = [
   {
     version: 1,

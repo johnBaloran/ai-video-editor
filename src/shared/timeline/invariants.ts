@@ -1,5 +1,5 @@
 /**
- * Rules every sequence must satisfy after every edit (docs/DATA_MODEL.md "Invariants"). The edit
+ * Rules every sequence must satisfy after every edit. The edit
  * engine rejects any command whose result breaks one, so an invalid timeline is never stored.
  */
 import { toFrames } from '../brand';

@@ -1,5 +1,5 @@
 /**
- * Timeline playback scheduling (ADR-0005), as pure functions: which clip plays on a track at a
+ * Timeline playback scheduling, as pure functions: which clip plays on a track at a
  * frame, where its source should be, and what comes next. Unit-tested without a browser.
  */
 import { toFrames } from '../../../../shared/brand';
@@ -8,7 +8,7 @@ import type { MediaFacts } from '../../../../shared/timeline/media-facts';
 import { convertFrames, framesToSeconds } from '../../../../shared/time';
 import type { Rational } from '../../../../shared/time';
 
-/** ADR-0005 rule 1: start + 0.1 ms before playing (a full first frame), centre when paused. */
+/** Seek to start + 0.1 ms before playing (a full first frame), the frame centre when paused. */
 export type SeekTarget = 'centre' | 'start';
 const START_EPSILON_SECONDS = 0.0001;
 

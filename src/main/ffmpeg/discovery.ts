@@ -1,5 +1,5 @@
 /**
- * Locates ffmpeg/ffprobe (ADR-0006). Apps launched from Finder get a minimal PATH, so common
+ * Locates ffmpeg/ffprobe. Apps launched from Finder get a minimal PATH, so common
  * Homebrew locations are always searched too. Binaries are run with an argument array — never
  * through a shell.
  */

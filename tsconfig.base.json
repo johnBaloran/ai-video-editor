@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "//": "Flags required by docs/TYPESCRIPT.md §1 (ADR-0007). Do not loosen.",
+  "//": "Maximum-strictness compiler flags. Do not loosen.",
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",

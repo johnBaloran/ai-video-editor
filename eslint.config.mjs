@@ -1,4 +1,4 @@
-// Lint rules required by docs/TYPESCRIPT.md §2 (ADR-0007). Do not loosen.
+// Maximum-strictness lint rules. Do not loosen: tests/integration/lint-guard.test.ts fails if you do.
 import js from '@eslint/js';
 import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import reactHooks from 'eslint-plugin-react-hooks';
@@ -82,7 +82,7 @@ export default defineConfig([
     rules: { '@typescript-eslint/explicit-module-boundary-types': 'off' },
   },
 
-  // --- Process boundaries (docs/ARCHITECTURE.md §2) ---
+  // --- Process boundaries ---
   {
     files: ['src/shared/**/*.ts'],
     rules: restrict(

@@ -1,5 +1,5 @@
 /**
- * Typed IPC handler registration (docs/ARCHITECTURE.md §3). Requests are validated against the
+ * Typed IPC handler registration. Requests are validated against the
  * shared registry before any handler runs; handlers return Result values; thrown errors are
  * converted to AppError so no stack trace ever reaches the renderer.
  */

@@ -127,7 +127,7 @@ describe('AppStore', () => {
   });
 });
 
-describe('Phase 3.5 migrations', () => {
+describe('reference and recipe migrations', () => {
   it('v6 rebuilds derived_assets without losing rows, and allows the analysis kind', () => {
     const db = new DatabaseSync(':memory:');
     db.exec('PRAGMA foreign_keys = ON');

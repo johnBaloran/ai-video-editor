@@ -6,4 +6,3 @@ playwright-report/
 test-results/
 package-lock.json
 LICENSE
-MASTER_PROMPT.md

@@ -1,5 +1,5 @@
 /**
- * Background job queue (docs/ARCHITECTURE.md §7). Per-kind concurrency limits keep a 16GB Mac
+ * Background job queue. Per-kind concurrency limits keep a 16GB Mac
  * responsive; every job is cancellable and reports progress.
  */
 import { randomUUID } from 'node:crypto';

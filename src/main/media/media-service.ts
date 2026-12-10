@@ -591,7 +591,7 @@ export class MediaService {
   }
 
   /**
-   * Measures a reference (ADR-0008): one video pass for cuts and colour, one audio pass for
+   * Measures a reference: one video pass for cuts and colour, one audio pass for
    * silences and loudness, then a contact sheet of each shot's middle frame (the asset's file).
    */
   private async analyse(

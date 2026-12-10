@@ -1,6 +1,6 @@
 /**
  * Source viewer: plays one media item (original or proxy) with frame-accurate stepping.
- * Positions are integer frames at the clip's own rate (ADR-0002); seconds only touch the
+ * Positions are integer frames at the clip's own rate; seconds only touch the
  * <video> element, always via the shared time module.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';

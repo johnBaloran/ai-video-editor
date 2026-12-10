@@ -1,6 +1,6 @@
 import type { AppError } from './errors';
 
-/** Expected failures are values, not exceptions (docs/TYPESCRIPT.md §3). */
+/** Expected failures are values, not exceptions. */
 export type Result<T, E = AppError> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 

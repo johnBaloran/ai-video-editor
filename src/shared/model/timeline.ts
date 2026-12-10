@@ -1,5 +1,5 @@
 /**
- * Timeline model (docs/DATA_MODEL.md). Positions and durations are integer Frames at the
+ * Timeline model. Positions and durations are integer Frames at the
  * sequence rate; a clip's `sourceIn` is in source units — frames at the media's own rate, or
  * samples for audio-only media (see `sourceRate` in src/shared/timeline/media-facts.ts).
  */
