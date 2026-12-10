@@ -36,6 +36,13 @@ test('drag media to the timeline → split at playhead → undo/redo → ripple 
     .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
   await expect(clips).toHaveCount(2);
   await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toBeVisible();
+  // The media browser now marks the clip as used (and the unused one isn't).
+  await expect(
+    page.getByRole('option', { name: 'DJI_0001.MP4' }).getByTestId('used-badge'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('option', { name: 'ambience.wav' }).getByTestId('used-badge'),
+  ).toHaveCount(0);
   await expect(timeline.getByRole('button', { name: 'Audio clip DJI_0001.MP4' })).toBeVisible();
 
   // Put the playhead 30 frames in (2 px per frame) and split both linked clips there.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import { CollectionNameSchema, TagSchema } from '../../../../shared/model/media';
@@ -16,6 +16,7 @@ import {
 import { applyEdit, relinkMedia, removeMedia } from '../../state/actions';
 import { call, notify, useAppState } from '../../state/store';
 import { ReferenceAnalysis } from './ReferenceAnalysis';
+import { usage } from '../media-browser/filter';
 
 function Row({
   label,
@@ -81,6 +82,8 @@ function SingleMedia({
   readonly collections: readonly Collection[];
 }): ReactElement {
   const { video, audio } = item.info;
+  const sequences = useAppState((state) => state.timeline.sequences);
+  const usedIn = useMemo(() => usage(sequences).get(item.id) ?? [], [sequences, item.id]);
   const proxy = item.derived.proxy;
   return (
     <div className="text-xs">
@@ -161,6 +164,7 @@ function SingleMedia({
               )}
             </Row>
           )}
+          <Row label="Used in">{usedIn.length === 0 ? 'Not used yet' : usedIn.join(', ')}</Row>
           <Row label="File size">{formatBytes(item.sizeBytes)}</Row>
           <Row label="Recorded">{formatDate(item.recordedAt)}</Row>
           <Row label="Location">

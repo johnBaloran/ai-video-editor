@@ -12,6 +12,8 @@ interface MediaTileProps {
   readonly width: number;
   readonly onSelect: (event: MouseEvent) => void;
   readonly onOpen: () => void;
+  /** How many sequences use this item. */
+  readonly usedIn: number;
   readonly dragProps: {
     readonly draggable: boolean;
     readonly onDragStart: (event: DragEvent) => void;
@@ -47,6 +49,7 @@ export function MediaTile({
   onSelect,
   onOpen,
   dragProps,
+  usedIn,
 }: MediaTileProps): ReactElement {
   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const thumbnail = item.derived.thumbnail;
@@ -128,11 +131,20 @@ export function MediaTile({
             ★
           </span>
         ) : null}
-        {item.derived.proxy?.status === 'ready' ? (
-          <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] text-neutral-300">
-            PROXY
-          </span>
-        ) : null}
+        <span className="absolute bottom-1 left-1 flex gap-1">
+          {item.derived.proxy?.status === 'ready' ? (
+            <span className="rounded bg-black/70 px-1 text-[10px] text-neutral-300">PROXY</span>
+          ) : null}
+          {usedIn > 0 ? (
+            <span
+              className="rounded bg-emerald-700/90 px-1 text-[10px] text-white"
+              title={`Used in ${String(usedIn)} sequence${usedIn === 1 ? '' : 's'}`}
+              data-testid="used-badge"
+            >
+              USED {usedIn > 1 ? `×${String(usedIn)}` : ''}
+            </span>
+          ) : null}
+        </span>
         <span className="absolute right-1 bottom-1 rounded bg-black/70 px-1 font-mono text-[10px] text-neutral-200 tabular-nums">
           {formatDuration(item.info.durationUs)}
         </span>

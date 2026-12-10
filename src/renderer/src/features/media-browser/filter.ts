@@ -1,5 +1,6 @@
 /** Pure search/filter/sort for the media browser (unit-tested in tests/unit/media-filter.test.ts). */
 import type { Collection, MediaItem } from '../../../../shared/model/media';
+import type { SequenceTimeline } from '../../../../shared/model/timeline';
 
 export type BrowserScope =
   | { readonly kind: 'all' }
@@ -186,4 +187,15 @@ export function valueToScope(value: string): BrowserScope {
     default:
       return { kind: 'all' };
   }
+}
+
+/** For each media item, the names of the sequences that use it (any clip, any track). */
+export function usage(sequences: readonly SequenceTimeline[]): Map<string, string[]> {
+  const used = new Map<string, string[]>();
+  for (const { sequence, clips } of sequences) {
+    for (const mediaId of new Set(clips.map((clip) => clip.mediaId))) {
+      used.set(mediaId, [...(used.get(mediaId) ?? []), sequence.name]);
+    }
+  }
+  return used;
 }

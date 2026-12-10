@@ -1,9 +1,12 @@
+import { toFrames } from '../../src/shared/brand';
+import type { SequenceTimeline } from '../../src/shared/model/timeline';
 import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_BROWSER_STATE,
   folders,
   importsAsReference,
+  usage,
   nextSelection,
   scopeToValue,
   valueToScope,
@@ -143,5 +146,37 @@ describe('nextSelection', () => {
   it('selects a range with ⇧ from the last selected item', () => {
     expect(nextSelection(['b'], ids, 'd', { toggle: false, range: true })).toEqual(['b', 'c', 'd']);
     expect(nextSelection(['d'], ids, 'b', { toggle: false, range: true })).toEqual(['b', 'c', 'd']);
+  });
+});
+
+describe('usage', () => {
+  const sequence = (name: string, mediaIds: string[]): SequenceTimeline => ({
+    sequence: {
+      id: '00000000-0000-4000-8000-000000000001',
+      name,
+      frameRate: { num: 30, den: 1 },
+      width: 1920,
+      height: 1080,
+      sampleRate: 48_000,
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+    tracks: [],
+    clips: mediaIds.map((mediaId, index) => ({
+      id: `00000000-0000-4000-8000-${String(100 + index).padStart(12, '0')}`,
+      trackId: '00000000-0000-4000-8000-000000000002',
+      mediaId,
+      start: toFrames(index * 10),
+      duration: toFrames(10),
+      sourceIn: toFrames(0),
+      linkId: null,
+    })),
+    markers: [],
+  });
+
+  it('lists the sequences that use each item, once per sequence', () => {
+    const uses = usage([sequence('Main', ['a', 'a', 'b']), sequence('Reel', ['a'])]);
+    expect(uses.get('a')).toEqual(['Main', 'Reel']);
+    expect(uses.get('b')).toEqual(['Main']);
+    expect(uses.get('c')).toBeUndefined();
   });
 });

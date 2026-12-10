@@ -19,6 +19,7 @@ import { LIST_ROW_HEIGHT, TILE_MIN_WIDTH } from './constants';
 import {
   folders,
   importsAsReference,
+  usage,
   nextSelection,
   scopeToValue,
   SORT_KEYS,
@@ -57,6 +58,8 @@ export function MediaBrowser(): ReactElement {
   );
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const selected = useMemo(() => new Set(selection), [selection]);
+  const sequences = useAppState((state) => state.timeline.sequences);
+  const uses = useMemo(() => usage(sequences), [sequences]);
   /** Dragging a selected item drags the whole selection (to the timeline). */
   const references = useMemo(
     () => new Set(library.media.filter((item) => item.role === 'reference').map((item) => item.id)),
@@ -262,6 +265,7 @@ export function MediaBrowser(): ReactElement {
           onSelect={select}
           onOpen={open}
           dragProps={dragProps}
+          uses={uses}
         />
       ) : (
         <MediaList
@@ -270,6 +274,7 @@ export function MediaBrowser(): ReactElement {
           onSelect={select}
           onOpen={open}
           dragProps={dragProps}
+          uses={uses}
         />
       )}
     </div>
@@ -284,13 +289,22 @@ interface DragProps {
 
 interface ViewProps {
   readonly dragProps: (id: string) => DragProps;
+  /** Sequence names using each item. */
+  readonly uses: ReadonlyMap<string, readonly string[]>;
   readonly items: readonly MediaItem[];
   readonly selected: ReadonlySet<string>;
   readonly onSelect: (id: string, event: MouseEvent) => void;
   readonly onOpen: (id: string) => void;
 }
 
-function MediaGrid({ items, selected, onSelect, onOpen, dragProps }: ViewProps): ReactElement {
+function MediaGrid({
+  items,
+  selected,
+  onSelect,
+  onOpen,
+  dragProps,
+  uses,
+}: ViewProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(scrollRef);
   const columns = Math.max(1, Math.floor((width - 8) / TILE_MIN_WIDTH));
@@ -334,6 +348,7 @@ function MediaGrid({ items, selected, onSelect, onOpen, dragProps }: ViewProps):
                   <MediaTile
                     key={item.id}
                     item={item}
+                    usedIn={uses.get(item.id)?.length ?? 0}
                     width={tileWidth}
                     selected={selected.has(item.id)}
                     onSelect={(event) => {
@@ -352,9 +367,16 @@ function MediaGrid({ items, selected, onSelect, onOpen, dragProps }: ViewProps):
   );
 }
 
-const LIST_COLUMNS = 'grid-cols-[minmax(8rem,1fr)_3.5rem_5.5rem_3rem_5.5rem_4rem_8rem]';
+const LIST_COLUMNS = 'grid-cols-[minmax(8rem,1fr)_3.5rem_5.5rem_3rem_5.5rem_4rem_3rem_8rem]';
 
-function MediaList({ items, selected, onSelect, onOpen, dragProps }: ViewProps): ReactElement {
+function MediaList({
+  items,
+  selected,
+  onSelect,
+  onOpen,
+  dragProps,
+  uses,
+}: ViewProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line react-hooks/incompatible-library -- advisory for the React Compiler, which this app doesn't use
   const virtualizer = useVirtualizer({
@@ -368,7 +390,7 @@ function MediaList({ items, selected, onSelect, onOpen, dragProps }: ViewProps):
     <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
       <div
         className={`grid ${LIST_COLUMNS} shrink-0 gap-2 border-b border-neutral-800 px-2 py-1 text-[10px] font-semibold tracking-wide text-neutral-500 uppercase`}
-        style={{ minWidth: 560 }}
+        style={{ minWidth: 600 }}
       >
         <span>Name</span>
         <span>Length</span>
@@ -376,6 +398,7 @@ function MediaList({ items, selected, onSelect, onOpen, dragProps }: ViewProps):
         <span>FPS</span>
         <span>Codec</span>
         <span>Size</span>
+        <span title="Sequences using it">Used</span>
         <span>Recorded</span>
       </div>
       <div
@@ -424,6 +447,12 @@ function MediaList({ items, selected, onSelect, onOpen, dragProps }: ViewProps):
                 </span>
                 <span className="truncate">{formatCodec(item)}</span>
                 <span className="tabular-nums">{formatBytes(item.sizeBytes)}</span>
+                <span
+                  className="tabular-nums"
+                  title={(uses.get(item.id) ?? ['Not used in any sequence']).join(', ')}
+                >
+                  {uses.get(item.id)?.length ?? '—'}
+                </span>
                 <span className="truncate">{formatDate(item.recordedAt)}</span>
               </div>
             );
