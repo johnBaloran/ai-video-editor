@@ -375,6 +375,13 @@ export function createInvokeHandlers({
           : ok({ size: lut.size, values: Array.from(lut.data) }),
       );
     },
+    'textStyles:list': () => Promise.resolve(ok(appStore.textStyles())),
+    'textStyles:save': (request) =>
+      Promise.resolve(ok(appStore.saveTextStyle(request.name, request.style))),
+    'textStyles:delete': (request) => {
+      appStore.deleteTextStyle(request.id);
+      return Promise.resolve(ok(null));
+    },
     'grades:list': () => Promise.resolve(ok(appStore.gradePresets())),
     'grades:save': (request) =>
       Promise.resolve(ok(appStore.saveGradePreset(request.name, request.colour))),

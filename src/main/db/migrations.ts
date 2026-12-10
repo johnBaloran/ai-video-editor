@@ -372,4 +372,16 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 4,
+    name: 'text styles',
+    sql: `
+      CREATE TABLE text_styles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        style_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

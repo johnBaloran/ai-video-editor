@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
 import { toFrames } from '../../../../shared/brand';
 import { TEXT_ANIMATIONS_IN, TEXT_ANIMATIONS_OUT } from '../../../../shared/model/timeline';
 import type { TextItem, TextStyle } from '../../../../shared/model/timeline';
 import { FONTS, TEXT_STYLES } from '../../../../shared/text/styles';
+import type { SavedTextStyle } from '../../../../shared/text/styles';
+import { call, inform } from '../../state/store';
 import { sendTimelineCommand } from '../timeline/run-action';
 
 const field =
@@ -26,6 +29,15 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
     send({ ...item, style: { ...item.style, ...changes } });
   };
   const s = item.style;
+  const [saved, setSaved] = useState<readonly SavedTextStyle[]>([]);
+  const [naming, setNaming] = useState<string | null>(null);
+  useEffect(() => {
+    void call('textStyles:list', {}).then((result) => {
+      if (result.ok) {
+        setSaved(result.value);
+      }
+    });
+  }, []);
   return (
     <div className="p-3" data-testid="text-inspector">
       <p className="mb-2 text-sm text-neutral-100">Text</p>
@@ -50,20 +62,104 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
           className={field}
           value=""
           onChange={(event) => {
-            const preset = TEXT_STYLES.find((candidate) => candidate.id === event.target.value);
+            const value = event.target.value;
+            const preset =
+              TEXT_STYLES.find((candidate) => candidate.id === value)?.style ??
+              saved.find((candidate) => `saved:${candidate.id}` === value)?.style;
             if (preset !== undefined) {
-              send({ ...item, style: preset.style });
+              send({ ...item, style: preset });
             }
           }}
         >
           <option value="">Apply a style…</option>
-          {TEXT_STYLES.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name}
-            </option>
-          ))}
+          <optgroup label="Built in">
+            {TEXT_STYLES.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+          </optgroup>
+          {saved.length > 0 ? (
+            <optgroup label="Your styles">
+              {saved.map((style) => (
+                <option key={style.id} value={`saved:${style.id}`}>
+                  {style.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
+        <button
+          type="button"
+          className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+          title="Save this look to reuse in any project — e.g. after matching a reference's titles"
+          onClick={() => {
+            setNaming('');
+          }}
+        >
+          Save style…
+        </button>
       </label>
+      {naming === null ? null : (
+        <form
+          className="flex gap-2 py-0.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = naming.trim();
+            if (name === '') {
+              return;
+            }
+            void call('textStyles:save', { name, style: item.style }).then((result) => {
+              if (result.ok) {
+                setSaved([...saved, result.value]);
+                setNaming(null);
+                inform(`Saved the text style “${result.value.name}”.`);
+              }
+            });
+          }}
+        >
+          <input
+            aria-label="Style name"
+            autoFocus
+            maxLength={60}
+            className={`${field} min-w-0 flex-1`}
+            placeholder="e.g. Forest titles"
+            value={naming}
+            onChange={(event) => {
+              setNaming(event.target.value);
+            }}
+          />
+          <button type="submit" className={`${field} hover:bg-neutral-800`}>
+            Save
+          </button>
+        </form>
+      )}
+      {saved.length > 0 ? (
+        <details className="py-0.5 text-xs text-neutral-500">
+          <summary className="cursor-pointer">Manage your styles</summary>
+          <ul>
+            {saved.map((style) => (
+              <li key={style.id} className="flex items-center justify-between py-0.5">
+                <span className="truncate text-neutral-300">{style.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Delete style ${style.name}`}
+                  className="px-1 text-neutral-500 hover:text-white"
+                  onClick={() => {
+                    void call('textStyles:delete', { id: style.id }).then((result) => {
+                      if (result.ok) {
+                        setSaved(saved.filter((other) => other.id !== style.id));
+                      }
+                    });
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <label className={row}>
         Font
         <select

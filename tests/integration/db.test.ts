@@ -10,6 +10,7 @@ import { checkSupportedVersion, latestVersion, migrate } from '../../src/main/db
 import type { Migration } from '../../src/main/db/migrate';
 import { APP_MIGRATIONS, PROJECT_MIGRATIONS } from '../../src/main/db/migrations';
 import { NEUTRAL_COLOUR } from '../../src/shared/colour/grade';
+import { DEFAULT_TEXT_STYLE } from '../../src/shared/text/styles';
 import { getUserVersion, transaction } from '../../src/main/db/sqlite';
 
 const temp = mkdtempSync(join(tmpdir(), 'ave-db-'));
@@ -158,6 +159,23 @@ describe('reference and recipe migrations', () => {
     db.prepare("DELETE FROM media WHERE id = 'm1'").run();
     expect(db.prepare('SELECT COUNT(*) AS n FROM derived_assets').get()).toEqual({ n: 0 });
     db.close();
+  });
+
+  it('app v4 keeps saved text styles across a reopen', () => {
+    const path = join(temp, 'styles-app.sqlite');
+    const first = AppStore.open(path);
+    const saved = first.saveTextStyle(
+      ' Forest titles ',
+      DEFAULT_TEXT_STYLE,
+      new Date('2026-12-10T12:00:00Z'),
+    );
+    expect(saved.name).toBe('Forest titles');
+    first.close();
+    const second = AppStore.open(path);
+    expect(second.textStyles()).toEqual([saved]);
+    second.deleteTextStyle(saved.id);
+    expect(second.textStyles()).toEqual([]);
+    second.close();
   });
 
   it('v12 rebuilds media for images without cascading away its tags, clips or caches', () => {

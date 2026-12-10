@@ -11,6 +11,9 @@ import { z } from 'zod';
 import { ColourParamsSchema } from '../shared/colour/grade';
 import type { ColourParams } from '../shared/colour/grade';
 import type { GradePreset } from '../shared/colour/looks';
+import { TextStyleSchema } from '../shared/model/timeline';
+import type { TextStyle } from '../shared/model/timeline';
+import type { SavedTextStyle } from '../shared/text/styles';
 import type { RecentProject } from '../shared/model/project';
 import { DEFAULT_APP_SETTINGS, ProxyHeightSchema } from '../shared/settings';
 import type { AppSettings, AppSettingsUpdate } from '../shared/settings';
@@ -29,6 +32,13 @@ const RecentRow = z.object({
 });
 
 const PreferenceRow = z.object({ value_json: z.string() });
+
+const StyleRow = z.object({
+  id: z.string(),
+  name: z.string(),
+  style_json: z.string(),
+  created_at: z.string(),
+});
 
 const PresetRow = z.object({
   id: z.string(),
@@ -78,6 +88,39 @@ export class AppStore {
 
   deleteTemplate(id: string): void {
     deleteStored(this.db, 'templates', id);
+  }
+
+  /** Saved text styles: kept app-wide, oldest first. */
+  textStyles(): SavedTextStyle[] {
+    return this.db
+      .prepare('SELECT id, name, style_json, created_at FROM text_styles ORDER BY created_at, id')
+      .all()
+      .map((raw) => {
+        const row = parseRow(StyleRow, raw, 'text style');
+        return {
+          id: row.id,
+          name: row.name,
+          style: parseJsonColumn(TextStyleSchema, row.style_json, 'text style'),
+          createdAt: row.created_at,
+        };
+      });
+  }
+
+  saveTextStyle(name: string, style: TextStyle, now: Date = new Date()): SavedTextStyle {
+    const saved: SavedTextStyle = {
+      id: randomUUID(),
+      name: name.trim(),
+      style,
+      createdAt: now.toISOString(),
+    };
+    this.db
+      .prepare('INSERT INTO text_styles (id, name, style_json, created_at) VALUES (?, ?, ?, ?)')
+      .run(saved.id, saved.name, JSON.stringify(style), saved.createdAt);
+    return saved;
+  }
+
+  deleteTextStyle(id: string): void {
+    this.db.prepare('DELETE FROM text_styles WHERE id = ?').run(id);
   }
 
   /** Saved grades: kept app-wide, newest last. */

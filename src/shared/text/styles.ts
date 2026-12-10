@@ -1,4 +1,7 @@
-/** Fonts that ship with macOS, and the built-in text styles. */
+/** Fonts that ship with macOS, the built-in text styles, and styles the user saves. */
+import { z } from 'zod';
+
+import { TextStyleSchema } from '../model/timeline';
 import type { TextStyle } from '../model/timeline';
 
 export const FONTS = [
@@ -83,3 +86,14 @@ export const TEXT_STYLES: readonly TextStylePreset[] = [
 ];
 
 export const DEFAULT_TEXT_STYLE: TextStyle = TEXT_STYLES[0]?.style ?? base;
+
+/** A text style the user saved by name (app-wide, so every project has it). */
+export const SavedTextStyleSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().trim().min(1).max(60),
+    style: TextStyleSchema,
+    createdAt: z.iso.datetime(),
+  })
+  .readonly();
+export type SavedTextStyle = z.infer<typeof SavedTextStyleSchema>;

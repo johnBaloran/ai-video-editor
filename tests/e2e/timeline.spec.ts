@@ -1465,6 +1465,17 @@ test('text: add a title, style it, import captions, and export it as the preview
     .getByRole('combobox', { name: 'Text style' })
     .selectOption({ label: 'Bold reel' });
   await expect(inspector.getByRole('combobox', { name: 'Font' })).toHaveValue('Impact');
+  // Save it as a style, switch to another, and bring it back from "Your styles".
+  await inspector.getByRole('button', { name: 'Save style…' }).click();
+  await inspector.getByLabel('Style name').fill('Woods titles');
+  await inspector.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved the text style “Woods titles”.')).toBeVisible();
+  await inspector.getByRole('combobox', { name: 'Text style' }).selectOption({ label: 'Minimal' });
+  await expect(inspector.getByRole('combobox', { name: 'Font' })).toHaveValue('Avenir Next');
+  await inspector
+    .getByRole('combobox', { name: 'Text style' })
+    .selectOption({ label: 'Woods titles' });
+  await expect(inspector.getByRole('combobox', { name: 'Font' })).toHaveValue('Impact');
   // Past the fade-in, the title's white letters are in the middle of the frame.
   await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
   const canvas = page.getByTestId('program-canvas');

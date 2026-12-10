@@ -9,6 +9,7 @@ import { ColourParamsSchema } from './colour/grade';
 import { GradePresetSchema, PresetNameSchema } from './colour/looks';
 import { LookStatsSchema } from './colour/look-match';
 import { LutInfoSchema } from './colour/luts';
+import { SavedTextStyleSchema } from './text/styles';
 import { ExportSettingsSchema, TextFramesSchema } from './export/settings';
 
 import { UserEditCommandSchema } from './commands/edit-command';
@@ -20,7 +21,7 @@ import { RecipeSchema, StoredRecipeSchema } from './model/recipe';
 import { RhythmSchema } from './model/rhythm';
 import { StyleProfileSchema } from './model/style-profile';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
-import { TimelineSnapshotSchema } from './model/timeline';
+import { TimelineSnapshotSchema, TextStyleSchema } from './model/timeline';
 import { AppSettingsSchema, AppSettingsUpdateSchema } from './settings';
 
 const Empty = z.object({}).strict().readonly();
@@ -174,6 +175,13 @@ export const INVOKE_CHANNELS = {
   ),
   /** Shows the last finished export in Finder. */
   'export:revealLast': channel(Empty, Nothing),
+  /** Saved text styles, available in every project. */
+  'textStyles:list': channel(Empty, z.array(SavedTextStyleSchema).readonly()),
+  'textStyles:save': channel(
+    z.object({ name: z.string().trim().min(1).max(60), style: TextStyleSchema }).readonly(),
+    SavedTextStyleSchema,
+  ),
+  'textStyles:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
   /** Saved grades, available in every project. */
   'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),
   'grades:save': channel(
