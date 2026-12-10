@@ -5,6 +5,7 @@ import type { IpcMainInvokeEvent, MessageBoxOptions, OpenDialogOptions } from 'e
 
 import { APP_NAME } from '../../shared/app-info';
 import { appError } from '../../shared/errors';
+import { recipeFromProfile } from '../../shared/model/recipe';
 import { err, ok } from '../../shared/result';
 import type { AppStore } from '../app-store';
 import type { FfmpegTools } from '../ffmpeg/tools';
@@ -221,6 +222,27 @@ export function createInvokeHandlers({
     'media:checkMissing': async () => ok(await media.checkMissing()),
     'media:styleProfile': (request) => Promise.resolve(ok(media.styleProfile(request.mediaId))),
     'media:rhythm': (request) => Promise.resolve(ok(media.rhythm(request.mediaId))),
+    'recipes:list': () => Promise.resolve(ok(projects.recipes())),
+    'recipes:fromReference': async (request) => {
+      const item = media.library().media.find((candidate) => candidate.id === request.mediaId);
+      const profile = media.styleProfile(request.mediaId);
+      if (item?.role !== 'reference' || profile === null) {
+        return err(appError('VALIDATION', 'Analyse a reference before making a recipe from it'));
+      }
+      const name = item.fileName.replace(/\.[^.]+$/, '');
+      const recipe = recipeFromProfile(name, profile, media.rhythm(request.mediaId));
+      const applied = await projects.applyEdit(
+        { type: 'recipe.create', recipeId: request.recipeId, recipe },
+        'user',
+      );
+      return applied.ok ? ok({ recipeId: request.recipeId }) : applied;
+    },
+    'templates:list': () => Promise.resolve(ok(appStore.templates())),
+    'templates:save': (request) => Promise.resolve(ok(appStore.saveTemplate(request.recipe))),
+    'templates:delete': (request) => {
+      appStore.deleteTemplate(request.id);
+      return Promise.resolve(ok(null));
+    },
     'media:detectBeats': (request) => {
       const started = media.detectBeats(request.mediaIds);
       return Promise.resolve(started.ok ? ok(null) : started);

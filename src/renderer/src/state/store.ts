@@ -9,6 +9,7 @@ import type { InvokeChannel, InvokeRequest, InvokeResponse } from '../../../shar
 import type { ImportReport, JobSummary } from '../../../shared/jobs';
 import type { LibrarySnapshot } from '../../../shared/model/media';
 import type { ProjectSnapshot } from '../../../shared/model/project';
+import type { StoredRecipe } from '../../../shared/model/recipe';
 import type { SequenceTimeline, TimelineSnapshot } from '../../../shared/model/timeline';
 import type { Result } from '../../../shared/result';
 import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
@@ -70,6 +71,11 @@ export interface AppState {
   readonly timelineView: TimelineView;
   /** The sequence shown in the timeline (null: the first one). */
   readonly activeSequenceId: string | null;
+  /** The project's recipes (ADR-0008), mirrored from main. */
+  readonly recipes: readonly StoredRecipe[];
+  /** Recipe dialogs: the library, or one recipe open in the editor. */
+  readonly recipeDialog:
+    { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
 }
 
 const EMPTY_LIBRARY: LibrarySnapshot = { media: [], collections: [] };
@@ -90,6 +96,8 @@ let state: AppState = {
   browser: DEFAULT_BROWSER_STATE,
   timelineView: DEFAULT_TIMELINE_VIEW,
   activeSequenceId: null,
+  recipes: [],
+  recipeDialog: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -133,6 +141,8 @@ export function setProject(project: ProjectSnapshot | null): void {
             browser: DEFAULT_BROWSER_STATE,
             timelineView: DEFAULT_TIMELINE_VIEW,
             activeSequenceId: null,
+            recipes: [],
+            recipeDialog: null,
           }
         : {}),
     };
@@ -201,6 +211,14 @@ export function updateTimelineView(update: Partial<TimelineView>): void {
           ? 'clips'
           : previous.inspectorTarget,
   }));
+}
+
+export function setRecipes(recipes: readonly StoredRecipe[]): void {
+  setState((previous) => ({ ...previous, recipes }));
+}
+
+export function setRecipeDialog(recipeDialog: AppState['recipeDialog']): void {
+  setState((previous) => ({ ...previous, recipeDialog }));
 }
 
 export function setJobs(jobs: readonly JobSummary[]): void {
@@ -315,6 +333,7 @@ export function connectMirror(): () => void {
     }),
     window.api.on('library:changed', setLibrary),
     window.api.on('timeline:changed', setTimeline),
+    window.api.on('recipes:changed', setRecipes),
     window.api.on('jobs:changed', setJobs),
     window.api.on('media:importFinished', (report) => {
       (report.failed.length > 0 ? pushNotice.bind(null, 'error') : inform)(describeImport(report));
@@ -330,6 +349,10 @@ export function connectMirror(): () => void {
       const timeline = await call('timeline:get', {});
       if (timeline.ok) {
         setTimeline(timeline.value);
+      }
+      const recipes = await call('recipes:list', {});
+      if (recipes.ok) {
+        setRecipes(recipes.value);
       }
     }
   });

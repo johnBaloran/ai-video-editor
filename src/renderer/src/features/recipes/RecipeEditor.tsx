@@ -1,0 +1,270 @@
+import { useState } from 'react';
+import type { ReactElement } from 'react';
+
+import { RecipeSchema, slotSeconds } from '../../../../shared/model/recipe';
+import type { Recipe, RecipeSlot, StoredRecipe } from '../../../../shared/model/recipe';
+import { applyEdit } from '../../state/actions';
+import { call, inform, setRecipeDialog } from '../../state/store';
+
+const field =
+  'rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-100';
+
+function colourOf(slot: RecipeSlot): string {
+  const c = slot.colour;
+  return c === null
+    ? 'transparent'
+    : `rgb(${String(Math.round(c.r * 255))} ${String(Math.round(c.g * 255))} ${String(Math.round(c.b * 255))})`;
+}
+
+/**
+ * Edits one recipe: the slots a generated sequence will have. Changes stay in a draft until
+ * Save, which is one undoable edit.
+ */
+export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): ReactElement {
+  const [draft, setDraft] = useState<Recipe>(stored.recipe);
+  const valid = RecipeSchema.safeParse(draft);
+  const changed = JSON.stringify(draft) !== JSON.stringify(stored.recipe);
+  const bpm = draft.sourceBpm;
+  const totalBeats = draft.slots.reduce((sum, slot) => sum + (slot.beats ?? 0), 0);
+  const totalSeconds = draft.slots.reduce((sum, slot) => sum + slotSeconds(slot, bpm), 0);
+
+  const setSlot = (index: number, change: Partial<RecipeSlot>): void => {
+    setDraft({
+      ...draft,
+      slots: draft.slots.map((slot, i) => (i === index ? { ...slot, ...change } : slot)),
+    });
+  };
+  const move = (index: number, by: -1 | 1): void => {
+    const slots = [...draft.slots];
+    const [slot] = slots.splice(index, 1);
+    if (slot !== undefined) {
+      slots.splice(index + by, 0, slot);
+      setDraft({ ...draft, slots });
+    }
+  };
+  const close = (): void => {
+    setRecipeDialog(null);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Recipe"
+        className="flex max-h-[85vh] w-[720px] flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl"
+      >
+        <div className="flex items-center gap-2 border-b border-neutral-800 p-3">
+          <input
+            aria-label="Recipe name"
+            className={`${field} flex-1 text-sm`}
+            value={draft.name}
+            onChange={(event) => {
+              setDraft({ ...draft, name: event.target.value });
+            }}
+          />
+          <span className="text-xs text-neutral-500">
+            {draft.width}×{draft.height}
+            {bpm === null ? '' : ` · reference ${bpm.toFixed(1)} BPM`}
+          </span>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-auto p-3">
+          <table className="w-full text-xs">
+            <thead className="text-left text-neutral-500">
+              <tr>
+                <th className="w-8 pb-1">#</th>
+                <th className="w-24 pb-1">Beats</th>
+                <th className="w-20 pb-1">Seconds</th>
+                <th className="pb-1">Note (what goes here)</th>
+                <th className="w-28 pb-1" />
+              </tr>
+            </thead>
+            <tbody>
+              {draft.slots.map((slot, index) => (
+                <tr key={index} className="border-t border-neutral-800" data-testid="recipe-slot">
+                  <td className="py-1">
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-3 w-3 rounded-sm border border-neutral-700"
+                        style={{ backgroundColor: colourOf(slot) }}
+                        title="The reference shot's average colour"
+                      />
+                      {index + 1}
+                    </span>
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      aria-label={`Slot ${String(index + 1)} beats`}
+                      step={0.5}
+                      min={0.5}
+                      className={`${field} w-20`}
+                      value={slot.beats ?? ''}
+                      placeholder="—"
+                      onChange={(event) => {
+                        const value = event.target.value === '' ? null : Number(event.target.value);
+                        setSlot(index, { beats: value });
+                      }}
+                    />
+                  </td>
+                  <td className="font-mono text-neutral-400">
+                    {slotSeconds(slot, bpm).toFixed(2)}
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Slot ${String(index + 1)} note`}
+                      className={`${field} w-full`}
+                      value={slot.note}
+                      placeholder="e.g. wide shot, on the drop"
+                      onChange={(event) => {
+                        setSlot(index, { note: event.target.value });
+                      }}
+                    />
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      aria-label={`Move slot ${String(index + 1)} up`}
+                      disabled={index === 0}
+                      className="px-1 text-neutral-400 hover:text-white disabled:opacity-30"
+                      onClick={() => {
+                        move(index, -1);
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move slot ${String(index + 1)} down`}
+                      disabled={index === draft.slots.length - 1}
+                      className="px-1 text-neutral-400 hover:text-white disabled:opacity-30"
+                      onClick={() => {
+                        move(index, 1);
+                      }}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Duplicate slot ${String(index + 1)}`}
+                      className="px-1 text-neutral-400 hover:text-white"
+                      onClick={() => {
+                        const slots = [...draft.slots];
+                        slots.splice(index + 1, 0, slot);
+                        setDraft({ ...draft, slots });
+                      }}
+                    >
+                      ⧉
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove slot ${String(index + 1)}`}
+                      disabled={draft.slots.length <= 1}
+                      className="px-1 text-neutral-400 hover:text-red-300 disabled:opacity-30"
+                      onClick={() => {
+                        setDraft({ ...draft, slots: draft.slots.filter((_, i) => i !== index) });
+                      }}
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button
+            type="button"
+            className="mt-2 rounded px-2 py-1 text-xs text-sky-300 hover:bg-neutral-800"
+            onClick={() => {
+              setDraft({
+                ...draft,
+                slots: [
+                  ...draft.slots,
+                  {
+                    beats: bpm === null ? null : 2,
+                    seconds: 1,
+                    transition: 'cut',
+                    note: '',
+                    colour: null,
+                  },
+                ],
+              });
+            }}
+          >
+            + Add slot
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 border-t border-neutral-800 p-3 text-xs">
+          <span className="text-neutral-400" data-testid="recipe-totals">
+            {draft.slots.length} slots
+            {totalBeats > 0 ? ` · ${String(totalBeats)} beats` : ''} · {totalSeconds.toFixed(1)} s
+          </span>
+          {valid.success ? null : (
+            <span className="text-red-300">
+              {valid.error.issues[0]?.message ?? 'Check the slots'}
+            </span>
+          )}
+          <span className="flex-1" />
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-red-300 hover:bg-red-950"
+            onClick={() => {
+              void applyEdit({ type: 'recipe.delete', recipeId: stored.id }).then((done) => {
+                if (done) {
+                  close();
+                }
+              });
+            }}
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            disabled={!valid.success}
+            className="rounded px-2 py-1 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
+            onClick={() => {
+              if (valid.success) {
+                void call('templates:save', { recipe: valid.data }).then((result) => {
+                  if (result.ok) {
+                    inform(`Saved "${valid.data.name}" as a template for every project.`);
+                  }
+                });
+              }
+            }}
+          >
+            Save as template
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-neutral-300 hover:bg-neutral-800"
+            onClick={close}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            disabled={!valid.success || !changed}
+            className="rounded bg-sky-600 px-3 py-1 text-white hover:bg-sky-500 disabled:opacity-40"
+            onClick={() => {
+              if (valid.success) {
+                void applyEdit({ type: 'recipe.update', recipeId: stored.id, recipe: valid.data });
+              }
+            }}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

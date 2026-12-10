@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
-import { setActiveSequence, useAppState } from '../../state/store';
+import { setActiveSequence, setRecipeDialog, useAppState } from '../../state/store';
 import { SequenceDialog } from './SequenceDialog';
 
 /** Picks the sequence shown in the timeline; creates sequences and edits their settings. */
@@ -49,6 +49,16 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
         }}
       >
         + Sequence
+      </button>
+      <button
+        type="button"
+        title="Recipes: a reference's structure, ready to fill"
+        className="h-6 rounded px-1.5 text-xs text-neutral-300 hover:bg-neutral-800"
+        onClick={() => {
+          setRecipeDialog({ kind: 'library' });
+        }}
+      >
+        Recipes
       </button>
       <span className="mx-1 h-4 w-px bg-neutral-700" />
       {dialog === null ? null : (

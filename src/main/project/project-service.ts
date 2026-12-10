@@ -11,7 +11,9 @@ import type { EditOrigin } from '../../shared/commands/edit-command';
 import { appError, toAppError } from '../../shared/errors';
 import { DEFAULT_PROJECT_SETTINGS, ProjectNameSchema } from '../../shared/model/project';
 import type { ProjectSnapshot } from '../../shared/model/project';
+import type { StoredRecipe } from '../../shared/model/recipe';
 import type { TimelineSnapshot } from '../../shared/model/timeline';
+import { listStored } from '../recipes/recipe-repository';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import type { AppStore } from '../app-store';
@@ -80,6 +82,11 @@ export class ProjectService {
   /** Every sequence of the open project (the renderer's read-only timeline mirror). */
   timeline(): TimelineSnapshot {
     return this.current === null ? { sequences: [] } : timelineSnapshot(this.current.db);
+  }
+
+  /** The open project's recipes (ADR-0008). */
+  recipes(): StoredRecipe[] {
+    return this.current === null ? [] : listStored(this.current.db, 'recipes');
   }
 
   currentDir(): string | null {

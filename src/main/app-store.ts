@@ -1,4 +1,5 @@
-/** App-wide state in userData/app.sqlite: recent projects and preferences. */
+/** App-wide state in userData/app.sqlite: recent projects, preferences and recipe templates. */
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -34,6 +35,9 @@ type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHE
 const PREFERENCES: { readonly [K in PreferenceKey]: z.ZodType<PreferenceValue<K>> } =
   PREFERENCE_SCHEMAS;
 
+import type { Recipe, StoredRecipe } from '../shared/model/recipe';
+import { deleteStored, insertStored, listStored } from './recipes/recipe-repository';
+
 export class AppStore {
   private constructor(private readonly db: Db) {}
 
@@ -46,6 +50,21 @@ export class AppStore {
       throw new Error(migrated.error.message);
     }
     return new AppStore(db);
+  }
+
+  /** Recipe templates: saved once, available in every project. */
+  templates(): StoredRecipe[] {
+    return listStored(this.db, 'templates');
+  }
+
+  saveTemplate(recipe: Recipe, now: Date = new Date()): StoredRecipe {
+    const stored: StoredRecipe = { id: randomUUID(), recipe, createdAt: now.toISOString() };
+    insertStored(this.db, 'templates', stored);
+    return stored;
+  }
+
+  deleteTemplate(id: string): void {
+    deleteStored(this.db, 'templates', id);
   }
 
   close(): void {

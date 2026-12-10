@@ -27,6 +27,12 @@ import {
   setTagsHandler,
 } from '../media/media-commands';
 import {
+  createRecipeHandler,
+  deleteRecipeHandler,
+  restoreRecipeHandler,
+  updateRecipeHandler,
+} from '../recipes/recipe-handlers';
+import {
   createSequenceHandler,
   deleteSequenceHandler,
   restoreSequenceHandler,
@@ -92,6 +98,10 @@ function handlersFor(target: EditTarget): HandlerTable {
     'sequence.update': updateSequenceHandler,
     'sequence.delete': deleteSequenceHandler,
     'sequence.restore': restoreSequenceHandler,
+    'recipe.create': createRecipeHandler,
+    'recipe.update': updateRecipeHandler,
+    'recipe.delete': deleteRecipeHandler,
+    'recipe.restore': restoreRecipeHandler,
   };
 }
 

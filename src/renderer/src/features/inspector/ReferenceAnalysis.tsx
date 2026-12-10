@@ -6,7 +6,7 @@ import type { MediaItem } from '../../../../shared/model/media';
 import { cutsOnBeat } from '../../../../shared/model/rhythm';
 import type { Rhythm } from '../../../../shared/model/rhythm';
 import type { StyleProfile } from '../../../../shared/model/style-profile';
-import { call } from '../../state/store';
+import { call, setRecipeDialog } from '../../state/store';
 
 function Stat({ label, value }: { readonly label: string; readonly value: string }): ReactElement {
   return (
@@ -156,6 +156,20 @@ export function ReferenceAnalysis({ item }: { readonly item: MediaItem }): React
         className="mt-2 w-full rounded"
         src={mediaUrl('analysis', item.id, analysis.version)}
       />
+      <button
+        type="button"
+        className="mt-2 w-full rounded bg-sky-700 px-2 py-1 text-xs text-white hover:bg-sky-600"
+        onClick={() => {
+          const recipeId = crypto.randomUUID();
+          void call('recipes:fromReference', { mediaId: item.id, recipeId }).then((result) => {
+            if (result.ok) {
+              setRecipeDialog({ kind: 'editor', recipeId: result.value.recipeId });
+            }
+          });
+        }}
+      >
+        Make recipe
+      </button>
       <p className="mt-1 text-[11px] text-neutral-600">
         Measured on this Mac — no AI, nothing uploaded.
       </p>

@@ -15,6 +15,7 @@ import { insertProject } from '../../src/main/project/project-repository';
 import { ProjectService } from '../../src/main/project/project-service';
 import { DEFAULT_PROJECT_SETTINGS } from '../../src/shared/model/project';
 import type { MediaRecord } from '../../src/shared/model/media';
+import { RecipeSchema } from '../../src/shared/model/recipe';
 import type { SequenceTimeline } from '../../src/shared/model/timeline';
 import type { Result } from '../../src/shared/result';
 
@@ -438,5 +439,65 @@ describe('references (ADR-0008)', () => {
     expect(db.prepare('SELECT role FROM media').get()).toEqual({ role: 'footage' });
     expect(() => db.prepare("UPDATE media SET role = 'other'").run()).toThrow(/CHECK constraint/);
     db.close();
+  });
+});
+
+describe('recipes and templates', () => {
+  const recipe = {
+    version: 1,
+    name: 'Woods',
+    width: 1080,
+    height: 1920,
+    sourceBpm: 120,
+    slots: [
+      { beats: 2, seconds: 1, transition: 'cut', note: 'wide', colour: null },
+      { beats: 1, seconds: 0.5, transition: 'cut', note: '', colour: null },
+    ],
+  };
+
+  it('create, edit, delete — each undoable, delete restores the record exactly', async () => {
+    await projectWithMedia();
+    unwrap(
+      await service.applyEdit({ type: 'recipe.create', recipeId: fresh(900), recipe }, 'user'),
+    );
+    const [created] = service.recipes();
+    expect(created?.recipe.slots).toHaveLength(2);
+
+    const edited = {
+      ...recipe,
+      name: 'Woods v2',
+      slots: [
+        ...recipe.slots,
+        { beats: 4, seconds: 2, transition: 'cut', note: 'drop', colour: null },
+      ],
+    };
+    unwrap(
+      await service.applyEdit(
+        { type: 'recipe.update', recipeId: fresh(900), recipe: edited },
+        'user',
+      ),
+    );
+    expect(service.recipes()[0]?.recipe.slots).toHaveLength(3);
+    unwrap(await service.undo());
+    expect(service.recipes()[0]?.recipe.name).toBe('Woods');
+
+    unwrap(await service.applyEdit({ type: 'recipe.delete', recipeId: fresh(900) }, 'user'));
+    expect(service.recipes()).toEqual([]);
+    unwrap(await service.undo());
+    expect(service.recipes()).toEqual([created]);
+
+    const invalid = await service.applyEdit(
+      { type: 'recipe.update', recipeId: fresh(900), recipe: { ...recipe, slots: [] } },
+      'user',
+    );
+    expect(invalid.ok).toBe(false);
+  });
+
+  it('templates live in the app database, shared by every project', async () => {
+    const saved = store.saveTemplate(RecipeSchema.parse(recipe));
+    unwrap(await service.create(join(temp, 'Another')));
+    expect(store.templates().map((t) => t.id)).toEqual([saved.id]);
+    store.deleteTemplate(saved.id);
+    expect(store.templates()).toEqual([]);
   });
 });

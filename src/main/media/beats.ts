@@ -19,6 +19,12 @@ const PRIOR_BPM = 120;
 const PRIOR_OCTAVES = 1;
 /** How strongly the beat tracker prefers steady spacing over loud onsets. */
 const TIGHTNESS = 100;
+/**
+ * Peakiness = the chosen tempo's autocorrelation ÷ the average over all tempos. Measured: forest
+ * ambience 1.3–1.4, white noise 2.8, drum grooves 7–9, click tracks ~10. Below this there's no
+ * steady beat to report (better "none" than a made-up tempo).
+ */
+export const MIN_PEAKINESS = 3.5;
 
 export interface BeatAnalysis {
   /** Null when there isn't enough rhythmic sound to measure. */
@@ -134,10 +140,10 @@ export function frameToSeconds(frame: number): number {
   return (frame * HOP + (3 * WINDOW) / 4) / BEAT_SAMPLE_RATE;
 }
 
-/** Tempo period in envelope frames (fractional), and how clearly it repeats. */
+/** Tempo period in envelope frames (fractional), and how clearly it repeats (peakiness). */
 export function estimatePeriod(
   envelope: Float64Array,
-): { period: number; confidence: number } | null {
+): { period: number; peakiness: number } | null {
   const shortest = Math.floor((60 * FRAME_RATE) / MAX_BPM);
   const longest = Math.ceil((60 * FRAME_RATE) / MIN_BPM);
   if (envelope.length < longest * 4) {
@@ -155,13 +161,20 @@ export function estimatePeriod(
     return null;
   }
   const scores: number[] = [];
+  let total = 0;
+  let counted = 0;
   let bestLag = shortest;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (let lag = shortest - 1; lag <= longest + 1; lag++) {
     const bpm = (60 * FRAME_RATE) / lag;
     const prior = Math.exp(-0.5 * (Math.log2(bpm / PRIOR_BPM) / PRIOR_OCTAVES) ** 2);
-    const score = correlation(lag) * prior;
+    const raw = correlation(lag);
+    const score = raw * prior;
     scores[lag] = score;
+    if (lag >= shortest && lag <= longest) {
+      total += raw;
+      counted++;
+    }
     if (lag >= shortest && lag <= longest && score > bestScore) {
       bestScore = score;
       bestLag = lag;
@@ -172,8 +185,9 @@ export function estimatePeriod(
   const after = scores[bestLag + 1] ?? bestScore;
   const curvature = before - 2 * bestScore + after;
   const shift = curvature < 0 ? (0.5 * (before - after)) / curvature : 0;
-  const confidence = Math.min(1, Math.max(0, correlation(bestLag) / zero));
-  return { period: bestLag + Math.max(-0.5, Math.min(0.5, shift)), confidence };
+  const mean = total / Math.max(1, counted);
+  const peakiness = mean > 0 ? correlation(bestLag) / mean : 0;
+  return { period: bestLag + Math.max(-0.5, Math.min(0.5, shift)), peakiness };
 }
 
 /** Beat frames by dynamic programming (Ellis 2007). */
@@ -237,6 +251,11 @@ export function analyseBeats(samples: Float32Array): BeatAnalysis {
   if (estimate === null) {
     return { bpm: null, beats: [], confidence: 0 };
   }
+  // 0 at "noise-like" (1.5), 1 at a clear groove (7.5 and above).
+  const confidence = Number(Math.min(1, Math.max(0, (estimate.peakiness - 1.5) / 6)).toFixed(3));
+  if (estimate.peakiness < MIN_PEAKINESS) {
+    return { bpm: null, beats: [], confidence };
+  }
   const beats = trackBeats(envelope, estimate.period).map((frame) =>
     Number(frameToSeconds(refine(envelope, frame)).toFixed(4)),
   );
@@ -249,6 +268,6 @@ export function analyseBeats(samples: Float32Array): BeatAnalysis {
   return {
     bpm: gap > 0 ? Number((60 / gap).toFixed(2)) : null,
     beats,
-    confidence: Number(estimate.confidence.toFixed(3)),
+    confidence,
   };
 }

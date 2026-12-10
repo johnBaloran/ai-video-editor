@@ -68,6 +68,10 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'sequence.update':
     case 'sequence.delete':
     case 'sequence.restore':
+    case 'recipe.create':
+    case 'recipe.update':
+    case 'recipe.delete':
+    case 'recipe.restore':
       return null;
   }
 }

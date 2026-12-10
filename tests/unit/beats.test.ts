@@ -34,6 +34,18 @@ describe('beat tracker', () => {
     });
   }
 
+  it('reports no tempo for noise without a beat (rather than inventing one)', () => {
+    let seed = 3;
+    const noise = new Float32Array(20 * BEAT_SAMPLE_RATE).map(() => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return 0.5 * (seed / 1073741824 - 1);
+    });
+    const result = analyseBeats(noise);
+    expect(result.bpm).toBeNull();
+    expect(result.beats).toEqual([]);
+    expect(result.confidence).toBeLessThan(0.4);
+  });
+
   it('reports no tempo for silence or very short audio', () => {
     expect(analyseBeats(new Float32Array(BEAT_SAMPLE_RATE * 10)).bpm).toBeNull();
     expect(analyseBeats(clicks(120, 1.5)).bpm).toBeNull();

@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import {
   launchApp,
   makeCard,
+  makeReel,
   makeTempDir,
   sendMenuAction,
   stubOpenDialog,
@@ -128,6 +129,52 @@ test('references: imported read-only, kept apart from footage, never placed on a
   await page.keyboard.press('.');
   await expect(page.getByText("That's a reference")).toBeVisible();
   await expect(page.getByTestId('timeline').getByTestId('timeline-clip')).toHaveCount(0);
+
+  await app.close();
+});
+
+test('recipes: reference → Make recipe → edit slots → undo → save as template → reuse', async () => {
+  const reel = join(makeTempDir('ave-e2e-reel-'), 'style-reel.mp4');
+  makeReel(reel);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Recipes'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [reel]);
+  await sendMenuAction(app, 'media.importReference');
+  await page.getByRole('combobox').first().selectOption('references');
+  await page.getByRole('option', { name: 'style-reel.mp4' }).click();
+  const analysis = page.getByRole('region', { name: 'Reference analysis' });
+  await expect(analysis).toBeVisible({ timeout: 30_000 });
+
+  // One slot per measured shot (4).
+  await analysis.getByRole('button', { name: 'Make recipe' }).click();
+  const editor = page.getByRole('dialog', { name: 'Recipe' });
+  const slots = editor.getByTestId('recipe-slot');
+  await expect(slots).toHaveCount(4);
+  await expect(editor.getByLabel('Recipe name')).toHaveValue('style-reel');
+
+  // Edit: a note, one more slot; Save is one undoable edit.
+  await editor.getByLabel('Slot 1 note').fill('wide establishing');
+  await editor.getByRole('button', { name: '+ Add slot' }).click();
+  await expect(slots).toHaveCount(5);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await sendMenuAction(app, 'edit.undo');
+  await expect(slots).toHaveCount(4);
+  await expect(editor.getByLabel('Slot 1 note')).toHaveValue('');
+
+  // Save as a template, then use it from the library: a second recipe opens.
+  await editor.getByRole('button', { name: 'Save as template' }).click();
+  await expect(page.getByText('as a template for every project')).toBeVisible();
+  await editor.getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('timeline').getByRole('button', { name: 'Recipes' }).click();
+  const library = page.getByRole('dialog', { name: 'Recipes' });
+  await expect(library.getByText('style-reel')).toHaveCount(2); // the recipe and the template
+  await library.getByRole('button', { name: 'Use' }).click();
+  await expect(page.getByRole('dialog', { name: 'Recipe' }).getByTestId('recipe-slot')).toHaveCount(
+    4,
+  );
 
   await app.close();
 });

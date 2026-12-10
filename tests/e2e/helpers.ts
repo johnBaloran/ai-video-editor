@@ -56,9 +56,7 @@ export async function menuAccelerator(
   }, id);
 }
 
-/** Two tiny clips generated with FFmpeg (PATH or Homebrew). */
-export function makeCard(root: string): void {
-  mkdirSync(root, { recursive: true });
+function runFfmpeg(args: string[]): void {
   const ffmpeg = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg'].find(
     (candidate) => {
       try {
@@ -72,9 +70,28 @@ export function makeCard(root: string): void {
   if (ffmpeg === undefined) {
     throw new Error('E2E media tests need FFmpeg: brew install ffmpeg');
   }
-  const run = (args: string[]): void => {
-    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
-  };
+  execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+}
+
+/** A generated 4-shot "reference reel" (red, test pattern, blue, white) with sound — no real reels in tests. */
+export function makeReel(path: string): void {
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:s=320x568:r=25:d=0.8'],
+    ...['-f', 'lavfi', '-i', 'testsrc2=s=320x568:r=25:d=1.4'],
+    ...['-f', 'lavfi', '-i', 'color=c=blue:s=320x568:r=25:d=0.6'],
+    ...['-f', 'lavfi', '-i', 'color=c=white:s=320x568:r=25:d=1.2'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4'],
+    '-filter_complex',
+    '[0][1][2][3]concat=n=4:v=1:a=0,format=yuv420p[v]',
+    ...['-map', '[v]', '-map', '4:a', '-c:v', 'libx264', '-g', '250', '-c:a', 'aac', '-shortest'],
+    path,
+  ]);
+}
+
+/** Two tiny clips generated with FFmpeg (PATH or Homebrew). */
+export function makeCard(root: string): void {
+  mkdirSync(root, { recursive: true });
+  const run = runFfmpeg;
   run([
     '-f',
     'lavfi',

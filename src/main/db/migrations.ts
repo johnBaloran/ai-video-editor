@@ -179,6 +179,17 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 8,
+    name: 'recipes',
+    sql: `
+      CREATE TABLE recipes (
+        id TEXT PRIMARY KEY,
+        recipe_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */
@@ -196,6 +207,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE TABLE preferences (
         key TEXT PRIMARY KEY,
         value_json TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    version: 2,
+    name: 'recipe templates',
+    sql: `
+      CREATE TABLE templates (
+        id TEXT PRIMARY KEY,
+        recipe_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
       ) STRICT;
     `,
   },

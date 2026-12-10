@@ -13,6 +13,7 @@ import {
   TagSchema,
 } from '../model/media';
 import { ProjectNameSchema } from '../model/project';
+import { RecipeSchema, StoredRecipeSchema } from '../model/recipe';
 import { StyleProfileSchema } from '../model/style-profile';
 import {
   RestoreSequenceCommandSchema,
@@ -92,6 +93,24 @@ export const RemoveFromCollectionCommandSchema = z
   })
   .readonly();
 
+export const CreateRecipeCommandSchema = z
+  .object({ type: z.literal('recipe.create'), recipeId: z.uuid(), recipe: RecipeSchema })
+  .readonly();
+
+/** Replaces a recipe's contents (whole-recipe semantics keep undo exact). */
+export const UpdateRecipeCommandSchema = z
+  .object({ type: z.literal('recipe.update'), recipeId: z.uuid(), recipe: RecipeSchema })
+  .readonly();
+
+export const DeleteRecipeCommandSchema = z
+  .object({ type: z.literal('recipe.delete'), recipeId: z.uuid() })
+  .readonly();
+
+/** Internal inverse of recipe.delete (keeps the original creation time). */
+export const RestoreRecipeCommandSchema = z
+  .object({ type: z.literal('recipe.restore'), stored: StoredRecipeSchema })
+  .readonly();
+
 /** Removes items from the project (never touches files). Sent by main after confirmation. */
 export const RemoveMediaCommandSchema = z
   .object({ type: z.literal('media.remove'), mediaIds: MediaIds })
@@ -144,6 +163,9 @@ const USER_COMMAND_SCHEMAS = [
   RemoveFromCollectionCommandSchema,
   ...USER_TIMELINE_COMMAND_SCHEMAS,
   ...USER_SEQUENCE_COMMAND_SCHEMAS,
+  CreateRecipeCommandSchema,
+  UpdateRecipeCommandSchema,
+  DeleteRecipeCommandSchema,
 ] as const;
 
 /** Commands the renderer may send through `edit:apply`. */
@@ -157,6 +179,7 @@ export const EditCommandSchema = z.discriminatedUnion('type', [
   RestoreMediaCommandSchema,
   RestoreTimelineCommandSchema,
   RestoreSequenceCommandSchema,
+  RestoreRecipeCommandSchema,
 ]);
 export type EditCommand = z.infer<typeof EditCommandSchema>;
 
@@ -197,6 +220,10 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'sequence.update': 'Sequence Settings',
   'sequence.delete': 'Delete Sequence',
   'sequence.restore': 'Restore Sequence',
+  'recipe.create': 'New Recipe',
+  'recipe.update': 'Edit Recipe',
+  'recipe.delete': 'Delete Recipe',
+  'recipe.restore': 'Restore Recipe',
 };
 
 export function describeCommand(command: EditCommand): string {

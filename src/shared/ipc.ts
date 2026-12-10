@@ -10,6 +10,7 @@ import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
 import { LibrarySnapshotSchema, MediaRoleSchema } from './model/media';
+import { RecipeSchema, StoredRecipeSchema } from './model/recipe';
 import { RhythmSchema } from './model/rhythm';
 import { StyleProfileSchema } from './model/style-profile';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
@@ -101,6 +102,15 @@ export const INVOKE_CHANNELS = {
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
+  'recipes:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
+  /** Builds a recipe from an analysed reference (one slot per shot) and adds it to the project. */
+  'recipes:fromReference': channel(
+    z.object({ mediaId: z.uuid(), recipeId: z.uuid() }).readonly(),
+    z.object({ recipeId: z.uuid() }).readonly(),
+  ),
+  'templates:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
+  'templates:save': channel(z.object({ recipe: RecipeSchema }).readonly(), StoredRecipeSchema),
+  'templates:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
   /** Tempo and beat grid (null until measured). */
   'media:rhythm': channel(z.object({ mediaId: z.uuid() }).readonly(), RhythmSchema.nullable()),
   /** Measures tempo and beats for items with sound. */
@@ -158,6 +168,7 @@ export const EVENT_CHANNELS = {
   'project:changed': SnapshotOrNull,
   'library:changed': LibrarySnapshotSchema,
   'timeline:changed': TimelineSnapshotSchema,
+  'recipes:changed': z.array(StoredRecipeSchema).readonly(),
   'jobs:changed': z.array(JobSummarySchema).readonly(),
   'media:importFinished': ImportReportSchema,
   'menu:action': MenuActionSchema,
