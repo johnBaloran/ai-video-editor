@@ -375,10 +375,10 @@ export function createInvokeHandlers({
           : ok({ size: lut.size, values: Array.from(lut.data) }),
       );
     },
-    'textStyles:list': () => Promise.resolve(ok(appStore.textStyles())),
-    'textStyles:save': (request) =>
+    'text:listStyles': () => Promise.resolve(ok(appStore.textStyles())),
+    'text:saveStyle': (request) =>
       Promise.resolve(ok(appStore.saveTextStyle(request.name, request.style))),
-    'textStyles:delete': (request) => {
+    'text:deleteStyle': (request) => {
       appStore.deleteTextStyle(request.id);
       return Promise.resolve(ok(null));
     },

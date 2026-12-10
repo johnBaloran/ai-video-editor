@@ -32,7 +32,7 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
   const [saved, setSaved] = useState<readonly SavedTextStyle[]>([]);
   const [naming, setNaming] = useState<string | null>(null);
   useEffect(() => {
-    void call('textStyles:list', {}).then((result) => {
+    void call('text:listStyles', {}).then((result) => {
       if (result.ok) {
         setSaved(result.value);
       }
@@ -109,7 +109,7 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
             if (name === '') {
               return;
             }
-            void call('textStyles:save', { name, style: item.style }).then((result) => {
+            void call('text:saveStyle', { name, style: item.style }).then((result) => {
               if (result.ok) {
                 setSaved([...saved, result.value]);
                 setNaming(null);
@@ -146,7 +146,7 @@ export function TextInspector({ item }: { readonly item: TextItem }): ReactEleme
                   aria-label={`Delete style ${style.name}`}
                   className="px-1 text-neutral-500 hover:text-white"
                   onClick={() => {
-                    void call('textStyles:delete', { id: style.id }).then((result) => {
+                    void call('text:deleteStyle', { id: style.id }).then((result) => {
                       if (result.ok) {
                         setSaved(saved.filter((other) => other.id !== style.id));
                       }

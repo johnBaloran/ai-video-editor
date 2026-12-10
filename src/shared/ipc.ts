@@ -176,12 +176,12 @@ export const INVOKE_CHANNELS = {
   /** Shows the last finished export in Finder. */
   'export:revealLast': channel(Empty, Nothing),
   /** Saved text styles, available in every project. */
-  'textStyles:list': channel(Empty, z.array(SavedTextStyleSchema).readonly()),
-  'textStyles:save': channel(
+  'text:listStyles': channel(Empty, z.array(SavedTextStyleSchema).readonly()),
+  'text:saveStyle': channel(
     z.object({ name: z.string().trim().min(1).max(60), style: TextStyleSchema }).readonly(),
     SavedTextStyleSchema,
   ),
-  'textStyles:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
+  'text:deleteStyle': channel(z.object({ id: z.uuid() }).readonly(), Nothing),
   /** Saved grades, available in every project. */
   'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),
   'grades:save': channel(
