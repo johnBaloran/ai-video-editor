@@ -743,6 +743,87 @@ describe('clip.audio', () => {
   });
 });
 
+describe('roll and slip', () => {
+  /** A [0,40) plays source 0–40; B [40,80) plays source 50–90 (VID is 100 frames). */
+  function butted(): SequenceTimeline {
+    const state = add(emptySequence(), 0, VID, 0, 40, { audio: null });
+    return add(state, 40, VID, 50, 90, { audio: null, idFrom: 2000 });
+  }
+  const roll = (clipId: string, edge: 'start' | 'end', delta: number): CommandInput => ({
+    type: 'timeline.roll',
+    sequenceId: SEQ,
+    clipId,
+    edge,
+    delta,
+  });
+
+  it('rolls the cut either way; the total length is unchanged', () => {
+    const state = butted();
+    const a = clipAt(state, V1, 0).id;
+    expect(layout(apply(state, roll(a, 'end', 10)), V1)).toEqual([
+      [0, 50, 0],
+      [50, 30, 60],
+    ]);
+    // From the other clip's start edge, the same cut.
+    const b = clipAt(state, V1, 40).id;
+    expect(layout(apply(state, roll(b, 'start', -10)), V1)).toEqual([
+      [0, 30, 0],
+      [30, 50, 40],
+    ]);
+  });
+
+  it('refuses a roll past the footage, or where nothing is butted', () => {
+    const state = butted();
+    const a = clipAt(state, V1, 0).id;
+    // B can't start before its source 0: at most 50 frames earlier — and A would vanish first.
+    expect(failure(state, roll(a, 'end', -45))).not.toBe('succeeded');
+    expect(failure(state, roll(a, 'start', 5))).toMatch(/butted together/);
+  });
+
+  it('rolls linked picture and sound together', () => {
+    let state = add(emptySequence(), 0, AV, 0, 100);
+    state = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 50,
+      clipIds: [clipAt(state, V1, 0).id],
+      newIds: ids(3000),
+    });
+    const rolled = apply(state, roll(clipAt(state, V1, 0).id, 'end', 5));
+    expect(clipAt(rolled, V1, 55).start).toBe(55);
+    expect(clipAt(rolled, A1, 55).start).toBe(55);
+  });
+
+  it('slips the footage but not the clip, linked sound included', () => {
+    const state = add(emptySequence(), 0, AV, 30, 90);
+    const slipped = apply(state, {
+      type: 'timeline.slip',
+      sequenceId: SEQ,
+      clipId: clipAt(state, V1, 0).id,
+      delta: 10,
+    });
+    expect(layout(slipped, V1)).toEqual([[0, 60, 40]]);
+    // Same media, same source units: the sound slips by the same 10 frames.
+    expect(clipAt(slipped, A1, 0).sourceIn).toBe(clipAt(state, A1, 0).sourceIn + 10);
+    expect(
+      failure(state, {
+        type: 'timeline.slip',
+        sequenceId: SEQ,
+        clipId: clipAt(state, V1, 0).id,
+        delta: -40,
+      }),
+    ).toMatch(/no more footage before/);
+    expect(
+      failure(state, {
+        type: 'timeline.slip',
+        sequenceId: SEQ,
+        clipId: clipAt(state, V1, 0).id,
+        delta: 200,
+      }),
+    ).toMatch(/past the end of its media/);
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -1245,7 +1326,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(19);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(21);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1327,6 +1408,16 @@ describe('undo is exact (seeded random edits)', () => {
           ],
           newIds: pool,
         };
+      case 19:
+        return {
+          type: 'timeline.roll',
+          sequenceId: SEQ,
+          clipId,
+          edge: pick(2) === 0 ? 'start' : 'end',
+          delta: pick(21) - 10,
+        };
+      case 20:
+        return { type: 'timeline.slip', sequenceId: SEQ, clipId, delta: pick(21) - 10 };
       case 18:
         return {
           type: 'clip.audio',

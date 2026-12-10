@@ -541,6 +541,60 @@ function mixClips(context: Context, command: TimelineCommandOf<'clip.audio'>): C
   });
 }
 
+/** Moves the cut at a clip's edge: trims both sides of it by the same amount, without ripple. */
+function rollCut(context: Context, command: TimelineCommandOf<'timeline.roll'>): Clip[] {
+  requireClips(context, [command.clipId]);
+  const clip = context.state.clips.find((candidate) => candidate.id === command.clipId);
+  const cut =
+    clip === undefined ? 0 : command.edge === 'start' ? clip.start : clip.start + clip.duration;
+  const sameTrack = (other: Clip): boolean => other.trackId === clip?.trackId;
+  const left = context.state.clips.find(
+    (other) => sameTrack(other) && other.start + other.duration === cut,
+  );
+  const right = context.state.clips.find((other) => sameTrack(other) && other.start === cut);
+  if (left === undefined || right === undefined) {
+    return fail('Rolling needs two clips butted together at that edit point');
+  }
+  if (command.delta === 0) {
+    return [...context.state.clips];
+  }
+  const trim = (state: SequenceTimeline, clipId: string, edge: 'start' | 'end'): Clip[] =>
+    trimClip(
+      { ...context, state },
+      {
+        type: 'timeline.trim',
+        sequenceId: command.sequenceId,
+        clipId,
+        edge,
+        delta: command.delta,
+        ripple: false,
+      },
+    );
+  // Shorten first, then lengthen into the space freed, so the two never overlap.
+  const [first, firstEdge, second, secondEdge] =
+    command.delta > 0
+      ? ([right, 'start', left, 'end'] as const)
+      : ([left, 'end', right, 'start'] as const);
+  const shortened = trim(context.state, first.id, firstEdge);
+  return trim({ ...context.state, clips: shortened }, second.id, secondEdge);
+}
+
+/** Plays a different part of the media in the same place: shifts the source of a clip group. */
+function slipClips(context: Context, command: TimelineCommandOf<'timeline.slip'>): Clip[] {
+  requireClips(context, [command.clipId]);
+  const group = withLinked(context.state.clips, [command.clipId]);
+  return context.state.clips.map((clip) => {
+    if (!group.has(clip.id)) {
+      return clip;
+    }
+    const sourceIn = clip.sourceIn + sourceOffset(context, clip, command.delta);
+    if (sourceIn < 0) {
+      return fail("There's no more footage before this clip's start");
+    }
+    return { ...clip, sourceIn: toFrames(sourceIn) };
+  });
+}
+
 function fadeClips(context: Context, command: TimelineCommandOf<'clip.opacity'>): Clip[] {
   requireClips(context, command.clipIds);
   const ids = new Set(command.clipIds);
@@ -908,6 +962,10 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':
       return withClips(state, trimClip(context, command));
+    case 'timeline.roll':
+      return withClips(state, rollCut(context, command));
+    case 'timeline.slip':
+      return withClips(state, slipClips(context, command));
     case 'timeline.split':
       return withClips(state, splitClips(context, command, pool(command.newIds)));
     case 'timeline.delete':

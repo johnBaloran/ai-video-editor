@@ -214,6 +214,8 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'clip.speed': 'Speed',
   'clip.effects': 'Effects',
   'clip.audio': 'Sound',
+  'timeline.roll': 'Roll',
+  'timeline.slip': 'Slip',
   'timeline.move': 'Move Clips',
   'timeline.trim': 'Trim',
   'timeline.split': 'Split',

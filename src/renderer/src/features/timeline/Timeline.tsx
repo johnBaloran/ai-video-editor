@@ -15,6 +15,7 @@ import {
   showSequenceInViewer,
   updateTimelineView,
   useAppState,
+  setTrimFrames,
 } from '../../state/store';
 import { isTypingTarget } from '../../lib/hooks';
 import { keyInput, timelineAction } from './keymap';
@@ -34,6 +35,9 @@ import {
   trackOffset,
   trimCommand,
   withLinked,
+  rollCommand,
+  slipCommand,
+  trimFramesFor,
 } from './edits';
 import {
   clampDelta,
@@ -64,6 +68,8 @@ const DRAG_THRESHOLD = 3;
 
 interface Gesture {
   readonly part: ClipPart;
+  /** What the drag does: move or trim (the default), roll the cut, or slip the footage. */
+  readonly mode: 'edit' | 'roll' | 'slip';
   readonly clip: Clip;
   readonly startX: number;
   readonly startY: number;
@@ -216,7 +222,17 @@ function TimelineEditor({
       const threshold = currentView.snapping ? SNAP_PIXELS / zoom : 0;
       let build: (delta: number) => TimelineCommand;
       let edges: number[];
-      if (gesture.part === 'body') {
+      if (gesture.mode === 'roll' && gesture.part !== 'body') {
+        const edge = gesture.part;
+        edges = [
+          edge === 'start' ? gesture.clip.start : gesture.clip.start + gesture.clip.duration,
+        ];
+        build = (delta) => rollCommand(current, gesture.clip.id, edge, delta);
+      } else if (gesture.mode === 'slip') {
+        // Grab the footage: dragging right shows earlier footage (it moves with the pointer).
+        edges = [];
+        build = (delta) => slipCommand(current, gesture.clip.id, 0 - delta);
+      } else if (gesture.part === 'body') {
         const over = laneAt(currentLanes, contentY(event.clientY));
         const offset = trackOffset(current, gesture.clip.trackId, over?.track.id ?? null);
         edges = current.clips
@@ -237,12 +253,18 @@ function TimelineEditor({
       const result = preview(current, command, currentLookup);
       gesture.command = result === null ? null : command;
       setPending(result === null ? null : { command, result });
+      setTrimFrames(
+        result === null || gesture.mode === 'edit'
+          ? null
+          : trimFramesFor(result, command, currentLookup),
+      );
     };
     const onUp = (): void => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setPending(null);
+      setTrimFrames(null);
       if (gesture.moved && gesture.command !== null) {
         send(gesture.command);
       }
@@ -257,7 +279,23 @@ function TimelineEditor({
       return;
     }
     event.stopPropagation();
-    const additive = event.shiftKey || event.metaKey;
+    // ⇧ on an edit point between two clips rolls the cut; ⌥ on a clip slips its footage.
+    const cut = part === 'start' ? clip.start : clip.start + clip.duration;
+    const butted =
+      part !== 'body' &&
+      sequence.clips.some(
+        (other) =>
+          other.trackId === clip.trackId &&
+          other.id !== clip.id &&
+          (part === 'start' ? other.start + other.duration === cut : other.start === cut),
+      );
+    const mode =
+      part !== 'body' && event.shiftKey && butted
+        ? 'roll'
+        : part === 'body' && event.altKey
+          ? 'slip'
+          : 'edit';
+    const additive = mode === 'edit' && (event.shiftKey || event.metaKey);
     let selection = view.selection;
     if (additive) {
       selection = selection.includes(clip.id)
@@ -275,6 +313,7 @@ function TimelineEditor({
       part === 'body' ? (selection.includes(clip.id) ? selection : [clip.id]) : [clip.id];
     trackGesture({
       part,
+      mode,
       clip,
       startX: event.clientX,
       startY: event.clientY,

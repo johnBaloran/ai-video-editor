@@ -91,6 +91,8 @@ function handlersFor(target: EditTarget): HandlerTable {
     'clip.speed': timelineHandler(),
     'clip.effects': timelineHandler(),
     'clip.audio': timelineHandler(),
+    'timeline.roll': timelineHandler(),
+    'timeline.slip': timelineHandler(),
     'timeline.move': timelineHandler(),
     'timeline.trim': timelineHandler(),
     'timeline.split': timelineHandler(),

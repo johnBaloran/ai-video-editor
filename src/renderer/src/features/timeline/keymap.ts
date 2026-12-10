@@ -23,7 +23,11 @@ export type TimelineAction =
   | { readonly type: 'addMarker'; readonly range: boolean }
   | { readonly type: 'previousMarker' }
   | { readonly type: 'nextMarker' }
-  | { readonly type: 'fillSlots' };
+  | { readonly type: 'fillSlots' }
+  /** Move the cut at the playhead (on the selected clip's track) by `frames`. */
+  | { readonly type: 'roll'; readonly frames: number }
+  /** Play a different part of the selected clip's footage, `frames` later or earlier. */
+  | { readonly type: 'slip'; readonly frames: number };
 
 export interface KeyInput {
   readonly key: string;
@@ -82,6 +86,14 @@ export function timelineAction(input: KeyInput): TimelineAction | null {
       return input.alt ? { type: 'nextMarker' } : { type: 'nextEdit' };
     case 'm':
       return { type: 'addMarker', range: input.shift };
+    case '[':
+      return { type: 'roll', frames: -1 };
+    case ']':
+      return { type: 'roll', frames: 1 };
+    case '{':
+      return { type: 'slip', frames: -1 };
+    case '}':
+      return { type: 'slip', frames: 1 };
     case 'Home':
       return { type: 'toStart' };
     case 'End':
@@ -127,5 +139,9 @@ export const SHORTCUTS: readonly { readonly keys: string; readonly action: strin
   { keys: 'I / O', action: 'Mark in / out (Source viewer; ⌥ clears)' },
   { keys: ', / .', action: 'Insert / overwrite source at playhead' },
   { keys: '⌥-drag edge', action: 'Ripple trim' },
+  { keys: '[ / ]', action: 'Roll the cut at the playhead one frame' },
+  { keys: '{ / }', action: 'Slip the selected clip one frame' },
+  { keys: '⇧-drag edge', action: 'Roll the cut (both clips, same total length)' },
+  { keys: '⌥-drag clip', action: 'Slip (same place and length, different footage)' },
   { keys: '⌘-drop', action: 'Insert (instead of overwrite)' },
 ];

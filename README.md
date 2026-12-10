@@ -45,7 +45,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
   - **Browsing:** hover-scrub previews, waveforms, search, favourites, tags and collections.
   - **Proxies and missing files:** hardware-encoded proxies (HLG footage converted to Rec.709 on the way, so it doesn't look washed out), and relinking for missing files.
 - **Multitrack timeline**
-  - **Edits:** insert, overwrite, move, trim and ripple, split and ripple delete, with live previews.
+  - **Edits:** insert, overwrite, move, trim and ripple, roll and slip (with a two-up view of the frames that meet), split and ripple delete, with live previews.
   - **Tracks:** linked picture and sound; lock, hide and mute.
   - **Navigation:** snapping, markers with notes, keyboard-first editing.
   - **Sequences:** several per project, any aspect ratio including 9:16.

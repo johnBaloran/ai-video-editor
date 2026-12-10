@@ -30,6 +30,8 @@ import {
   sourceRange,
   splitCommand,
   withLinked,
+  rollCommand,
+  slipCommand,
 } from './edits';
 import { clampZoom } from './geometry';
 import type { TimelineAction } from './keymap';
@@ -274,6 +276,31 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
         );
       }
       return;
+    case 'roll': {
+      // The cut at the playhead on the selected clip's track (or V1); the playhead follows it.
+      const selected = sequence.clips.find((clip) => clip.id === view.selection[0]);
+      const trackId =
+        selected?.trackId ??
+        sequence.tracks.find((track) => track.kind === 'video' && track.index === 0)?.id;
+      const left = sequence.clips.find(
+        (clip) => clip.trackId === trackId && clip.start + clip.duration === view.playhead,
+      );
+      if (left !== undefined) {
+        void applyEdit(rollCommand(sequence, left.id, 'end', action.frames)).then((applied) => {
+          if (applied) {
+            updateTimelineView({ playhead: Math.max(0, view.playhead + action.frames) });
+          }
+        });
+      }
+      return;
+    }
+    case 'slip': {
+      const [clipId] = view.selection;
+      if (clipId !== undefined) {
+        sendTimelineCommand(slipCommand(sequence, clipId, action.frames));
+      }
+      return;
+    }
     case 'selectAll': {
       const unlocked = new Set(sequence.tracks.filter((t) => !t.locked).map((t) => t.id));
       updateTimelineView({

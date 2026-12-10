@@ -49,6 +49,13 @@ const DEFAULT_TIMELINE_VIEW: TimelineView = {
 
 export type ViewerMode = 'source' | 'timeline' | 'compare';
 
+/** One frame of a clip's media, for the two-up trim view. */
+export interface TrimFrame {
+  readonly mediaId: string;
+  readonly seconds: number;
+  readonly label: string;
+}
+
 export interface AppState {
   /** False until the initial project:getCurrent call returns. */
   readonly ready: boolean;
@@ -78,6 +85,11 @@ export interface AppState {
   readonly transformPreview: { readonly clipId: string; readonly transform: Transform } | null;
   /** A grade being adjusted, shown live before it's committed. */
   readonly colourPreview: { readonly clipId: string; readonly colour: ColourParams } | null;
+  /** While rolling or slipping: the two frames to show side by side (null otherwise). */
+  readonly trimFrames: {
+    readonly left: TrimFrame;
+    readonly right: TrimFrame;
+  } | null;
   /** An opacity being adjusted, shown live before it's committed. */
   readonly opacityPreview: { readonly clipId: string; readonly opacity: number } | null;
   /** Recipe dialogs: the library, or one recipe open in the editor. */
@@ -108,6 +120,7 @@ let state: AppState = {
   transformPreview: null,
   colourPreview: null,
   opacityPreview: null,
+  trimFrames: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -233,6 +246,10 @@ export function setColourPreview(colourPreview: AppState['colourPreview']): void
 
 export function setOpacityPreview(opacityPreview: AppState['opacityPreview']): void {
   setState((previous) => ({ ...previous, opacityPreview }));
+}
+
+export function setTrimFrames(trimFrames: AppState['trimFrames']): void {
+  setState((previous) => ({ ...previous, trimFrames }));
 }
 
 export function setRecipes(recipes: readonly StoredRecipe[]): void {

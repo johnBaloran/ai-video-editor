@@ -1256,3 +1256,74 @@ test('look match: a clip graded towards a reference shot, as one undoable edit',
   await expect.poll(async () => Math.abs((await redness()) - before)).toBeLessThan(2);
   await app.close();
 });
+
+test('roll and slip: move a cut or the footage, with a two-up view while dragging', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Roll'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
+  // Split at 1 s (2 px per frame): two halves butted at frame 30.
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
+  await timeline.getByRole('button', { name: 'Split at playhead' }).click();
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(4);
+  const halves = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  const inspector = page.getByTestId('clip-inspector');
+
+  // ⇧-drag the cut 10 frames later: the two-up view shows while dragging.
+  const handle = halves.first().getByLabel('Trim end');
+  const box = await handle.boundingBox();
+  if (box === null) {
+    throw new Error('no edge');
+  }
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 5 });
+  await expect(page.getByTestId('two-up')).toBeVisible();
+  await expect(page.getByTestId('two-up')).toContainText('Out');
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(page.getByTestId('two-up')).toHaveCount(0);
+  await halves.first().click();
+  await expect(inspector).toContainText('00:00:01:10'); // first half now ends at 1:10
+  await halves.nth(1).click();
+  await expect(inspector).toContainText('00:00:03:00'); // the end of the sequence didn't move
+
+  // ] rolls the cut under the playhead one more frame (playhead follows).
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 81, y: 10 } });
+  await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:01:10');
+  await halves.first().click();
+  await page.keyboard.press(']');
+  await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:01:11');
+
+  // ⌥-drag the second half: same place, different footage (its source in moves).
+  await halves.nth(1).click();
+  const sourceIn = inspector.locator('text=Source in').locator('..');
+  const before = await sourceIn.innerText();
+  const body = await halves.nth(1).boundingBox();
+  if (body === null) {
+    throw new Error('no clip');
+  }
+  await page.keyboard.down('Alt');
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height - 6);
+  await page.mouse.down();
+  await page.mouse.move(body.x + body.width / 2 - 16, body.y + body.height - 6, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(sourceIn).not.toHaveText(before);
+  await expect(inspector).toContainText('00:00:01:11'); // its start is unchanged
+  await app.close();
+});

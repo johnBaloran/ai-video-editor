@@ -19,6 +19,7 @@ import type {
 import type { Frames } from '../../../../shared/brand';
 import { convertFrames } from '../../../../shared/time';
 import type { Rational } from '../../../../shared/time';
+import { sourceSeconds } from '../program/schedule';
 import { applyTimelineCommand } from '../../../../shared/timeline/edit';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
 import { fillTransform, shapesDiffer } from '../../../../shared/timeline/transform';
@@ -154,6 +155,29 @@ export function moveCommand(
     trackOffset: offset,
     newIds,
   };
+}
+
+export function rollCommand(
+  state: SequenceTimeline,
+  clipId: string,
+  edge: 'start' | 'end',
+  delta: number,
+): TimelineCommandOf<'timeline.roll'> {
+  return {
+    type: 'timeline.roll',
+    sequenceId: state.sequence.id,
+    clipId,
+    edge,
+    delta: toFrames(delta),
+  };
+}
+
+export function slipCommand(
+  state: SequenceTimeline,
+  clipId: string,
+  delta: number,
+): TimelineCommandOf<'timeline.slip'> {
+  return { type: 'timeline.slip', sequenceId: state.sequence.id, clipId, delta: toFrames(delta) };
 }
 
 export function trimCommand(
@@ -362,4 +386,53 @@ export function fillCommand(
         placements,
         newIds: freshIds(placements.length * 2 + 4),
       };
+}
+
+/**
+ * The two frames to show side by side while rolling or slipping: for a roll, the outgoing
+ * clip's last frame and the incoming clip's first; for a slip, the clip's first and last.
+ */
+export function trimFramesFor(
+  state: SequenceTimeline,
+  command: TimelineCommand,
+  lookup: MediaLookup,
+): {
+  readonly left: { mediaId: string; seconds: number; label: string };
+  readonly right: { mediaId: string; seconds: number; label: string };
+} | null {
+  const at = (clip: Clip, frame: number, label: string) => {
+    const facts = lookup(clip.mediaId);
+    return facts === undefined
+      ? null
+      : {
+          mediaId: clip.mediaId,
+          seconds: sourceSeconds(clip, frame, state.sequence.frameRate, facts, 'centre'),
+          label,
+        };
+  };
+  const clip = state.clips.find(
+    (candidate) =>
+      (command.type === 'timeline.roll' || command.type === 'timeline.slip') &&
+      candidate.id === command.clipId,
+  );
+  if (clip === undefined) {
+    return null;
+  }
+  let left: ReturnType<typeof at> = null;
+  let right: ReturnType<typeof at> = null;
+  if (command.type === 'timeline.roll') {
+    const cut = command.edge === 'start' ? clip.start : clip.start + clip.duration;
+    const outgoing = state.clips.find(
+      (other) => other.trackId === clip.trackId && other.start + other.duration === cut,
+    );
+    const incoming = state.clips.find(
+      (other) => other.trackId === clip.trackId && other.start === cut,
+    );
+    left = outgoing === undefined ? null : at(outgoing, cut - 1, 'Out');
+    right = incoming === undefined ? null : at(incoming, cut, 'In');
+  } else if (command.type === 'timeline.slip') {
+    left = at(clip, clip.start, 'First frame');
+    right = at(clip, clip.start + clip.duration - 1, 'Last frame');
+  }
+  return left === null || right === null ? null : { left, right };
 }

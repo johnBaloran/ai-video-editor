@@ -200,6 +200,33 @@ export const TrimClipCommandSchema = z
   })
   .readonly();
 
+/**
+ * Roll: moves the cut between a clip and the one butted against it (at `edge`) by `delta`
+ * frames — one gets longer, the other shorter, the total stays the same. Linked clips roll too.
+ */
+export const RollCommandSchema = z
+  .object({
+    type: z.literal('timeline.roll'),
+    sequenceId: z.uuid(),
+    clipId: z.uuid(),
+    edge: z.enum(['start', 'end']),
+    delta: FrameDeltaSchema,
+  })
+  .readonly();
+
+/**
+ * Slip: changes which part of the media a clip plays by `delta` sequence frames of source
+ * (positive = later footage), keeping its position and length. Linked clips slip too.
+ */
+export const SlipCommandSchema = z
+  .object({
+    type: z.literal('timeline.slip'),
+    sequenceId: z.uuid(),
+    clipId: z.uuid(),
+    delta: FrameDeltaSchema,
+  })
+  .readonly();
+
 export const SplitClipsCommandSchema = z
   .object({
     type: z.literal('timeline.split'),
@@ -390,6 +417,8 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   AudioClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
+  RollCommandSchema,
+  SlipCommandSchema,
   SplitClipsCommandSchema,
   DeleteClipsCommandSchema,
   SetLinkCommandSchema,

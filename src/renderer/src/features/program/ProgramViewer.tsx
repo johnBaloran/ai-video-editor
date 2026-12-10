@@ -17,6 +17,7 @@ import {
 } from '../../state/store';
 import { keyInput, timelineAction } from '../timeline/keymap';
 import { MasterMeter } from './MasterMeter';
+import { TwoUpView } from './TwoUpView';
 import { runTimelineAction, sendTimelineCommand } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
 
@@ -42,6 +43,7 @@ function Program({
   const transformPreview = useAppState((state) => state.transformPreview);
   const colourPreview = useAppState((state) => state.colourPreview);
   const opacityPreview = useAppState((state) => state.opacityPreview);
+  const trimFrames = useAppState((state) => state.trimFrames);
   /** Before/after divider position (0–1 of the frame width), or null when off. */
   const [split, setSplit] = useState<number | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -254,6 +256,9 @@ function Program({
           aria-hidden
           className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
         />
+        {trimFrames === null ? null : (
+          <TwoUpView left={trimFrames.left} right={trimFrames.right} media={media} />
+        )}
         {duration === 0 ? (
           <p className="absolute inset-0 flex items-center justify-center text-sm text-neutral-500">
             Drag media onto the timeline to start a cut.
