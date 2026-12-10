@@ -5,6 +5,10 @@ import type { MediaItem } from '../../src/shared/model/media';
 import type { SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import {
   dropCommand,
+  emptySlots,
+  fillCommand,
+  slotAt,
+  slotFill,
   libraryLookup,
   preview,
   trackOffset,
@@ -114,49 +118,49 @@ describe('geometry', () => {
   });
 });
 
-describe('drops and moves from the UI', () => {
-  const item: MediaItem = {
-    id: uuid(30),
-    path: '/clips/a.mp4',
-    fileName: 'a.mp4',
-    folder: '/clips',
-    sizeBytes: 1,
-    kind: 'video',
-    status: 'online',
-    info: {
-      container: 'mov',
-      durationUs: 4_000_000,
-      bitRate: null,
-      video: {
-        codec: 'h264',
-        profile: null,
-        width: 1920,
-        height: 1080,
-        rotation: 0,
-        frameRate: { num: 25, den: 1 },
-        variableFrameRate: false,
-        pixelFormat: null,
-        bitDepth: 8,
-        colorSpace: null,
-        colorTransfer: null,
-        colorPrimaries: null,
-        colorRange: null,
-        hdr: false,
-      },
-      audio: { codec: 'aac', sampleRate: 48_000, channels: 2, channelLayout: null },
+const item: MediaItem = {
+  id: uuid(30),
+  path: '/clips/a.mp4',
+  fileName: 'a.mp4',
+  folder: '/clips',
+  sizeBytes: 1,
+  kind: 'video',
+  status: 'online',
+  info: {
+    container: 'mov',
+    durationUs: 4_000_000,
+    bitRate: null,
+    video: {
+      codec: 'h264',
+      profile: null,
+      width: 1920,
+      height: 1080,
+      rotation: 0,
+      frameRate: { num: 25, den: 1 },
+      variableFrameRate: false,
+      pixelFormat: null,
+      bitDepth: 8,
+      colorSpace: null,
+      colorTransfer: null,
+      colorPrimaries: null,
+      colorRange: null,
+      hdr: false,
     },
-    recordedAt: null,
-    importedAt: '2026-12-09T12:00:00.000Z',
-    favourite: false,
-    role: 'footage',
-    tags: [],
-    proxyRecommended: false,
-    tempo: null,
-    derived: {},
-  };
-  const lookup = libraryLookup([item]);
-  const ids = Array.from({ length: 10 }, (_, i) => uuid(100 + i));
+    audio: { codec: 'aac', sampleRate: 48_000, channels: 2, channelLayout: null },
+  },
+  recordedAt: null,
+  importedAt: '2026-12-09T12:00:00.000Z',
+  favourite: false,
+  role: 'footage',
+  tags: [],
+  proxyRecommended: false,
+  tempo: null,
+  derived: {},
+};
+const lookup = libraryLookup([item]);
+const ids = Array.from({ length: 10 }, (_, i) => uuid(100 + i));
 
+describe('drops and moves from the UI', () => {
   it('drops picture on the hovered video track and sound on the matching audio track', () => {
     const command = dropCommand(SEQUENCE, [item], 25, TRACKS[1], 'overwrite', lookup, ids);
     expect(command?.items).toEqual([
@@ -186,5 +190,89 @@ describe('drops and moves from the UI', () => {
     expect(trackOffset(SEQUENCE, uuid(4), uuid(5))).toEqual({ video: 0, audio: 1 });
     expect(trackOffset(SEQUENCE, uuid(2), uuid(5))).toEqual({ video: 0, audio: 0 });
     expect(trackOffset(SEQUENCE, uuid(2), null)).toEqual({ video: 0, audio: 0 });
+  });
+});
+
+describe('recipe slots', () => {
+  const marker = (n: number, start: number, duration: number) => ({
+    id: uuid(n),
+    sequenceId: SEQ,
+    start: toFrames(start),
+    duration: toFrames(duration),
+    note: '',
+    colour: 'sky' as const,
+  });
+  const withSlots: SequenceTimeline = {
+    ...SEQUENCE,
+    markers: [marker(40, 0, 25), marker(41, 25, 50), marker(42, 75, 25), marker(43, 10, 0)],
+    clips: [
+      {
+        id: uuid(50),
+        trackId: uuid(2),
+        mediaId: uuid(30),
+        start: toFrames(30),
+        duration: toFrames(10),
+        sourceIn: toFrames(0),
+        linkId: null,
+      },
+    ],
+  };
+
+  it('finds the slot under the pointer and the empty slots on a track', () => {
+    expect(slotAt(withSlots, 30)?.id).toBe(uuid(41));
+    expect(slotAt(withSlots, 10)?.id).toBe(uuid(40)); // point markers aren't slots
+    expect(slotAt(withSlots, 200)).toBeUndefined();
+    expect(emptySlots(withSlots, uuid(2)).map((m) => m.id)).toEqual([uuid(40), uuid(42)]);
+    expect(emptySlots(withSlots, uuid(3))).toHaveLength(3);
+  });
+
+  it('fills from the in-mark, moved earlier if the slot would run past the end', () => {
+    const facts = lookup(item.id);
+    if (facts === undefined) {
+      throw new Error('no facts');
+    }
+    const slot = marker(60, 0, 50); // 50 frames at 25 fps; the item has 100 source frames
+    expect(
+      slotFill(slot, item, facts, { in: 20, out: null }, { num: 25, den: 1 }, { num: 25, den: 1 }),
+    ).toEqual({ sourceIn: 20, duration: 50 });
+    expect(
+      slotFill(slot, item, facts, { in: 80, out: null }, { num: 25, den: 1 }, { num: 25, den: 1 }),
+    ).toEqual({ sourceIn: 50, duration: 50 });
+    // A slot longer than the whole item is filled as far as it goes.
+    expect(
+      slotFill(
+        marker(61, 0, 150),
+        item,
+        facts,
+        undefined,
+        { num: 25, den: 1 },
+        { num: 25, den: 1 },
+      ),
+    ).toEqual({ sourceIn: 0, duration: 100 });
+  });
+
+  it('fills slots in order, one clip each, skipping sound-only media', () => {
+    const song: MediaItem = {
+      ...item,
+      id: uuid(31),
+      kind: 'audio',
+      info: { ...item.info, video: null },
+    };
+    const both = libraryLookup([item, song]);
+    const command = fillCommand(
+      withSlots,
+      emptySlots(withSlots, uuid(2)),
+      [song, item],
+      uuid(2),
+      both,
+      () => undefined,
+      { num: 25, den: 1 },
+    );
+    expect(command?.placements).toEqual([
+      { mediaId: item.id, trackId: uuid(2), at: 0, sourceIn: 0, duration: 25 },
+    ]);
+    expect(
+      fillCommand(withSlots, [], [item], uuid(2), both, () => undefined, { num: 25, den: 1 }),
+    ).toBeNull();
   });
 });

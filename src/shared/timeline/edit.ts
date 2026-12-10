@@ -323,6 +323,38 @@ function addClips(
   return clips;
 }
 
+function placeClips(
+  context: Context,
+  command: TimelineCommandOf<'timeline.place'>,
+  pool: IdPool,
+): Clip[] {
+  let clips = [...context.state.clips];
+  for (const placement of command.placements) {
+    const facts = factsFor(context, placement.mediaId);
+    if (facts.reference) {
+      return fail(
+        "References can't be placed on a timeline — they're for viewing and comparing only",
+      );
+    }
+    const track = trackFor(context, placement.trackId);
+    if (track.kind === 'video' ? !facts.hasVideo : !facts.hasAudio) {
+      return fail(`That clip has no ${track.kind} for ${track.name}`);
+    }
+    const end = placement.at + placement.duration;
+    clips = clearRange(context, clips, track.id, placement.at, end, pool);
+    clips.push({
+      id: pool.take(),
+      trackId: track.id,
+      mediaId: placement.mediaId,
+      start: placement.at,
+      duration: placement.duration,
+      sourceIn: placement.sourceIn,
+      linkId: null,
+    });
+  }
+  return clips;
+}
+
 function moveClips(
   context: Context,
   command: TimelineCommandOf<'timeline.move'>,
@@ -627,6 +659,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
   switch (command.type) {
     case 'timeline.addClips':
       return withClips(state, addClips(context, command, pool(command.newIds)));
+    case 'timeline.place':
+      return withClips(state, placeClips(context, command, pool(command.newIds)));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

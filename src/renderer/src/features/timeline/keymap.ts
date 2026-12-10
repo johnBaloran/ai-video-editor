@@ -22,7 +22,8 @@ export type TimelineAction =
   | { readonly type: 'placeSource'; readonly mode: 'insert' | 'overwrite' }
   | { readonly type: 'addMarker'; readonly range: boolean }
   | { readonly type: 'previousMarker' }
-  | { readonly type: 'nextMarker' };
+  | { readonly type: 'nextMarker' }
+  | { readonly type: 'fillSlots' };
 
 export interface KeyInput {
   readonly key: string;

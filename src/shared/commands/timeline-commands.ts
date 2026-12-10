@@ -60,6 +60,33 @@ export const AddClipsCommandSchema = z
   })
   .readonly();
 
+/**
+ * Places clips at exact ranges, overwriting what's there — how recipe slots are filled
+ * (ADR-0008). Each placement uses the stream its track plays (picture on video tracks), unlinked.
+ */
+export const PlaceClipsCommandSchema = z
+  .object({
+    type: z.literal('timeline.place'),
+    sequenceId: z.uuid(),
+    placements: z
+      .array(
+        z
+          .object({
+            mediaId: z.uuid(),
+            trackId: z.uuid(),
+            at: FramesSchema,
+            duration: FramesSchema.refine((value) => value >= 1, 'At least one frame'),
+            sourceIn: SourceUnitsSchema,
+          })
+          .readonly(),
+      )
+      .min(1)
+      .max(500)
+      .readonly(),
+    newIds: NewIds,
+  })
+  .readonly();
+
 export const MoveClipsCommandSchema = z
   .object({
     type: z.literal('timeline.move'),
@@ -267,6 +294,7 @@ export const RestoreTimelineCommandSchema = z
 /** Timeline commands the renderer may send. */
 export const USER_TIMELINE_COMMAND_SCHEMAS = [
   AddClipsCommandSchema,
+  PlaceClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

@@ -214,3 +214,63 @@ test('recipes: reference → Make recipe → edit slots → undo → save as tem
 
   await app.close();
 });
+
+test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async () => {
+  const dir = makeTempDir('ave-e2e-fill-');
+  const card = join(dir, 'card');
+  makeCard(card);
+  const reel = join(dir, 'style-reel.mp4');
+  makeReel(reel);
+  const song = join(dir, 'click-120.wav');
+  makeClickTrack(song, 120);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Fill'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [join(card, 'DJI_0001.MP4'), song]);
+  await sendMenuAction(app, 'media.importFiles');
+  await stubOpenDialog(app, [reel]);
+  await sendMenuAction(app, 'media.importReference');
+
+  // Reference → recipe → generated sequence with 4 slots on the 120 BPM track.
+  const scope = page.getByRole('combobox').first();
+  await scope.selectOption('references');
+  await page.getByRole('option', { name: 'style-reel.mp4' }).click();
+  await page.getByRole('button', { name: 'Make recipe' }).click({ timeout: 30_000 });
+  const recipe = page.getByRole('dialog', { name: 'Recipe' });
+  await expect(recipe.getByLabel('Music')).toContainText('120 BPM', { timeout: 30_000 });
+  await recipe.getByLabel('Music').selectOption({ label: 'click-120.wav (120 BPM)' });
+  await recipe.getByRole('button', { name: 'Generate sequence' }).click();
+  const timeline = page.getByTestId('timeline');
+  const slots = timeline.locator('[data-testid="timeline-marker"]');
+  await expect(slots).toHaveCount(4);
+  await timeline.getByRole('button', { name: 'Zoom to fit' }).click();
+
+  // Drag the clip into slot 2: it fills exactly that slot's range on V1.
+  await scope.selectOption('all');
+  const clip = page.getByRole('option', { name: 'DJI_0001.MP4' });
+  const slot2 = await slots.nth(1).boundingBox();
+  const lane = timeline.getByTestId('lane-V1');
+  const laneBox = await lane.boundingBox();
+  if (slot2 === null || laneBox === null) {
+    throw new Error('not laid out');
+  }
+  await clip.dragTo(lane, { targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 } });
+  const placed = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(placed).toHaveCount(1);
+  const placedBox = await placed.boundingBox();
+  expect(Math.abs((placedBox?.x ?? 0) - slot2.x)).toBeLessThan(2);
+  expect(Math.abs((placedBox?.width ?? 0) - slot2.width)).toBeLessThan(2);
+  // Picture only: the music on A1 is untouched, and nothing was added to A1.
+  await expect(timeline.getByRole('button', { name: /Audio clip/ })).toHaveCount(1);
+
+  // Fill slots with the selected clip: it fills the first empty slot (1 of 3).
+  await clip.click();
+  await timeline.getByRole('button', { name: /Fill empty slots/ }).click();
+  await expect(placed).toHaveCount(2);
+  await expect(page.getByText('Filled 1 of 3 slots')).toBeVisible();
+  await sendMenuAction(app, 'edit.undo');
+  await expect(placed).toHaveCount(1);
+
+  await app.close();
+});

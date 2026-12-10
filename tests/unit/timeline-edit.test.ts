@@ -348,6 +348,53 @@ describe('timeline.addClips', () => {
   });
 });
 
+describe('timeline.place (filling slots)', () => {
+  it('overwrites exactly the range, picture only, unlinked', () => {
+    let state = add(emptySequence(), 0, AV, 0, 100); // linked V1/A1 [0,100)
+    state = apply(state, {
+      type: 'timeline.place',
+      sequenceId: SEQ,
+      placements: [{ mediaId: VID, trackId: V1, at: 30, duration: 20, sourceIn: 10 }],
+      newIds: ids(3000),
+    });
+    expect(layout(state, V1)).toEqual([
+      [0, 30, 0],
+      [30, 20, 10],
+      [50, 50, 50],
+    ]);
+    expect(layout(state, A1)).toEqual([[0, 100, 0]]); // the sound underneath is untouched
+    expect(clipAt(state, V1, 30).linkId).toBeNull();
+  });
+
+  it('refuses sound-only media on a video track, and references', () => {
+    const base = emptySequence();
+    expect(
+      failure(base, {
+        type: 'timeline.place',
+        sequenceId: SEQ,
+        placements: [{ mediaId: SND, trackId: V1, at: 0, duration: 10, sourceIn: 0 }],
+        newIds: ids(3000),
+      }),
+    ).toMatch(/no video for V1/);
+    expect(
+      failure(base, {
+        type: 'timeline.place',
+        sequenceId: SEQ,
+        placements: [{ mediaId: REF, trackId: V1, at: 0, duration: 10, sourceIn: 0 }],
+        newIds: ids(3000),
+      }),
+    ).toMatch(/References can't/);
+    expect(
+      failure(base, {
+        type: 'timeline.place',
+        sequenceId: SEQ,
+        placements: [{ mediaId: VID, trackId: V1, at: 0, duration: 10, sourceIn: 95 }],
+        newIds: ids(3000),
+      }),
+    ).toMatch(/past the end/);
+  });
+});
+
 describe('references (ADR-0008)', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -850,7 +897,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(11);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(12);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -915,6 +962,21 @@ describe('undo is exact (seeded random edits)', () => {
           sequenceId: SEQ,
           clipIds: [clipId, clips[pick(clips.length)]?.id ?? clipId],
           linkId: pick(2) === 0 ? null : uuid(nextId()),
+        };
+      case 11:
+        return {
+          type: 'timeline.place',
+          sequenceId: SEQ,
+          placements: [
+            {
+              mediaId: media === SND ? VID : media,
+              trackId: [V1, V2][pick(2)] ?? V1,
+              at: pick(300),
+              duration: 1 + pick(40),
+              sourceIn: pick(50),
+            },
+          ],
+          newIds: pool,
         };
       case 8:
         return {

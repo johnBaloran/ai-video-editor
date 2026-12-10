@@ -41,6 +41,7 @@ export function mediaLookupFor(db: Db): (mediaId: string) => MediaFacts | undefi
 function asTimelineCommand(command: EditCommand): TimelineCommand | null {
   switch (command.type) {
     case 'timeline.addClips':
+    case 'timeline.place':
     case 'timeline.move':
     case 'timeline.trim':
     case 'timeline.split':

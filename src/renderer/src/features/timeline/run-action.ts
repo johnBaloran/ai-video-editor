@@ -22,6 +22,8 @@ import {
   clipsAt,
   dropCommand,
   editPoints,
+  emptySlots,
+  fillCommand,
   freshIds,
   libraryLookup,
   moveCommand,
@@ -134,6 +136,55 @@ function addMarker(sequence: SequenceTimeline, state: AppState, range: boolean):
     colour: range ? 'sky' : 'amber',
   });
   updateTimelineView({ selectedMarkerId: markerId });
+}
+
+/**
+ * Fills the empty slots (range markers) on V1 in order: with the clips selected in the media
+ * browser, in selection order, or else with your favourites (oldest recording first).
+ */
+function fillSlots(sequence: SequenceTimeline, state: AppState): void {
+  const v1 = sequence.tracks.find((t) => t.kind === 'video' && t.index === 0);
+  const projectRate = state.project?.settings.frameRate;
+  if (v1 === undefined || projectRate === undefined) {
+    return;
+  }
+  const slots = emptySlots(sequence, v1.id);
+  if (slots.length === 0) {
+    inform('No empty slots: every marked range on V1 already has a clip.');
+    return;
+  }
+  const byId = new Map(state.library.media.map((item) => [item.id, item]));
+  const selected = state.selection.flatMap((id) => {
+    const item = byId.get(id);
+    return item === undefined ? [] : [item];
+  });
+  const items =
+    selected.length > 0
+      ? selected
+      : state.library.media
+          .filter((item) => item.favourite && item.role === 'footage')
+          .sort((a, b) =>
+            (a.recordedAt ?? a.importedAt).localeCompare(b.recordedAt ?? b.importedAt),
+          );
+  const command = fillCommand(
+    sequence,
+    slots,
+    items,
+    v1.id,
+    libraryLookup(state.library.media),
+    (id) => state.sourceMarks[id],
+    projectRate,
+  );
+  if (command === null) {
+    inform('Select clips in Media (or mark favourites) to fill the slots with.');
+    return;
+  }
+  sendTimelineCommand(command);
+  if (command.placements.length < slots.length) {
+    inform(
+      `Filled ${String(command.placements.length)} of ${String(slots.length)} slots — select more clips to fill the rest.`,
+    );
+  }
 }
 
 export function runTimelineAction(action: TimelineAction, fit: () => void): void {
@@ -263,6 +314,9 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       return;
     case 'placeSource':
       placeSource(sequence, state, action.mode);
+      return;
+    case 'fillSlots':
+      fillSlots(sequence, state);
       return;
   }
 }

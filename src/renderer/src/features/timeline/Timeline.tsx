@@ -26,7 +26,10 @@ import {
   freshIds,
   libraryLookup,
   moveCommand,
+  emptySlots,
+  fillCommand,
   preview,
+  slotAt,
   sourceRange,
   trackOffset,
   trimCommand,
@@ -376,6 +379,32 @@ function TimelineEditor({
         )
       : raw;
     const mode = event.metaKey ? 'insert' : 'overwrite';
+    // Dropping one clip inside a recipe slot fills exactly that slot (picture only).
+    const slot = event.metaKey ? undefined : slotAt(sequence, raw);
+    const [single] = items;
+    const singleFacts = single === undefined ? undefined : lookup(single.id);
+    if (slot !== undefined && items.length === 1 && singleFacts?.hasVideo === true) {
+      const videoTrack =
+        over?.track.kind === 'video'
+          ? over.track
+          : sequence.tracks.find((t) => t.kind === 'video' && t.index === 0);
+      const fill =
+        videoTrack === undefined
+          ? null
+          : fillCommand(
+              sequence,
+              [slot],
+              items,
+              videoTrack.id,
+              lookup,
+              (id) => getState().sourceMarks[id],
+              getState().project?.settings.frameRate ?? rate,
+            );
+      const filled = fill === null ? null : preview(sequence, fill, lookup);
+      if (fill !== null && filled !== null) {
+        return { command: fill, result: filled };
+      }
+    }
     const { sourceMarks, project } = getState();
     const projectRate = project?.settings.frameRate ?? rate;
     const command = dropCommand(
@@ -396,6 +425,8 @@ function TimelineEditor({
   };
 
   const split = splitAtPlayhead(sequence, getState());
+  const v1 = sequence.tracks.find((t) => t.kind === 'video' && t.index === 0);
+  const emptyV1Slots = v1 === undefined ? 0 : emptySlots(sequence, v1.id).length;
   const fit = (): void => {
     // Fit shows the whole sequence, so it also scrolls back to the start.
     zoomAnchor.current = { frame: 0, offset: 0 };
@@ -462,6 +493,10 @@ function TimelineEditor({
         }}
         onFit={fit}
         onAddTrack={addTrack}
+        hasEmptySlots={emptyV1Slots > 0}
+        onFillSlots={() => {
+          runTimelineAction({ type: 'fillSlots' }, fit);
+        }}
       />
       <div
         ref={scrollRef}

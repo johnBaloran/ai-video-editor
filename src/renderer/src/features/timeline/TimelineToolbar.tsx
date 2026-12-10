@@ -16,6 +16,9 @@ interface TimelineToolbarProps {
   readonly onZoom: (factor: number) => void;
   readonly onFit: () => void;
   readonly onAddTrack: (kind: 'video' | 'audio') => void;
+  /** Recipe slots (range markers) exist with nothing on V1. */
+  readonly hasEmptySlots: boolean;
+  readonly onFillSlots: () => void;
 }
 
 function Tool({
@@ -96,6 +99,13 @@ export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
         }}
       >
         Ripple delete
+      </Tool>
+      <Tool
+        label="Fill empty slots with the selected clips (or favourites)"
+        disabled={!props.hasEmptySlots}
+        onClick={props.onFillSlots}
+      >
+        Fill slots
       </Tool>
       <span className="mx-1 h-4 w-px bg-neutral-700" />
       <Tool label="Snapping" pressed={props.snapping} onClick={props.onToggleSnapping}>

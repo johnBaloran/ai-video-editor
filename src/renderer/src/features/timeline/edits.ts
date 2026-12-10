@@ -8,7 +8,13 @@ import type {
   TimelineCommandOf,
 } from '../../../../shared/commands/timeline-commands';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Clip, SequenceTimeline, Track, TrackKind } from '../../../../shared/model/timeline';
+import type {
+  Clip,
+  Marker,
+  SequenceTimeline,
+  Track,
+  TrackKind,
+} from '../../../../shared/model/timeline';
 import type { Frames } from '../../../../shared/brand';
 import { convertFrames } from '../../../../shared/time';
 import type { Rational } from '../../../../shared/time';
@@ -239,4 +245,92 @@ export function clipsAt(state: SequenceTimeline, frame: number): Clip[] {
     (clip) =>
       unlocked.has(clip.trackId) && clip.start < frame && clip.start + clip.duration > frame,
   );
+}
+
+// --- filling recipe slots (ADR-0008) ---------------------------------------------------------
+
+/** A slot is any range marker. The shortest one containing `frame` (slots don't usually nest). */
+export function slotAt(state: SequenceTimeline, frame: number): Marker | undefined {
+  return state.markers
+    .filter((m) => m.duration > 0 && m.start <= frame && frame < m.start + m.duration)
+    .sort((a, b) => a.duration - b.duration)[0];
+}
+
+/** Range markers in timeline order with nothing on `trackId` overlapping them. */
+export function emptySlots(state: SequenceTimeline, trackId: string): Marker[] {
+  return state.markers
+    .filter((m) => m.duration > 0)
+    .filter(
+      (m) =>
+        !state.clips.some(
+          (clip) =>
+            clip.trackId === trackId &&
+            clip.start < m.start + m.duration &&
+            clip.start + clip.duration > m.start,
+        ),
+    )
+    .sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The part of an item that fills a slot: from its in-mark (or its start), moved earlier if
+ * needed so a whole slot fits. If the item is shorter than the slot, it fills what it can.
+ */
+export function slotFill(
+  slot: Marker,
+  item: MediaItem,
+  facts: MediaFacts,
+  marks: SourceMarks | undefined,
+  projectRate: Rational,
+  sequenceRate: Rational,
+): { readonly sourceIn: Frames; readonly duration: Frames } | null {
+  const needed = convertFrames(slot.duration, sequenceRate, facts.rate, 'ceil');
+  const preferred = sourceRange(item, facts, marks, projectRate).sourceIn;
+  const sourceIn = Math.max(0, Math.min(preferred, facts.length - needed));
+  const available = facts.length - sourceIn;
+  const duration =
+    available >= needed
+      ? slot.duration
+      : convertFrames(toFrames(available), facts.rate, sequenceRate, 'floor');
+  return duration >= 1 ? { sourceIn: toFrames(sourceIn), duration: toFrames(duration) } : null;
+}
+
+/** Fills `slots` in order with `items` (one each, as far as they go), on `trackId`. */
+export function fillCommand(
+  state: SequenceTimeline,
+  slots: readonly Marker[],
+  items: readonly MediaItem[],
+  trackId: string,
+  lookup: MediaLookup,
+  marksFor: (mediaId: string) => SourceMarks | undefined,
+  projectRate: Rational,
+): TimelineCommandOf<'timeline.place'> | null {
+  const usable = items.filter((item) => {
+    const facts = lookup(item.id);
+    return facts !== undefined && facts.hasVideo && !facts.reference;
+  });
+  const placements = slots.slice(0, usable.length).flatMap((slot, index) => {
+    const item = usable[index];
+    const facts = item === undefined ? undefined : lookup(item.id);
+    if (item === undefined || facts === undefined) {
+      return [];
+    }
+    const fill = slotFill(
+      slot,
+      item,
+      facts,
+      marksFor(item.id),
+      projectRate,
+      state.sequence.frameRate,
+    );
+    return fill === null ? [] : [{ mediaId: item.id, trackId, at: slot.start, ...fill }];
+  });
+  return placements.length === 0
+    ? null
+    : {
+        type: 'timeline.place',
+        sequenceId: state.sequence.id,
+        placements,
+        newIds: freshIds(placements.length * 2 + 4),
+      };
 }
