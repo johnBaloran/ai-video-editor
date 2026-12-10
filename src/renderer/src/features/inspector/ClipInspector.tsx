@@ -5,7 +5,7 @@ import type { Clip, SequenceTimeline } from '../../../../shared/model/timeline';
 import { mediaFacts } from '../../../../shared/timeline/media-facts';
 import { convertFrames, formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
-import { setViewerMedia, useAppState } from '../../state/store';
+import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
 import { sendTimelineCommand } from '../timeline/run-action';
 
@@ -44,7 +44,7 @@ function Action({
 
 /** Details of the clips selected in the timeline. */
 export function ClipInspector(): ReactElement {
-  const sequence = useAppState((state) => state.timeline.sequences[0]);
+  const sequence = useAppState(activeSequence);
   const selection = useAppState((state) => state.timelineView.selection);
   if (sequence === undefined) {
     return <EmptyState title="Nothing selected" detail="Select a clip to see its details." />;

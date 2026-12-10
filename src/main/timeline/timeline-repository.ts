@@ -9,7 +9,12 @@ import {
   SequenceSchema,
   TrackSchema,
 } from '../../shared/model/timeline';
-import type { SequenceTimeline, TimelineSnapshot } from '../../shared/model/timeline';
+import type {
+  Sequence,
+  SequenceTimeline,
+  TimelineSnapshot,
+  Track,
+} from '../../shared/model/timeline';
 import type { ProjectSettings } from '../../shared/model/project';
 import type { TimelinePatch } from '../../shared/timeline/patch';
 import { RationalSchema } from '../../shared/time';
@@ -80,7 +85,7 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
   const clips = db
     .prepare(
       `SELECT clips.* FROM clips JOIN tracks ON tracks.id = clips.track_id
-       WHERE tracks.sequence_id = ? ORDER BY clips.start`,
+       WHERE tracks.sequence_id = ? ORDER BY clips.start, clips.id`,
     )
     .all(sequenceId)
     .map((value) => {
@@ -154,6 +159,69 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
   }
 }
 
+/** The starting tracks V1, V2, A1, A2 for a new sequence, given their ids. */
+export function defaultTracks(sequenceId: string, ids: readonly string[]): Track[] {
+  const counts = { video: 0, audio: 0 };
+  return DEFAULT_TRACKS.map((track, position) => ({
+    id: ids[position] ?? randomUUID(),
+    sequenceId,
+    kind: track.kind,
+    index: counts[track.kind]++,
+    name: track.name,
+    locked: false,
+    hidden: false,
+    muted: false,
+  }));
+}
+
+export function insertSequence(db: Db, sequence: Sequence): void {
+  db.prepare('INSERT INTO sequences (id, name, settings_json, created_at) VALUES (?, ?, ?, ?)').run(
+    sequence.id,
+    sequence.name,
+    JSON.stringify({
+      frameRate: sequence.frameRate,
+      width: sequence.width,
+      height: sequence.height,
+      sampleRate: sequence.sampleRate,
+    }),
+    sequence.createdAt,
+  );
+}
+
+/** Rewrites a sequence's name and settings (its tracks and clips are untouched). */
+export function updateSequence(db: Db, sequence: Sequence): void {
+  db.prepare('UPDATE sequences SET name = ?, settings_json = ? WHERE id = ?').run(
+    sequence.name,
+    JSON.stringify({
+      frameRate: sequence.frameRate,
+      width: sequence.width,
+      height: sequence.height,
+      sampleRate: sequence.sampleRate,
+    }),
+    sequence.id,
+  );
+}
+
+/** Deletes a sequence; its tracks and clips go with it (foreign-key cascade). */
+export function deleteSequence(db: Db, sequenceId: string): void {
+  db.prepare('DELETE FROM sequences WHERE id = ?').run(sequenceId);
+}
+
+export function countSequences(db: Db): number {
+  return db.prepare('SELECT id FROM sequences').all().length;
+}
+
+/** Ids among `ids` already used by a track or clip anywhere in the project. */
+export function usedIds(db: Db, ids: readonly string[]): string[] {
+  const track = db.prepare('SELECT 1 FROM tracks WHERE id = ?');
+  const clip = db.prepare('SELECT 1 FROM clips WHERE id = ?');
+  const sequence = db.prepare('SELECT 1 FROM sequences WHERE id = ?');
+  return ids.filter(
+    (id) =>
+      track.get(id) !== undefined || clip.get(id) !== undefined || sequence.get(id) !== undefined,
+  );
+}
+
 /** New projects (and projects from before Phase 3) get "Sequence 1" with the default tracks. */
 export function ensureDefaultSequence(
   db: Db,
@@ -164,32 +232,17 @@ export function ensureDefaultSequence(
     return;
   }
   const sequenceId = randomUUID();
-  db.prepare('INSERT INTO sequences (id, name, settings_json, created_at) VALUES (?, ?, ?, ?)').run(
-    sequenceId,
-    'Sequence 1',
-    JSON.stringify({
-      frameRate: settings.frameRate,
-      width: settings.width,
-      height: settings.height,
-      sampleRate: settings.sampleRate,
-    }),
-    now.toISOString(),
-  );
-  const counts = { video: 0, audio: 0 };
+  insertSequence(db, {
+    id: sequenceId,
+    name: 'Sequence 1',
+    frameRate: settings.frameRate,
+    width: settings.width,
+    height: settings.height,
+    sampleRate: settings.sampleRate,
+    createdAt: now.toISOString(),
+  });
   writePatch(db, {
-    tracks: {
-      upsert: DEFAULT_TRACKS.map((track) => ({
-        id: randomUUID(),
-        sequenceId,
-        kind: track.kind,
-        index: counts[track.kind]++,
-        name: track.name,
-        locked: false,
-        hidden: false,
-        muted: false,
-      })),
-      remove: [],
-    },
+    tracks: { upsert: defaultTracks(sequenceId, []), remove: [] },
     clips: { upsert: [], remove: [] },
   });
 }

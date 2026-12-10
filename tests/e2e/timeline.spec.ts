@@ -245,3 +245,58 @@ test('keyboard editing: marks → overwrite/insert → edit points → blade →
 
   await app.close();
 });
+
+test('sequences: create a 9:16 sequence, switch between sequences, change settings, undo', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Reels'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  const summary = page.getByTestId('sequence-summary');
+  await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
+
+  // New 9:16 sequence at 29.97: the timeline switches to it, empty.
+  await timeline.getByRole('button', { name: 'New sequence' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New sequence' });
+  await dialog.getByLabel('Name').fill('Reel');
+  await dialog.getByLabel('Format').selectOption({ label: '9:16 vertical — 1080×1920' });
+  await dialog.getByLabel('Frame rate').selectOption('29.97');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(summary).toHaveText('Reel · 1080×1920 · 29.97 fps');
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(0);
+  await expect(timeline.getByRole('combobox', { name: 'Sequence' })).toHaveValue(/.+/);
+
+  // Switch back: the first sequence still has its clips.
+  await timeline.getByRole('combobox', { name: 'Sequence' }).selectOption({ label: 'Sequence 1' });
+  await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
+
+  // Its frame rate is locked (it has clips); its name and size can change, undoably.
+  await timeline.getByRole('button', { name: 'Sequence settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Sequence settings' });
+  await expect(settings.getByLabel('Frame rate')).toBeDisabled();
+  await settings.getByLabel('Name').fill('Main');
+  await settings.getByLabel('Format').selectOption({ label: '1:1 square — 1080×1080' });
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(summary).toHaveText('Main · 1080×1080 · 30 fps');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
+
+  // Undoing the creation removes "Reel".
+  await sendMenuAction(app, 'edit.undo');
+  await expect(timeline.getByRole('combobox', { name: 'Sequence' }).locator('option')).toHaveCount(
+    1,
+  );
+
+  await app.close();
+});

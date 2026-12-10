@@ -4,6 +4,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { SHORTCUTS } from './keymap';
 
 interface TimelineToolbarProps {
+  /** Shown first (the sequence switcher). */
+  readonly leading: ReactNode;
   readonly timecode: string;
   readonly canSplit: boolean;
   readonly hasSelection: boolean;
@@ -70,6 +72,7 @@ export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
   const [showShortcuts, setShowShortcuts] = useState(false);
   return (
     <div className="relative flex h-8 shrink-0 items-center gap-1 border-b border-neutral-800 px-2">
+      {props.leading}
       <span data-testid="timeline-timecode" className="mr-2 font-mono text-xs text-neutral-200">
         {props.timecode}
       </span>

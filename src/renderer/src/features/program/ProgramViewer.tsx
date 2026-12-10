@@ -8,14 +8,14 @@ import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { isTypingTarget } from '../../lib/hooks';
-import { updateTimelineView, useAppState } from '../../state/store';
+import { activeSequence, updateTimelineView, useAppState } from '../../state/store';
 import { keyInput, timelineAction } from '../timeline/keymap';
 import { runTimelineAction } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
 
 /** Plays the sequence (the timeline) in the viewer. */
 export function ProgramViewer(): ReactElement {
-  const sequence = useAppState((state) => state.timeline.sequences[0]);
+  const sequence = useAppState(activeSequence);
   const media = useAppState((state) => state.library.media);
   if (sequence === undefined) {
     return <EmptyState title="No sequence" detail="Open or create a project to start editing." />;
@@ -133,7 +133,7 @@ function Program({
       data-testid="program-viewer"
       onKeyDown={onKeyDown}
     >
-      <div className="relative min-h-0 flex-1 bg-black">
+      <div className="relative min-h-0 flex-1 bg-neutral-900">
         <canvas
           ref={canvasRef}
           data-testid="program-canvas"

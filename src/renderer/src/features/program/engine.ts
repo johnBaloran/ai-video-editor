@@ -26,6 +26,8 @@ import {
 import type { SeekTarget } from './schedule';
 
 const DRIFT_CHECK_MS = 250;
+/** Around the sequence frame (Tailwind neutral-900, the panel background). */
+const PANEL_COLOUR = '#171717';
 /** Within this (seconds) an element runs at normal speed. */
 const DRIFT_TOLERANCE = 0.02;
 /** Beyond this, nudging speed would take too long: seek instead. */
@@ -546,23 +548,24 @@ export class PlaybackEngine {
         break;
       }
     }
-    if (source === null) {
-      context.fillStyle = '#000';
-      context.fillRect(0, 0, width, height);
-      return;
-    }
-    if (source.readyState < 2 || source.videoWidth === 0) {
+    if (source !== null && (source.readyState < 2 || source.videoWidth === 0)) {
       return; // keep the previous frame rather than flash black while loading
     }
-    // Fit the sequence frame into the canvas, then the clip into the sequence frame.
+    // The sequence frame (black) sits in the panel (grey), so its shape — e.g. 9:16 — is visible.
     const frameAspect = sequence.sequence.width / sequence.sequence.height;
     const boxWidth = Math.min(width, height * frameAspect);
     const boxHeight = boxWidth / frameAspect;
+    context.fillStyle = PANEL_COLOUR;
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = '#000';
+    context.fillRect((width - boxWidth) / 2, (height - boxHeight) / 2, boxWidth, boxHeight);
+    if (source === null) {
+      return;
+    }
+    // The clip is fitted inside the frame (fill/crop arrives with clip transforms, Phase 4).
     const clipAspect = source.videoWidth / source.videoHeight;
     const drawWidth = Math.min(boxWidth, boxHeight * clipAspect);
     const drawHeight = drawWidth / clipAspect;
-    context.fillStyle = '#000';
-    context.fillRect(0, 0, width, height);
     context.drawImage(
       source,
       (width - drawWidth) / 2,

@@ -5,12 +5,17 @@
  */
 import { z } from 'zod';
 
+import { FRAME_RATES, RationalSchema, rationalEquals } from '../time';
 import {
+  ClipSchema,
   FrameDeltaSchema,
   FramesSchema,
+  SequenceNameSchema,
+  SequenceSchema,
   SourceUnitsSchema,
   TrackKindSchema,
   TrackNameSchema,
+  TrackSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -138,6 +143,66 @@ export const UpdateTrackCommandSchema = z
     muted: z.boolean().optional(),
   })
   .readonly();
+
+/** One of the supported project frame rates (MASTER_PROMPT.md §15). */
+export const SequenceFrameRateSchema = RationalSchema.refine(
+  (rate) => Object.values(FRAME_RATES).some((supported) => rationalEquals(rate, supported)),
+  'Choose one of the supported frame rates',
+);
+
+/** Encoders need even sizes; 16–8192 px covers phones to 8K. */
+const Dimension = z
+  .number()
+  .int()
+  .min(16)
+  .max(8192)
+  .refine((value) => value % 2 === 0, 'Width and height must be even numbers');
+
+export const CreateSequenceCommandSchema = z
+  .object({
+    type: z.literal('sequence.create'),
+    sequenceId: z.uuid(),
+    name: SequenceNameSchema,
+    frameRate: SequenceFrameRateSchema,
+    width: Dimension,
+    height: Dimension,
+    /** Ids for its starting tracks V1, V2, A1, A2 (in that order), so redo rebuilds them exactly. */
+    trackIds: z.array(z.uuid()).length(4).readonly(),
+  })
+  .readonly();
+
+export const UpdateSequenceCommandSchema = z
+  .object({
+    type: z.literal('sequence.update'),
+    sequenceId: z.uuid(),
+    name: SequenceNameSchema.optional(),
+    /** Only while the sequence is empty (clip positions are counted in its frames). */
+    frameRate: SequenceFrameRateSchema.optional(),
+    width: Dimension.optional(),
+    height: Dimension.optional(),
+  })
+  .readonly();
+
+export const DeleteSequenceCommandSchema = z
+  .object({ type: z.literal('sequence.delete'), sequenceId: z.uuid() })
+  .readonly();
+
+/** Internal inverse of sequence.delete: puts a sequence back with its tracks and clips. */
+export const RestoreSequenceCommandSchema = z
+  .object({
+    type: z.literal('sequence.restore'),
+    sequence: SequenceSchema,
+    tracks: z.array(TrackSchema).max(1000).readonly(),
+    clips: z.array(ClipSchema).max(100_000).readonly(),
+  })
+  .readonly();
+
+/** Sequence commands the renderer may send. */
+export const USER_SEQUENCE_COMMAND_SCHEMAS = [
+  CreateSequenceCommandSchema,
+  UpdateSequenceCommandSchema,
+  DeleteSequenceCommandSchema,
+] as const;
 
 /** Internal inverse of every timeline command. Never accepted from the renderer. */
 export const RestoreTimelineCommandSchema = z

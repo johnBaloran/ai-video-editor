@@ -10,7 +10,13 @@ import type { SequenceTimeline } from '../../../../shared/model/timeline';
 import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { convertFrames } from '../../../../shared/time';
 import { applyEdit } from '../../state/actions';
-import { getState, inform, setViewerMode, updateTimelineView } from '../../state/store';
+import {
+  activeSequence,
+  getState,
+  inform,
+  setViewerMode,
+  updateTimelineView,
+} from '../../state/store';
 import type { AppState } from '../../state/store';
 import {
   clipsAt,
@@ -97,7 +103,7 @@ function placeSource(
 
 export function runTimelineAction(action: TimelineAction, fit: () => void): void {
   const state = getState();
-  const sequence = state.timeline.sequences[0];
+  const sequence = activeSequence(state);
   if (sequence === undefined) {
     return;
   }

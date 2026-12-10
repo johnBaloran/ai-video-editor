@@ -13,7 +13,12 @@ import {
   TagSchema,
 } from '../model/media';
 import { ProjectNameSchema } from '../model/project';
-import { RestoreTimelineCommandSchema, USER_TIMELINE_COMMAND_SCHEMAS } from './timeline-commands';
+import {
+  RestoreSequenceCommandSchema,
+  RestoreTimelineCommandSchema,
+  USER_SEQUENCE_COMMAND_SCHEMAS,
+  USER_TIMELINE_COMMAND_SCHEMAS,
+} from './timeline-commands';
 
 const MAX_BATCH = 10_000;
 
@@ -135,6 +140,7 @@ const USER_COMMAND_SCHEMAS = [
   AddToCollectionCommandSchema,
   RemoveFromCollectionCommandSchema,
   ...USER_TIMELINE_COMMAND_SCHEMAS,
+  ...USER_SEQUENCE_COMMAND_SCHEMAS,
 ] as const;
 
 /** Commands the renderer may send through `edit:apply`. */
@@ -147,6 +153,7 @@ export const EditCommandSchema = z.discriminatedUnion('type', [
   RemoveMediaCommandSchema,
   RestoreMediaCommandSchema,
   RestoreTimelineCommandSchema,
+  RestoreSequenceCommandSchema,
 ]);
 export type EditCommand = z.infer<typeof EditCommandSchema>;
 
@@ -180,6 +187,10 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'track.remove': 'Remove Track',
   'track.update': 'Change Track',
   'timeline.restore': 'Restore Timeline',
+  'sequence.create': 'New Sequence',
+  'sequence.update': 'Sequence Settings',
+  'sequence.delete': 'Delete Sequence',
+  'sequence.restore': 'Restore Sequence',
 };
 
 export function describeCommand(command: EditCommand): string {

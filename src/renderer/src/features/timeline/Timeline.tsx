@@ -9,7 +9,13 @@ import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
 import { applyEdit } from '../../state/actions';
-import { getState, setViewerMode, updateTimelineView, useAppState } from '../../state/store';
+import {
+  activeSequence,
+  getState,
+  setViewerMode,
+  updateTimelineView,
+  useAppState,
+} from '../../state/store';
 import { isTypingTarget } from '../../lib/hooks';
 import { keyInput, timelineAction } from './keymap';
 import { runTimelineAction, sendTimelineCommand, splitAtPlayhead } from './run-action';
@@ -45,6 +51,7 @@ import {
 import { TimelineClip } from './TimelineClip';
 import type { ClipPart } from './TimelineClip';
 import { TimelineRuler } from './TimelineRuler';
+import { SequenceBar } from './SequenceBar';
 import { TimelineToolbar } from './TimelineToolbar';
 import { TrackHeader } from './TrackHeader';
 
@@ -70,7 +77,7 @@ interface Pending {
 const send = sendTimelineCommand;
 
 export function Timeline(): ReactElement {
-  const sequence = useAppState((state) => state.timeline.sequences[0]);
+  const sequence = useAppState(activeSequence);
   const media = useAppState((state) => state.library.media);
   const view = useAppState((state) => state.timelineView);
   if (sequence === undefined) {
@@ -368,6 +375,7 @@ function TimelineEditor({
       }}
     >
       <TimelineToolbar
+        leading={<SequenceBar active={sequence} />}
         timecode={timecode}
         canSplit={split !== null}
         hasSelection={view.selection.length > 0}

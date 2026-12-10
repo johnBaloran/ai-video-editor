@@ -26,6 +26,12 @@ import {
   setFavouriteHandler,
   setTagsHandler,
 } from '../media/media-commands';
+import {
+  createSequenceHandler,
+  deleteSequenceHandler,
+  restoreSequenceHandler,
+  updateSequenceHandler,
+} from '../timeline/sequence-handlers';
 import { timelineHandler } from '../timeline/timeline-handlers';
 import type { CommandHandler } from './command-handler';
 import {
@@ -79,6 +85,10 @@ function handlersFor(target: EditTarget): HandlerTable {
     'track.remove': timelineHandler(),
     'track.update': timelineHandler(),
     'timeline.restore': timelineHandler(),
+    'sequence.create': createSequenceHandler,
+    'sequence.update': updateSequenceHandler,
+    'sequence.delete': deleteSequenceHandler,
+    'sequence.restore': restoreSequenceHandler,
   };
 }
 

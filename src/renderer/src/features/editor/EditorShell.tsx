@@ -3,7 +3,8 @@ import type { ReactElement } from 'react';
 
 import type { ProjectSnapshot } from '../../../../shared/model/project';
 import { EmptyState, Panel } from '../../components/Panel';
-import { useAppState } from '../../state/store';
+import { activeSequence, useAppState } from '../../state/store';
+import type { Rational } from '../../../../shared/time';
 import { ClipInspector } from '../inspector/ClipInspector';
 import { MediaInspector } from '../inspector/MediaInspector';
 import { MediaBrowser } from '../media-browser/MediaBrowser';
@@ -15,8 +16,8 @@ import { ProjectTitle } from './ProjectTitle';
 import { clampSize, loadPanelSizes, savePanelSizes } from './layout';
 import type { PanelSizes } from './layout';
 
-function formatRate(project: ProjectSnapshot): string {
-  const { num, den } = project.settings.frameRate;
+function formatRate(rate: Rational): string {
+  const { num, den } = rate;
   const fps = num / den;
   return Number.isInteger(fps) ? String(fps) : fps.toFixed(3).replace(/0+$/, '');
 }
@@ -32,6 +33,19 @@ function InspectorContent(): ReactElement {
     <MediaInspector />
   ) : (
     <EmptyState title="Nothing selected" detail="Select media or a clip to see its details." />
+  );
+}
+
+/** The active sequence's name, size and rate (what the timeline and viewer are working in). */
+function SequenceSummary(): ReactElement | null {
+  const sequence = useAppState(activeSequence)?.sequence;
+  if (sequence === undefined) {
+    return null;
+  }
+  return (
+    <span className="text-xs text-neutral-500" data-testid="sequence-summary">
+      {sequence.name} · {sequence.width}×{sequence.height} · {formatRate(sequence.frameRate)} fps
+    </span>
   );
 }
 
@@ -55,9 +69,7 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-10 shrink-0 items-center gap-3 border-b border-neutral-800 px-3">
         <ProjectTitle name={project.name} />
-        <span className="text-xs text-neutral-500">
-          {project.settings.width}×{project.settings.height} · {formatRate(project)} fps
-        </span>
+        <SequenceSummary />
       </header>
 
       <div className="flex min-h-0 flex-1">

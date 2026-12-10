@@ -265,3 +265,116 @@ describe('timeline in a project', () => {
     unwrap(await service.applyEdit({ type: 'media.remove', mediaIds: [MEDIA_ID] }, 'user'));
   });
 });
+
+describe('sequences', () => {
+  const create = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    type: 'sequence.create',
+    sequenceId: fresh(n),
+    name: 'Reel',
+    frameRate: { num: 30000, den: 1001 },
+    width: 1080,
+    height: 1920,
+    trackIds: [fresh(n + 1), fresh(n + 2), fresh(n + 3), fresh(n + 4)],
+    ...extra,
+  });
+  const reel = (): SequenceTimeline | undefined =>
+    service.timeline().sequences.find((s) => s.sequence.id === fresh(500));
+
+  it('creates a 9:16 sequence with V1, V2, A1, A2; undo removes it, redo rebuilds it exactly', async () => {
+    await projectWithMedia();
+    unwrap(await service.applyEdit(create(500), 'user'));
+    const made = reel();
+    expect(made?.sequence).toMatchObject({ name: 'Reel', width: 1080, height: 1920 });
+    expect(made?.tracks.map((t) => [t.id, t.name])).toEqual([
+      [fresh(503), 'A1'],
+      [fresh(504), 'A2'],
+      [fresh(501), 'V1'],
+      [fresh(502), 'V2'],
+    ]);
+    unwrap(await service.undo());
+    expect(reel()).toBeUndefined();
+    unwrap(await service.redo());
+    expect(reel()?.tracks).toEqual(made?.tracks);
+  });
+
+  it('rejects odd sizes, unsupported rates and reused ids', async () => {
+    await projectWithMedia();
+    const message = async (command: Record<string, unknown>): Promise<string> => {
+      const result = await service.applyEdit(command, 'user');
+      return result.ok ? 'ok' : result.error.message;
+    };
+    expect(await message(create(500, { width: 1081 }))).toMatch(/even/);
+    expect(await message(create(500, { frameRate: { num: 48, den: 1 } }))).toMatch(
+      /supported frame rates/,
+    );
+    unwrap(await service.applyEdit(create(500), 'user'));
+    expect(await message(create(500))).toMatch(/already exists/);
+  });
+
+  it('changes settings undoably; the frame rate only while the sequence is empty', async () => {
+    await projectWithMedia();
+    const id = only().sequence.id;
+    unwrap(
+      await service.applyEdit(
+        {
+          type: 'sequence.update',
+          sequenceId: id,
+          name: 'Main',
+          width: 1080,
+          height: 1080,
+          frameRate: { num: 25, den: 1 },
+        },
+        'user',
+      ),
+    );
+    expect(only().sequence).toMatchObject({
+      name: 'Main',
+      width: 1080,
+      height: 1080,
+      frameRate: { num: 25, den: 1 },
+    });
+    unwrap(await service.undo());
+    expect(only().sequence).toMatchObject({
+      name: 'Sequence 1',
+      width: 1920,
+      height: 1080,
+      frameRate: { num: 30, den: 1 },
+    });
+    unwrap(await service.applyEdit(addClip(0, 100), 'user'));
+    const blocked = await service.applyEdit(
+      { type: 'sequence.update', sequenceId: id, frameRate: { num: 25, den: 1 } },
+      'user',
+    );
+    expect(blocked.ok ? 'ok' : blocked.error.message).toMatch(
+      /only change while the sequence is empty/,
+    );
+    // Resolution can still change, and a no-op records nothing.
+    unwrap(
+      await service.applyEdit(
+        { type: 'sequence.update', sequenceId: id, width: 1080, height: 1920 },
+        'user',
+      ),
+    );
+    const history = service.snapshot()?.history;
+    unwrap(
+      await service.applyEdit({ type: 'sequence.update', sequenceId: id, width: 1080 }, 'user'),
+    );
+    expect(service.snapshot()?.history).toEqual(history);
+  });
+
+  it('deletes a sequence with its clips; undo restores every record; the last one stays', async () => {
+    await projectWithMedia();
+    const first = only().sequence.id;
+    const last = await service.applyEdit({ type: 'sequence.delete', sequenceId: first }, 'user');
+    expect(last.ok ? 'ok' : last.error.message).toMatch(/at least one sequence/);
+
+    unwrap(await service.applyEdit(addClip(0, 100), 'user'));
+    unwrap(await service.applyEdit(create(500), 'user'));
+    const before = service.timeline().sequences.find((s) => s.sequence.id === first);
+    unwrap(await service.applyEdit({ type: 'sequence.delete', sequenceId: first }, 'user'));
+    expect(service.timeline().sequences.map((s) => s.sequence.id)).toEqual([fresh(500)]);
+    unwrap(await service.undo());
+    const restored = service.timeline().sequences.find((s) => s.sequence.id === first);
+    expect(restored).toEqual(before);
+  });
+});

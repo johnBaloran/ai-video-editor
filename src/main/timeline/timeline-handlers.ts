@@ -22,6 +22,18 @@ interface Outcome {
   readonly after: SequenceTimeline;
 }
 
+/** Media facts read from the project database (cached for one edit). */
+export function mediaLookupFor(db: Db): (mediaId: string) => MediaFacts | undefined {
+  const cache = new Map<string, MediaFacts | undefined>();
+  return (mediaId) => {
+    if (!cache.has(mediaId)) {
+      const record = getMediaRecord(db, mediaId);
+      cache.set(mediaId, record === undefined ? undefined : mediaFacts(record.id, record.info));
+    }
+    return cache.get(mediaId);
+  };
+}
+
 /** Narrows to the timeline commands (a switch, so no cast is needed). */
 function asTimelineCommand(command: EditCommand): TimelineCommand | null {
   switch (command.type) {
@@ -46,6 +58,10 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'collection.removeMedia':
     case 'media.remove':
     case 'media.restore':
+    case 'sequence.create':
+    case 'sequence.update':
+    case 'sequence.delete':
+    case 'sequence.restore':
       return null;
   }
 }
@@ -59,15 +75,7 @@ function compute(db: Db, input: EditCommand): Result<Outcome> {
   if (before === undefined) {
     return err(appError('NOT_FOUND', 'That sequence no longer exists'));
   }
-  const cache = new Map<string, MediaFacts | undefined>();
-  const lookup = (mediaId: string): MediaFacts | undefined => {
-    if (!cache.has(mediaId)) {
-      const record = getMediaRecord(db, mediaId);
-      cache.set(mediaId, record === undefined ? undefined : mediaFacts(record.id, record.info));
-    }
-    return cache.get(mediaId);
-  };
-  const after = applyTimelineCommand(before, command, lookup);
+  const after = applyTimelineCommand(before, command, mediaLookupFor(db));
   return after.ok ? ok({ before, after: after.value }) : after;
 }
 

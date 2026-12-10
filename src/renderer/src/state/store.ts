@@ -9,7 +9,7 @@ import type { InvokeChannel, InvokeRequest, InvokeResponse } from '../../../shar
 import type { ImportReport, JobSummary } from '../../../shared/jobs';
 import type { LibrarySnapshot } from '../../../shared/model/media';
 import type { ProjectSnapshot } from '../../../shared/model/project';
-import type { TimelineSnapshot } from '../../../shared/model/timeline';
+import type { SequenceTimeline, TimelineSnapshot } from '../../../shared/model/timeline';
 import type { Result } from '../../../shared/result';
 import { DEFAULT_BROWSER_STATE } from '../features/media-browser/filter';
 import type { BrowserState } from '../features/media-browser/filter';
@@ -65,6 +65,8 @@ export interface AppState {
   readonly inspectorTarget: 'media' | 'clips';
   readonly browser: BrowserState;
   readonly timelineView: TimelineView;
+  /** The sequence shown in the timeline (null: the first one). */
+  readonly activeSequenceId: string | null;
 }
 
 const EMPTY_LIBRARY: LibrarySnapshot = { media: [], collections: [] };
@@ -84,6 +86,7 @@ let state: AppState = {
   inspectorTarget: 'media',
   browser: DEFAULT_BROWSER_STATE,
   timelineView: DEFAULT_TIMELINE_VIEW,
+  activeSequenceId: null,
 };
 const listeners = new Set<() => void>();
 let nextNoticeId = 1;
@@ -126,6 +129,7 @@ export function setProject(project: ProjectSnapshot | null): void {
             sourceMarks: {},
             browser: DEFAULT_BROWSER_STATE,
             timelineView: DEFAULT_TIMELINE_VIEW,
+            activeSequenceId: null,
           }
         : {}),
     };
@@ -160,6 +164,21 @@ export function setTimeline(timeline: TimelineSnapshot): void {
           : { ...previous.timelineView, selection },
     };
   });
+}
+
+/** The sequence the timeline shows: the chosen one, or the first if it's gone. */
+export function activeSequence(state: AppState): SequenceTimeline | undefined {
+  const { sequences } = state.timeline;
+  return sequences.find((s) => s.sequence.id === state.activeSequenceId) ?? sequences[0];
+}
+
+/** Switches the timeline to another sequence (playhead back to the start, nothing selected). */
+export function setActiveSequence(sequenceId: string): void {
+  setState((previous) => ({
+    ...previous,
+    activeSequenceId: sequenceId,
+    timelineView: { ...previous.timelineView, selection: [], playhead: 0, playing: false },
+  }));
 }
 
 export function updateTimelineView(update: Partial<TimelineView>): void {
