@@ -168,6 +168,17 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 7,
+    name: 'beat tracking',
+    sql: `
+      CREATE TABLE media_rhythms (
+        media_id TEXT PRIMARY KEY REFERENCES media (id) ON DELETE CASCADE,
+        rhythm_json TEXT NOT NULL,
+        analysed_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

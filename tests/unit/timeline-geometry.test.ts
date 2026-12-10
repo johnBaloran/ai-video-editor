@@ -151,6 +151,7 @@ describe('drops and moves from the UI', () => {
     role: 'footage',
     tags: [],
     proxyRecommended: false,
+    tempo: null,
     derived: {},
   };
   const lookup = libraryLookup([item]);

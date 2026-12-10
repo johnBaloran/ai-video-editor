@@ -103,6 +103,8 @@ export const MediaItemSchema = z
     tags: z.array(z.string()).readonly(),
     /** Whether the source likely needs a proxy to play in the preview (unsupported codec or VFR). */
     proxyRecommended: z.boolean(),
+    /** Tempo from the beat tracker, once measured (music and references measure automatically). */
+    tempo: z.object({ bpm: z.number().nullable(), analysedAt: z.string() }).readonly().nullable(),
     derived: z.partialRecord(DerivedKindSchema, DerivedAssetSchema),
   })
   .readonly();

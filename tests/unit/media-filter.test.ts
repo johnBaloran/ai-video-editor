@@ -31,6 +31,7 @@ function item(overrides: Partial<MediaItem>): MediaItem {
     role: 'footage',
     tags: [],
     proxyRecommended: false,
+    tempo: null,
     derived: {},
     ...overrides,
   };

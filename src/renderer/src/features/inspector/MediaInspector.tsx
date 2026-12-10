@@ -144,6 +144,23 @@ function SingleMedia({
               ? 'None'
               : `${audio.codec.toUpperCase()} · ${String(audio.sampleRate / 1000)} kHz · ${audio.channelLayout ?? `${String(audio.channels)} ch`}`}
           </Row>
+          {audio === null ? null : (
+            <Row label="Tempo">
+              {item.tempo === null ? (
+                <button
+                  type="button"
+                  className="text-sky-400 hover:underline"
+                  onClick={() => void call('media:detectBeats', { mediaIds: [item.id] })}
+                >
+                  Detect beats
+                </button>
+              ) : item.tempo.bpm === null ? (
+                'No steady beat'
+              ) : (
+                `${item.tempo.bpm.toFixed(1)} BPM`
+              )}
+            </Row>
+          )}
           <Row label="File size">{formatBytes(item.sizeBytes)}</Row>
           <Row label="Recorded">{formatDate(item.recordedAt)}</Row>
           <Row label="Location">

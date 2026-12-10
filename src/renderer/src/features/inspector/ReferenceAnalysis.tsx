@@ -3,6 +3,8 @@ import type { ReactElement } from 'react';
 
 import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
+import { cutsOnBeat } from '../../../../shared/model/rhythm';
+import type { Rhythm } from '../../../../shared/model/rhythm';
 import type { StyleProfile } from '../../../../shared/model/style-profile';
 import { call } from '../../state/store';
 
@@ -25,6 +27,23 @@ export function ReferenceAnalysis({ item }: { readonly item: MediaItem }): React
   const [loaded, setLoaded] = useState<{ version: string; profile: StyleProfile | null } | null>(
     null,
   );
+  const tempoVersion = item.tempo?.analysedAt ?? null;
+  const [rhythm, setRhythm] = useState<{ version: string; value: Rhythm | null } | null>(null);
+
+  useEffect(() => {
+    if (tempoVersion === null) {
+      return undefined;
+    }
+    let active = true;
+    void call('media:rhythm', { mediaId: item.id }).then((result) => {
+      if (active && result.ok) {
+        setRhythm({ version: tempoVersion, value: result.value });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [item.id, tempoVersion]);
 
   useEffect(() => {
     if (version === null) {
@@ -67,6 +86,15 @@ export function ReferenceAnalysis({ item }: { readonly item: MediaItem }): React
     return <p className="px-3 py-2 text-neutral-500">Loading analysis…</p>;
   }
   const fps = profile.frameRate.num / profile.frameRate.den;
+  const beats = rhythm?.version === tempoVersion ? rhythm.value : null;
+  const onBeat =
+    beats?.bpm === null || beats === null
+      ? null
+      : cutsOnBeat(
+          profile.shots.slice(1).map((shot) => shot.start / fps),
+          beats.beatsUs,
+          1 / fps,
+        );
   return (
     <section className="px-3 py-2" data-testid="reference-analysis" aria-label="Reference analysis">
       <h3 className="mb-1 font-semibold tracking-wide text-neutral-400 uppercase">Style</h3>
@@ -78,6 +106,17 @@ export function ReferenceAnalysis({ item }: { readonly item: MediaItem }): React
         value={`${seconds(profile.pacing.minSeconds)} / ${seconds(profile.pacing.maxSeconds)}`}
       />
       <Stat label="Cuts per minute" value={profile.pacing.cutsPerMinute.toFixed(1)} />
+      <Stat
+        label="Tempo"
+        value={
+          item.tempo === null
+            ? 'measuring…'
+            : item.tempo.bpm === null
+              ? 'no steady beat'
+              : `${item.tempo.bpm.toFixed(1)} BPM`
+        }
+      />
+      {onBeat === null ? null : <Stat label="Cuts on the beat" value={percent(onBeat)} />}
       {profile.audio === null ? (
         <Stat label="Sound" value="none" />
       ) : (

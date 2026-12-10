@@ -11,6 +11,8 @@ import {
   MEDIA_STATUSES,
   MediaInfoSchema,
 } from '../../shared/model/media';
+import { RhythmSchema } from '../../shared/model/rhythm';
+import type { Rhythm } from '../../shared/model/rhythm';
 import { StyleProfileSchema } from '../../shared/model/style-profile';
 import type { StyleProfile } from '../../shared/model/style-profile';
 import type {
@@ -307,12 +309,24 @@ export function listDerived(db: Db, mediaId?: string): DerivedRowData[] {
 
 // --- library snapshot ----------------------------------------------------------------------
 
+const TempoRow = z.object({ media_id: z.string(), rhythm_json: z.string() });
+
 export function listMediaItems(db: Db): MediaItem[] {
   const tags = db
     .prepare('SELECT media_id, tag FROM media_tags ORDER BY tag')
     .all()
     .map((raw) => parseRow(TagRow, raw, 'tag'));
   const derived = listDerived(db);
+  const tempos = new Map(
+    db
+      .prepare('SELECT media_id, rhythm_json FROM media_rhythms')
+      .all()
+      .map((raw) => {
+        const row = parseRow(TempoRow, raw, 'rhythm');
+        const rhythm = parseJsonColumn(RhythmSchema, row.rhythm_json, 'rhythm');
+        return [row.media_id, { bpm: rhythm.bpm, analysedAt: rhythm.analysedAt }] as const;
+      }),
+  );
 
   return listMediaRecords(db).map((record) => {
     const assets: Partial<Record<DerivedKind, DerivedAsset>> = {};
@@ -336,6 +350,7 @@ export function listMediaItems(db: Db): MediaItem[] {
       role: record.role,
       tags: tags.filter((tag) => tag.media_id === record.id).map((tag) => tag.tag),
       proxyRecommended: isProxyRecommended(record.info.video),
+      tempo: tempos.get(record.id) ?? null,
       derived: assets,
     };
   });
@@ -362,4 +377,23 @@ export function getStyleProfile(db: Db, mediaId: string): StyleProfile | undefin
         parseRow(ProfileRow, raw, 'style profile').profile_json,
         'style profile',
       );
+}
+
+// --- rhythms (beat tracking, ADR-0008) ------------------------------------------------------
+
+const RhythmRow = z.object({ rhythm_json: z.string() });
+
+export function setRhythm(db: Db, mediaId: string, rhythm: Rhythm): void {
+  db.prepare(
+    `INSERT INTO media_rhythms (media_id, rhythm_json, analysed_at) VALUES (?, ?, ?)
+     ON CONFLICT (media_id) DO UPDATE SET rhythm_json = excluded.rhythm_json,
+       analysed_at = excluded.analysed_at`,
+  ).run(mediaId, JSON.stringify(rhythm), rhythm.analysedAt);
+}
+
+export function getRhythm(db: Db, mediaId: string): Rhythm | undefined {
+  const raw = db.prepare('SELECT rhythm_json FROM media_rhythms WHERE media_id = ?').get(mediaId);
+  return raw === undefined
+    ? undefined
+    : parseJsonColumn(RhythmSchema, parseRow(RhythmRow, raw, 'rhythm').rhythm_json, 'rhythm');
 }

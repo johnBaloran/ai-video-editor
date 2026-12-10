@@ -96,6 +96,7 @@ describe('source ranges from marks', () => {
     role: 'footage',
     tags: [],
     proxyRecommended: false,
+    tempo: null,
     derived: {},
   });
   const project = { num: 30, den: 1 };

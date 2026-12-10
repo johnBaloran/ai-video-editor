@@ -31,6 +31,7 @@ export const DEFAULT_LIMITS: ConcurrencyLimits = {
   waveform: 2,
   proxy: 1,
   analysis: 1,
+  rhythm: 1,
 };
 
 const KEEP_FINISHED = 20;

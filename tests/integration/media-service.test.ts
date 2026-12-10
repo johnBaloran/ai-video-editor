@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AppStore } from '../../src/main/app-store';
 import { JobQueue } from '../../src/main/jobs/job-queue';
+import { analyseBeats } from '../../src/main/media/beats';
 import { MediaService } from '../../src/main/media/media-service';
 import type { MediaTools } from '../../src/main/media/media-service';
 import { ProjectService } from '../../src/main/project/project-service';
@@ -97,6 +98,7 @@ beforeAll(async () => {
     settings: () => ({ proxyHeight: 540 }),
     onLibraryChanged: () => undefined,
     onImportFinished: (report) => reports.push(report),
+    analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
   });
   service = media;
   projectDir = join(temp, 'Lisbon');

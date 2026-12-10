@@ -10,6 +10,7 @@ import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
 import { LibrarySnapshotSchema, MediaRoleSchema } from './model/media';
+import { RhythmSchema } from './model/rhythm';
 import { StyleProfileSchema } from './model/style-profile';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
 import { TimelineSnapshotSchema } from './model/timeline';
@@ -100,6 +101,10 @@ export const INVOKE_CHANNELS = {
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
+  /** Tempo and beat grid (null until measured). */
+  'media:rhythm': channel(z.object({ mediaId: z.uuid() }).readonly(), RhythmSchema.nullable()),
+  /** Measures tempo and beats for items with sound. */
+  'media:detectBeats': channel(MediaIdsRequest, Nothing),
   /** A reference's style profile (null until analysed). */
   'media:styleProfile': channel(
     z.object({ mediaId: z.uuid() }).readonly(),

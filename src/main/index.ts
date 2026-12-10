@@ -12,6 +12,7 @@ import { registerInvokeHandlers } from './ipc/register';
 import { JobQueue } from './jobs/job-queue';
 import { handleMediaScheme, registerMediaScheme } from './media/media-protocol';
 import { MediaService } from './media/media-service';
+import { analyseBeatsInWorker } from './media/beat-runner';
 import { installApplicationMenu } from './menu';
 import { ProjectService } from './project/project-service';
 import { hardenWebContents, isAppUrl, SECURE_WEB_PREFERENCES } from './security';
@@ -95,6 +96,7 @@ void app.whenReady().then(() => {
     onImportFinished: (report) => {
       broadcast('media:importFinished', report);
     },
+    analyseBeats: analyseBeatsInWorker,
   });
   const mediaService = media;
 

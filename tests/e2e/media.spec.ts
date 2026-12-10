@@ -105,6 +105,8 @@ test('references: imported read-only, kept apart from footage, never placed on a
   const analysis = page.getByRole('region', { name: 'Reference analysis' });
   await expect(analysis).toBeVisible({ timeout: 30_000 });
   await expect(analysis).toContainText('Cuts per minute');
+  // Its sound gets a tempo measurement too (a steady tone has no beat).
+  await expect(analysis).toContainText(/Tempo(no steady beat|[\d.]+ BPM)/, { timeout: 30_000 });
   await expect(analysis.getByTestId('shot-strip')).toBeVisible();
   const sheet = analysis.getByRole('img', { name: /Contact sheet/ });
   await expect

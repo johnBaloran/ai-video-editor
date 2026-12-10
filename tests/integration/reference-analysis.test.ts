@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AppStore } from '../../src/main/app-store';
 import { JobQueue } from '../../src/main/jobs/job-queue';
+import { analyseBeats } from '../../src/main/media/beats';
 import { MediaService } from '../../src/main/media/media-service';
 import type { MediaTools } from '../../src/main/media/media-service';
 import { ProjectService } from '../../src/main/project/project-service';
@@ -58,6 +59,7 @@ beforeAll(async () => {
     settings: () => ({ proxyHeight: 540 }),
     onLibraryChanged: () => undefined,
     onImportFinished: () => undefined,
+    analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
   });
   service = media;
   projectDir = join(temp, 'Styles');
@@ -135,5 +137,28 @@ describe('reference analysis (real FFmpeg, generated reel)', () => {
     const item = media.library().media.find((candidate) => candidate.fileName === 'footage.mp4');
     expect(item?.role).toBe('footage');
     expect(item?.derived.analysis).toBeUndefined();
+  });
+});
+
+describe('beat tracking (real FFmpeg decode, generated click track)', () => {
+  it('measures music automatically: 128 BPM, beats on the clicks', async () => {
+    const music = join(temp, 'saved', 'click-128.wav');
+    const period = 60 / 128;
+    execFileSync(tools.ffmpeg, [
+      ...['-v', 'error', '-y', '-f', 'lavfi', '-i'],
+      `aevalsrc=exprs='0.8*sin(2*PI*1000*t)*exp(-200*mod(t\\,${String(period)}))*lt(mod(t\\,${String(period)})\\,0.03)':s=44100:d=20`,
+      music,
+    ]);
+    unwrap(media.startImport([music]));
+    await jobs.whenIdle();
+    const item = media.library().media.find((candidate) => candidate.fileName === 'click-128.wav');
+    expect(item?.tempo?.bpm).toBeCloseTo(128, 0);
+    const rhythm = media.rhythm(item?.id ?? '');
+    const errors = (rhythm?.beatsUs ?? [])
+      .map((us) => us / 1_000_000)
+      .filter((time) => time > 2 && time < 18)
+      .map((time) => Math.abs(time - Math.round(time / period) * period));
+    expect(errors.length).toBeGreaterThan(25);
+    expect(Math.max(...errors)).toBeLessThan(0.025);
   });
 });

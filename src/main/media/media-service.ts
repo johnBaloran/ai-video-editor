@@ -22,6 +22,7 @@ import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { StyleProfileSchema } from '../../shared/model/style-profile';
 import type { StyleProfile } from '../../shared/model/style-profile';
+import type { Rhythm } from '../../shared/model/rhythm';
 import type { AppSettings } from '../../shared/settings';
 import { transaction } from '../db/sqlite';
 import { runFfmpeg, runFfmpegToStream } from '../ffmpeg/run';
@@ -41,6 +42,7 @@ import {
   findMediaIdByPath,
   getDerived,
   getMediaRecord,
+  getRhythm,
   getStyleProfile,
   insertMedia,
   listCollections,
@@ -49,8 +51,9 @@ import {
   listMediaRecords,
   relinkMedia,
   setDerived,
-  setStyleProfile,
   setMediaStatus,
+  setRhythm,
+  setStyleProfile,
 } from './media-repository';
 import {
   AUDIO_KEYS,
@@ -62,12 +65,19 @@ import {
   videoAnalysisArgs,
 } from './analyse';
 import type { FrameRecord } from './analyse';
+import { beatDecodeArgs } from './beat-args';
+import type { BeatAnalysis } from './beats';
 import { normaliseProbe, runFfprobe } from './probe';
 import { fingerprint, scanPaths } from './scan';
 
 /** Derived results other than a style profile carry no extra data. */
 function noProfile(result: Result<void>): Result<null> {
   return result.ok ? ok(null) : result;
+}
+
+/** Music (sound-only media) and references get their beats measured automatically. */
+function measuresRhythm(record: MediaRecord): boolean {
+  return record.info.audio !== null && (record.kind === 'audio' || record.role === 'reference');
 }
 
 export interface MediaTools {
@@ -82,6 +92,8 @@ export interface MediaServiceDeps {
   readonly settings: () => AppSettings;
   readonly onLibraryChanged: () => void;
   readonly onImportFinished: (report: ImportReport) => void;
+  /** The beat tracker (a worker thread in the app; called directly in tests). */
+  readonly analyseBeats: (samples: Float32Array) => Promise<BeatAnalysis>;
 }
 
 const PROBE_CONCURRENCY = 4;
@@ -283,6 +295,9 @@ export class MediaService {
       for (const kind of kinds) {
         this.enqueueDerived(dir, record.id, kind);
       }
+      if (measuresRhythm(record)) {
+        this.enqueueRhythm(dir, record.id);
+      }
       this.notifyLibrary();
       return 'imported';
     } catch (caught) {
@@ -297,7 +312,100 @@ export class MediaService {
   }
 
   regenerate(mediaIds: readonly string[]): Result<void> {
-    return this.queueKinds(mediaIds, (record) => automaticKinds(record.info, false, record.role));
+    const queued = this.queueKinds(mediaIds, (record) =>
+      automaticKinds(record.info, false, record.role),
+    );
+    const target = this.deps.projects.currentTarget();
+    if (queued.ok && target !== null) {
+      for (const id of mediaIds) {
+        const record = getMediaRecord(target.db, id);
+        if (record !== undefined && measuresRhythm(record)) {
+          this.enqueueRhythm(target.dir, id);
+        }
+      }
+    }
+    return queued;
+  }
+
+  /** Measures tempo and beats for items with sound (on request, e.g. a clip with music in it). */
+  detectBeats(mediaIds: readonly string[]): Result<void> {
+    const target = this.deps.projects.currentTarget();
+    if (target === null) {
+      return err(appError('VALIDATION', 'No project is open'));
+    }
+    for (const id of mediaIds) {
+      const record = getMediaRecord(target.db, id);
+      if (record !== undefined && record.info.audio !== null) {
+        this.enqueueRhythm(target.dir, id);
+      }
+    }
+    return ok(undefined);
+  }
+
+  rhythm(mediaId: string): Rhythm | null {
+    const target = this.deps.projects.currentTarget();
+    return target === null ? null : (getRhythm(target.db, mediaId) ?? null);
+  }
+
+  private enqueueRhythm(dir: string, mediaId: string): void {
+    const target = this.deps.projects.targetFor(dir);
+    const name = target === null ? '' : (getMediaRecord(target.db, mediaId)?.fileName ?? '');
+    this.deps.jobs.enqueue({
+      kind: 'rhythm',
+      key: `rhythm:${dir}:${mediaId}`,
+      label: `Detecting beats · ${name}`,
+      run: (context) => this.runRhythm(dir, mediaId, context),
+    });
+  }
+
+  /** Decodes mono PCM for the beat tracker, runs it, and stores the tempo and beat grid. */
+  private async runRhythm(
+    dir: string,
+    mediaId: string,
+    context: JobContext,
+  ): Promise<Result<void>> {
+    const tools = await this.deps.tools();
+    if (!tools.ok) {
+      return tools;
+    }
+    const before = this.deps.projects.targetFor(dir);
+    const record = before === null ? undefined : getMediaRecord(before.db, mediaId);
+    if (record === undefined) {
+      return err(appError('CANCELLED', 'Media or project no longer open'));
+    }
+    const chunks: Buffer[] = [];
+    const decoded = await runFfmpegToStream(
+      tools.value.ffmpeg,
+      beatDecodeArgs(record.path),
+      'Beat detection',
+      context.signal,
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+    if (!decoded.ok) {
+      return decoded;
+    }
+    context.progress(0.5);
+    const bytes = Buffer.concat(chunks);
+    const usable = bytes.byteLength - (bytes.byteLength % 4);
+    const samples = new Float32Array(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + usable),
+    );
+    const analysis = await this.deps.analyseBeats(samples);
+    const target = this.deps.projects.targetFor(dir);
+    if (target === null || getMediaRecord(target.db, mediaId) === undefined) {
+      return err(appError('CANCELLED', 'Media or project no longer open'));
+    }
+    setRhythm(target.db, mediaId, {
+      version: 1,
+      analysedAt: new Date().toISOString(),
+      bpm: analysis.bpm,
+      beatsUs: analysis.beats.map((seconds) => Math.round(seconds * 1_000_000)),
+      confidence: Math.min(1, Math.max(0, analysis.confidence)),
+    });
+    this.notifyLibrary();
+    return ok(undefined);
   }
 
   private queueKinds(
