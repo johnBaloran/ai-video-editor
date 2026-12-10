@@ -68,6 +68,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'sequence.update':
     case 'sequence.delete':
     case 'sequence.restore':
+    case 'sequence.generate':
     case 'recipe.create':
     case 'recipe.update':
     case 'recipe.delete':

@@ -108,6 +108,14 @@ export const INVOKE_CHANNELS = {
     z.object({ mediaId: z.uuid(), recipeId: z.uuid() }).readonly(),
     z.object({ recipeId: z.uuid() }).readonly(),
   ),
+  /**
+   * Generates a sequence from a recipe: its format, the music on A1 from its first beat, and a
+   * range marker per slot on the beat grid (seconds when there's no music or no steady beat).
+   */
+  'recipes:generate': channel(
+    z.object({ recipeId: z.uuid(), musicMediaId: z.uuid().nullable() }).readonly(),
+    z.object({ sequenceId: z.uuid() }).readonly(),
+  ),
   'templates:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
   'templates:save': channel(z.object({ recipe: RecipeSchema }).readonly(), StoredRecipeSchema),
   'templates:delete': channel(z.object({ id: z.uuid() }).readonly(), Nothing),

@@ -4,7 +4,14 @@ import type { ReactElement } from 'react';
 import { RecipeSchema, slotSeconds } from '../../../../shared/model/recipe';
 import type { Recipe, RecipeSlot, StoredRecipe } from '../../../../shared/model/recipe';
 import { applyEdit } from '../../state/actions';
-import { call, inform, setRecipeDialog } from '../../state/store';
+import {
+  call,
+  inform,
+  setActiveSequence,
+  setRecipeDialog,
+  setViewerMode,
+  useAppState,
+} from '../../state/store';
 
 const field =
   'rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-100';
@@ -22,6 +29,14 @@ function colourOf(slot: RecipeSlot): string {
  */
 export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): ReactElement {
   const [draft, setDraft] = useState<Recipe>(stored.recipe);
+  const media = useAppState((state) => state.library.media);
+  // Music candidates: your own media with sound, sound-only files first.
+  const music = media
+    .filter((item) => item.role === 'footage' && item.info.audio !== null)
+    .sort((a, b) =>
+      a.kind === b.kind ? a.fileName.localeCompare(b.fileName) : a.kind === 'audio' ? -1 : 1,
+    );
+  const [musicId, setMusicId] = useState<string>(music[0]?.id ?? '');
   const valid = RecipeSchema.safeParse(draft);
   const changed = JSON.stringify(draft) !== JSON.stringify(stored.recipe);
   const bpm = draft.sourceBpm;
@@ -204,6 +219,57 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
           </button>
         </div>
 
+        <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 text-xs">
+          <label className="flex items-center gap-1.5 text-neutral-400">
+            Music
+            <select
+              aria-label="Music"
+              className={`${field} max-w-64`}
+              value={musicId}
+              onChange={(event) => {
+                setMusicId(event.target.value);
+              }}
+            >
+              {music.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.fileName}
+                  {item.tempo === null
+                    ? ''
+                    : item.tempo.bpm === null
+                      ? ' (no steady beat)'
+                      : ` (${item.tempo.bpm.toFixed(0)} BPM)`}
+                </option>
+              ))}
+              <option value="">No music (slots in seconds)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={changed}
+            title={
+              changed ? 'Save the recipe first' : 'Make a new sequence with these slots on the beat'
+            }
+            className="rounded bg-emerald-700 px-3 py-1 text-white hover:bg-emerald-600 disabled:opacity-40"
+            onClick={() => {
+              void call('recipes:generate', {
+                recipeId: stored.id,
+                musicMediaId: musicId === '' ? null : musicId,
+              }).then((result) => {
+                if (result.ok) {
+                  setActiveSequence(result.value.sequenceId);
+                  setViewerMode('timeline');
+                  close();
+                  inform('Generated a sequence: fill each marked slot with a clip.');
+                }
+              });
+            }}
+          >
+            Generate sequence
+          </button>
+          {music.length > 0 && music.every((item) => item.tempo === null) ? (
+            <span className="text-neutral-500">Beats are still being measured…</span>
+          ) : null}
+        </div>
         <div className="flex items-center gap-2 border-t border-neutral-800 p-3 text-xs">
           <span className="text-neutral-400" data-testid="recipe-totals">
             {draft.slots.length} slots

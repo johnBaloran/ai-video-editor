@@ -3,6 +3,7 @@ import { appError } from '../../shared/errors';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { checkTimeline } from '../../shared/timeline/invariants';
+import type { SequenceTimeline } from '../../shared/model/timeline';
 import { rationalEquals } from '../../shared/time';
 import type { Db } from '../db/sqlite';
 import type { CommandHandler } from '../project/command-handler';
@@ -127,27 +128,40 @@ export const deleteSequenceHandler: CommandHandler<'sequence.delete'> = {
   },
 };
 
+/** Puts a complete sequence (with its tracks, clips and markers) into the project. */
+function validateInsert(db: Db, timeline: SequenceTimeline): Result<void> {
+  const unused = requireUnused(db, [
+    timeline.sequence.id,
+    ...timeline.tracks.map((track) => track.id),
+    ...timeline.clips.map((clip) => clip.id),
+    ...timeline.markers.map((marker) => marker.id),
+  ]);
+  return unused.ok ? checkTimeline(timeline, mediaLookupFor(db)) : unused;
+}
+
+function executeInsert(db: Db, timeline: SequenceTimeline): void {
+  insertSequence(db, timeline.sequence);
+  writePatch(db, {
+    tracks: { upsert: timeline.tracks, remove: [] },
+    clips: { upsert: timeline.clips, remove: [] },
+    markers: { upsert: timeline.markers, remove: [] },
+  });
+}
+
 export const restoreSequenceHandler: CommandHandler<'sequence.restore'> = {
-  validate: (db, command) => {
-    const unused = requireUnused(db, [
-      command.sequence.id,
-      ...command.tracks.map((track) => track.id),
-      ...command.clips.map((clip) => clip.id),
-      ...command.markers.map((marker) => marker.id),
-    ]);
-    if (!unused.ok) {
-      return unused;
-    }
-    return checkTimeline(command, mediaLookupFor(db));
-  },
+  validate: (db, command) => validateInsert(db, command),
   isNoOp: () => false,
   invert: (_db, command) => ({ type: 'sequence.delete', sequenceId: command.sequence.id }),
   execute: (db, command) => {
-    insertSequence(db, command.sequence);
-    writePatch(db, {
-      tracks: { upsert: command.tracks, remove: [] },
-      clips: { upsert: command.clips, remove: [] },
-      markers: { upsert: command.markers, remove: [] },
-    });
+    executeInsert(db, command);
+  },
+};
+
+export const generateSequenceHandler: CommandHandler<'sequence.generate'> = {
+  validate: (db, command) => validateInsert(db, command),
+  isNoOp: () => false,
+  invert: (_db, command) => ({ type: 'sequence.delete', sequenceId: command.sequence.id }),
+  execute: (db, command) => {
+    executeInsert(db, command);
   },
 };

@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import {
   launchApp,
   makeCard,
+  makeClickTrack,
   makeReel,
   makeTempDir,
   sendMenuAction,
@@ -172,9 +173,44 @@ test('recipes: reference → Make recipe → edit slots → undo → save as tem
   const library = page.getByRole('dialog', { name: 'Recipes' });
   await expect(library.getByText('style-reel')).toHaveCount(2); // the recipe and the template
   await library.getByRole('button', { name: 'Use' }).click();
-  await expect(page.getByRole('dialog', { name: 'Recipe' }).getByTestId('recipe-slot')).toHaveCount(
-    4,
+  const copy = page.getByRole('dialog', { name: 'Recipe' });
+  await expect(copy.getByTestId('recipe-slot')).toHaveCount(4);
+
+  // Import music (a 120 BPM click track), wait for its beats, then generate a sequence.
+  const song = join(makeTempDir('ave-e2e-music-'), 'click-120.wav');
+  makeClickTrack(song, 120);
+  await copy.getByRole('button', { name: 'Close' }).click();
+  await stubOpenDialog(app, [song]);
+  await sendMenuAction(app, 'media.importFiles');
+  await page.getByRole('combobox').first().selectOption('all');
+  await page.getByRole('option', { name: 'click-120.wav' }).click();
+  await expect(page.getByText('120.0 BPM')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('timeline').getByRole('button', { name: 'Recipes' }).click();
+  await page
+    .getByRole('dialog', { name: 'Recipes' })
+    .getByRole('button', { name: 'Open' })
+    .first()
+    .click();
+  const recipeDialog = page.getByRole('dialog', { name: 'Recipe' });
+  await recipeDialog.getByLabel('Music').selectOption({ label: 'click-120.wav (120 BPM)' });
+  await recipeDialog.getByRole('button', { name: 'Generate sequence' }).click();
+
+  // A new sequence in the reel's shape, the music on A1 and one marked slot per recipe slot.
+  await expect(page.getByTestId('sequence-summary')).toContainText('style-reel — click-120.wav');
+  const timeline = page.getByTestId('timeline');
+  await expect(timeline.getByTestId('timeline-marker')).toHaveCount(4);
+  await expect(timeline.getByRole('button', { name: 'Audio clip click-120.wav' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Timeline' })).toHaveAttribute(
+    'aria-selected',
+    'true',
   );
+
+  // One undo removes the whole generated sequence; redo brings it back.
+  await sendMenuAction(app, 'edit.undo');
+  await expect(page.getByTestId('sequence-summary')).toContainText('Sequence 1');
+  await sendMenuAction(app, 'edit.redo');
+  await timeline.getByRole('combobox', { name: 'Sequence' }).selectOption({ index: 1 });
+  await expect(timeline.getByTestId('timeline-marker')).toHaveCount(4);
 
   await app.close();
 });

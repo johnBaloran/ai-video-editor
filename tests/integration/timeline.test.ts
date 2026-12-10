@@ -16,6 +16,8 @@ import { ProjectService } from '../../src/main/project/project-service';
 import { DEFAULT_PROJECT_SETTINGS } from '../../src/shared/model/project';
 import type { MediaRecord } from '../../src/shared/model/media';
 import { RecipeSchema } from '../../src/shared/model/recipe';
+import { planSequence } from '../../src/shared/timeline/recipe-plan';
+import { toFrames } from '../../src/shared/brand';
 import type { SequenceTimeline } from '../../src/shared/model/timeline';
 import type { Result } from '../../src/shared/result';
 
@@ -491,6 +493,53 @@ describe('recipes and templates', () => {
       'user',
     );
     expect(invalid.ok).toBe(false);
+  });
+
+  it('generating a sequence from a recipe is one edit; undo removes it, redo rebuilds it exactly', async () => {
+    await projectWithMedia();
+    const plan = planSequence({
+      recipe: RecipeSchema.parse(recipe),
+      music: {
+        mediaId: MEDIA_ID,
+        fileName: 'DJI_0001.MP4',
+        facts: {
+          id: MEDIA_ID,
+          hasVideo: true,
+          hasAudio: true,
+          rate: { num: 30, den: 1 },
+          length: toFrames(300),
+          reference: false,
+        },
+        rhythm: {
+          version: 1,
+          analysedAt: '2026-12-09T12:00:00.000Z',
+          bpm: 120,
+          beatsUs: [0, 500_000, 1_000_000, 1_500_000],
+          confidence: 0.9,
+        },
+      },
+      frameRate: { num: 30, den: 1 },
+      createdAt: '2026-12-09T12:00:00.000Z',
+      ids: Array.from({ length: 20 }, (_, i) => fresh(1000 + i)),
+    });
+    const before = service.snapshot()?.history.undoLabel;
+    unwrap(await service.applyEdit({ type: 'sequence.generate', ...plan }, 'user'));
+    expect(service.snapshot()?.history.undoLabel).toBe('Generate from Recipe');
+    const made = service.timeline().sequences.find((s) => s.sequence.id === plan.sequence.id);
+    expect(made?.markers.map((m) => [m.start, m.duration])).toEqual([
+      [0, 30],
+      [30, 15],
+    ]);
+    expect(made?.clips).toHaveLength(1);
+    unwrap(await service.undo());
+    expect(service.timeline().sequences.some((s) => s.sequence.id === plan.sequence.id)).toBe(
+      false,
+    );
+    expect(service.snapshot()?.history.undoLabel).toBe(before);
+    unwrap(await service.redo());
+    expect(service.timeline().sequences.find((s) => s.sequence.id === plan.sequence.id)).toEqual(
+      made,
+    );
   });
 
   it('templates live in the app database, shared by every project', async () => {

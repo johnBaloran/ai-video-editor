@@ -201,6 +201,20 @@ export const RestoreSequenceCommandSchema = z
   })
   .readonly();
 
+/**
+ * A whole new sequence built from a recipe (ADR-0008) — planned in main and applied as one edit,
+ * carrying every record so redo rebuilds it exactly. Never accepted from the renderer.
+ */
+export const GenerateSequenceCommandSchema = z
+  .object({
+    type: z.literal('sequence.generate'),
+    sequence: SequenceSchema,
+    tracks: z.array(TrackSchema).max(1000).readonly(),
+    clips: z.array(ClipSchema).max(100_000).readonly(),
+    markers: z.array(MarkerSchema).max(100_000).readonly(),
+  })
+  .readonly();
+
 /** Sequence commands the renderer may send. */
 export const USER_SEQUENCE_COMMAND_SCHEMAS = [
   CreateSequenceCommandSchema,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toFrames } from '../../src/shared/brand';
 import {
+  microsToFrames,
   convertFrames,
   FRAME_RATES,
   formatTimecode,
@@ -136,5 +137,16 @@ describe('timecode', () => {
     expect(formatTimecode(f(3_599), rate)).toBe('00:00:59;59');
     expect(formatTimecode(f(3_600), rate)).toBe('00:01:00;04');
     expect(formatTimecode(f(215_784), rate)).toBe('01:00:00;00');
+  });
+});
+
+describe('microsToFrames', () => {
+  it('converts exactly with explicit rounding', () => {
+    const ntsc = { num: 30000, den: 1001 };
+    expect(microsToFrames(1_001_000, ntsc, 'round')).toBe(30);
+    expect(microsToFrames(1_000_000, ntsc, 'floor')).toBe(29);
+    expect(microsToFrames(1_000_000, ntsc, 'round')).toBe(30);
+    expect(microsToFrames(20_000, { num: 25, den: 1 }, 'round')).toBe(1); // half a frame rounds up
+    expect(() => microsToFrames(0.5, ntsc, 'round')).toThrow(RangeError);
   });
 });

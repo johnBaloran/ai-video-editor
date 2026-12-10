@@ -35,6 +35,7 @@ import {
 import {
   createSequenceHandler,
   deleteSequenceHandler,
+  generateSequenceHandler,
   restoreSequenceHandler,
   updateSequenceHandler,
 } from '../timeline/sequence-handlers';
@@ -98,6 +99,7 @@ function handlersFor(target: EditTarget): HandlerTable {
     'sequence.update': updateSequenceHandler,
     'sequence.delete': deleteSequenceHandler,
     'sequence.restore': restoreSequenceHandler,
+    'sequence.generate': generateSequenceHandler,
     'recipe.create': createRecipeHandler,
     'recipe.update': updateRecipeHandler,
     'recipe.delete': deleteRecipeHandler,

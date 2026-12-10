@@ -88,6 +88,16 @@ export function makeReel(path: string): void {
   ]);
 }
 
+/** A generated click track at `bpm` (stands in for music; no real songs in tests). */
+export function makeClickTrack(path: string, bpm: number, seconds = 20): void {
+  const period = String(60 / bpm);
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i'],
+    `aevalsrc=exprs='0.8*sin(2*PI*1000*t)*exp(-200*mod(t\\,${period}))*lt(mod(t\\,${period})\\,0.03)':s=44100:d=${String(seconds)}`,
+    path,
+  ]);
+}
+
 /** Two tiny clips generated with FFmpeg (PATH or Homebrew). */
 export function makeCard(root: string): void {
   mkdirSync(root, { recursive: true });

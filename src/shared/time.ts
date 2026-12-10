@@ -100,6 +100,16 @@ export function convertFrames(
   return bigintToFrames(divide(n, d, rounding));
 }
 
+/** Exact integer microseconds (e.g. `durationUs`, beat times) → frames, with explicit rounding. */
+export function microsToFrames(micros: number, rate: Rational, rounding: Rounding): Frames {
+  if (!Number.isSafeInteger(micros)) {
+    throw new RangeError(`Microseconds must be a safe integer, got ${String(micros)}`);
+  }
+  const n = BigInt(micros) * BigInt(rate.num);
+  const d = BigInt(rate.den) * 1_000_000n;
+  return bigintToFrames(divide(n, d, rounding));
+}
+
 /** Edge-only: seconds as a float (for HTMLVideoElement.currentTime, FFmpeg -ss, etc.). */
 export function framesToSeconds(frames: Frames, rate: Rational): number {
   return (frames * rate.den) / rate.num;

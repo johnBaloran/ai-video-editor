@@ -16,6 +16,7 @@ import { ProjectNameSchema } from '../model/project';
 import { RecipeSchema, StoredRecipeSchema } from '../model/recipe';
 import { StyleProfileSchema } from '../model/style-profile';
 import {
+  GenerateSequenceCommandSchema,
   RestoreSequenceCommandSchema,
   RestoreTimelineCommandSchema,
   USER_SEQUENCE_COMMAND_SCHEMAS,
@@ -180,6 +181,7 @@ export const EditCommandSchema = z.discriminatedUnion('type', [
   RestoreTimelineCommandSchema,
   RestoreSequenceCommandSchema,
   RestoreRecipeCommandSchema,
+  GenerateSequenceCommandSchema,
 ]);
 export type EditCommand = z.infer<typeof EditCommandSchema>;
 
@@ -224,6 +226,7 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'recipe.update': 'Edit Recipe',
   'recipe.delete': 'Delete Recipe',
   'recipe.restore': 'Restore Recipe',
+  'sequence.generate': 'Generate from Recipe',
 };
 
 export function describeCommand(command: EditCommand): string {
