@@ -75,3 +75,47 @@ test('import a folder → thumbnails → preview with frame stepping → organis
 
   await app.close();
 });
+
+test('references: imported read-only, kept apart from footage, never placed on a timeline', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Styles'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+
+  // Import Reference… (⌥⌘I) brings the reel in as a reference.
+  await stubOpenDialog(app, [join(card, 'DJI_0001.MP4')]);
+  await sendMenuAction(app, 'media.importReference');
+  await expect(page.getByRole('status')).toContainText('Imported 1 item');
+
+  // Not among footage; only in References, with a REF badge and an explanation.
+  const scope = page.getByRole('combobox').first();
+  await expect(page.getByRole('option', { name: 'DJI_0001.MP4' })).toHaveCount(0);
+  await expect(page.getByText('All media (0)')).toBeAttached();
+  await scope.selectOption('references');
+  const reel = page.getByRole('option', { name: 'DJI_0001.MP4' });
+  await expect(reel).toBeVisible();
+  await expect(reel.getByText('REF')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import reference…' })).toBeVisible();
+  await reel.click();
+  await expect(page.getByTestId('reference-note')).toContainText('read-only');
+  expect(await reel.getAttribute('draggable')).toBe('false');
+
+  // It can be viewed, but ". " (overwrite at playhead) refuses to place it.
+  await reel.dblclick();
+  await expect
+    .poll(() =>
+      page
+        .getByTestId('source-viewer')
+        .locator('video')
+        .evaluate((v: HTMLVideoElement) => v.readyState),
+    )
+    .toBeGreaterThanOrEqual(2);
+  await page.getByTestId('viewer-timecode').click();
+  await page.keyboard.press('.');
+  await expect(page.getByText("That's a reference")).toBeVisible();
+  await expect(page.getByTestId('timeline').getByTestId('timeline-clip')).toHaveCount(0);
+
+  await app.close();
+});

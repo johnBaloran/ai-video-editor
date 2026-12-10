@@ -133,7 +133,7 @@ function ClipDetails({
 
   const item = media.find((candidate) => candidate.id === clip.mediaId);
   const track = sequence.tracks.find((candidate) => candidate.id === clip.trackId);
-  const facts = item === undefined ? undefined : mediaFacts(item.id, item.info);
+  const facts = item === undefined ? undefined : mediaFacts(item.id, item.info, item.role);
   // Source points shown at the media's own frame rate (or the sequence rate for sound-only media).
   const sourceRate = item?.info.video?.frameRate ?? rate;
   const sourceTimecode = (units: number): string =>

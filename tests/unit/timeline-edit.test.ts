@@ -28,11 +28,25 @@ const SND = uuid(12); // 10 s at 48 kHz, sound only
 const MEDIA = new Map<string, MediaFacts>([
   [
     AV,
-    { id: AV, hasVideo: true, hasAudio: true, rate: { num: 25, den: 1 }, length: toFrames(250) },
+    {
+      id: AV,
+      hasVideo: true,
+      hasAudio: true,
+      rate: { num: 25, den: 1 },
+      length: toFrames(250),
+      reference: false,
+    },
   ],
   [
     VID,
-    { id: VID, hasVideo: true, hasAudio: false, rate: { num: 25, den: 1 }, length: toFrames(100) },
+    {
+      id: VID,
+      hasVideo: true,
+      hasAudio: false,
+      rate: { num: 25, den: 1 },
+      length: toFrames(100),
+      reference: false,
+    },
   ],
   [
     SND,
@@ -42,9 +56,19 @@ const MEDIA = new Map<string, MediaFacts>([
       hasAudio: true,
       rate: { num: 48_000, den: 1 },
       length: toFrames(480_000),
+      reference: false,
     },
   ],
 ]);
+const REF = uuid(13); // a reference reel: never allowed on a timeline
+MEDIA.set(REF, {
+  id: REF,
+  hasVideo: true,
+  hasAudio: true,
+  rate: { num: 25, den: 1 },
+  length: toFrames(250),
+  reference: true,
+});
 const lookup = (id: string): MediaFacts | undefined => MEDIA.get(id);
 
 function track(id: string, kind: 'video' | 'audio', index: number, name: string): Track {
@@ -162,15 +186,15 @@ describe('media facts', () => {
     };
     const audio = { codec: 'aac', sampleRate: 48_000, channels: 2, channelLayout: null };
     const base = { container: 'mov', durationUs: 10_010_000, bitRate: null };
-    expect(mediaFacts('m', { ...base, video, audio })).toMatchObject({
+    expect(mediaFacts('m', { ...base, video, audio }, 'footage')).toMatchObject({
       rate: { num: 30000, den: 1001 },
       length: 300,
     });
-    expect(mediaFacts('m', { ...base, video: null, audio })).toMatchObject({
+    expect(mediaFacts('m', { ...base, video: null, audio }, 'footage')).toMatchObject({
       rate: { num: 48_000, den: 1 },
       length: 480_480,
     });
-    expect(mediaFacts('m', { ...base, video: null, audio: null })).toBeUndefined();
+    expect(mediaFacts('m', { ...base, video: null, audio: null }, 'footage')).toBeUndefined();
   });
 });
 
@@ -321,6 +345,41 @@ describe('timeline.addClips', () => {
     });
     expect(failure(state, input(ids(1000, 2)))).toMatch(/ran out of new ids/);
     expect(failure(state, input([V1, ...ids(1000)]))).toMatch(/reused an id/);
+  });
+});
+
+describe('references (ADR-0008)', () => {
+  it('can never be placed on a timeline, by an edit or by a restored patch', () => {
+    expect(
+      failure(emptySequence(), {
+        type: 'timeline.addClips',
+        sequenceId: SEQ,
+        mode: 'overwrite',
+        at: 0,
+        items: [{ mediaId: REF, sourceIn: 0, sourceOut: 25, videoTrackId: V1, audioTrackId: A1 }],
+        newIds: ids(1000),
+      }),
+    ).toMatch(/References can't be placed/);
+    const sneaky: Clip = {
+      id: uuid(900),
+      trackId: V1,
+      mediaId: REF,
+      start: toFrames(0),
+      duration: toFrames(10),
+      sourceIn: toFrames(0),
+      linkId: null,
+    };
+    expect(
+      failure(emptySequence(), {
+        type: 'timeline.restore',
+        sequenceId: SEQ,
+        patch: {
+          tracks: { upsert: [], remove: [] },
+          clips: { upsert: [sneaky], remove: [] },
+          markers: { upsert: [], remove: [] },
+        },
+      }),
+    ).toMatch(/uses a reference/);
   });
 });
 

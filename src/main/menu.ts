@@ -31,6 +31,7 @@ export function installApplicationMenu(send: (action: MenuAction) => void): void
         { type: 'separator' },
         item('media.importFiles', 'Import Media…', 'CmdOrCtrl+I'),
         item('media.importFolder', 'Import Folder…', 'Shift+CmdOrCtrl+I'),
+        item('media.importReference', 'Import Reference…', 'Alt+CmdOrCtrl+I'),
         { type: 'separator' },
         item('project.saveAs', 'Save Project As…', 'Shift+CmdOrCtrl+S'),
         item('project.close', 'Close Project', 'Shift+CmdOrCtrl+W'),

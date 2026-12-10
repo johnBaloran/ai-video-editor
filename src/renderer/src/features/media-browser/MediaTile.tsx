@@ -13,7 +13,7 @@ interface MediaTileProps {
   readonly onSelect: (event: MouseEvent) => void;
   readonly onOpen: () => void;
   readonly dragProps: {
-    readonly draggable: true;
+    readonly draggable: boolean;
     readonly onDragStart: (event: DragEvent) => void;
     readonly onDragEnd: () => void;
   };
@@ -113,6 +113,14 @@ export function MediaTile({
         {item.status === 'missing' ? (
           <span className="absolute top-1 left-1 rounded bg-red-700 px-1 text-[10px] font-semibold text-white">
             MISSING
+          </span>
+        ) : null}
+        {item.role === 'reference' ? (
+          <span
+            className="absolute top-1 left-1 rounded bg-violet-600/90 px-1 text-[10px] font-semibold text-white"
+            title="Reference: view and compare only — can't be placed on a timeline"
+          >
+            REF
           </span>
         ) : null}
         {item.favourite ? (

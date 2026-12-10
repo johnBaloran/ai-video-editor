@@ -87,6 +87,15 @@ function SingleMedia({
         <p className="min-w-0 flex-1 font-medium break-all text-neutral-200">{item.fileName}</p>
         <FavouriteButton items={[item]} />
       </div>
+      {item.role === 'reference' ? (
+        <p
+          className="mx-3 mb-2 rounded border border-violet-900 bg-violet-950/60 p-2 text-violet-200"
+          data-testid="reference-note"
+        >
+          Reference — read-only. View, analyse and compare it; it can't be placed on a timeline, so
+          it never ends up in an export.
+        </p>
+      ) : null}
       {item.status === 'missing' ? (
         <div className="mx-3 mb-2 rounded border border-red-900 bg-red-950/60 p-2 text-red-200">
           <p>The original file can't be found at:</p>

@@ -187,25 +187,34 @@ export function createInvokeHandlers({
     'timeline:get': () => Promise.resolve(ok(projects.timeline())),
 
     'media:import': async (request, event) => {
+      const role = request.role ?? 'footage';
       const paths = await showOpen(
         event,
-        request.mode === 'folder'
+        role === 'reference'
           ? {
-              title: 'Import Folder',
-              buttonLabel: 'Import',
-              properties: ['openDirectory', 'multiSelections'],
+              title: 'Import Reference (read-only — never placed on a timeline)',
+              buttonLabel: 'Import as Reference',
+              properties:
+                request.mode === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
+              ...(request.mode === 'folder' ? {} : { filters: MEDIA_FILTERS }),
             }
-          : {
-              title: 'Import Media',
-              buttonLabel: 'Import',
-              properties: ['openFile', 'multiSelections'],
-              filters: MEDIA_FILTERS,
-            },
+          : request.mode === 'folder'
+            ? {
+                title: 'Import Folder',
+                buttonLabel: 'Import',
+                properties: ['openDirectory', 'multiSelections'],
+              }
+            : {
+                title: 'Import Media',
+                buttonLabel: 'Import',
+                properties: ['openFile', 'multiSelections'],
+                filters: MEDIA_FILTERS,
+              },
       );
       if (paths.length === 0) {
         return ok(null);
       }
-      const started = media.startImport(paths);
+      const started = media.startImport(paths, role);
       return started.ok ? ok({ jobId: started.value }) : started;
     },
 

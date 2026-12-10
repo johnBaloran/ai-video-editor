@@ -7,6 +7,7 @@ import {
   DERIVED_KINDS,
   DERIVED_STATUSES,
   MEDIA_KINDS,
+  MEDIA_ROLES,
   MEDIA_STATUSES,
   MediaInfoSchema,
 } from '../../shared/model/media';
@@ -35,11 +36,12 @@ const MediaRow = z.object({
   recorded_at: z.string().nullable(),
   imported_at: z.string(),
   favourite: z.union([z.literal(0), z.literal(1)]),
+  role: z.enum(MEDIA_ROLES),
 });
 type MediaRowData = z.infer<typeof MediaRow>;
 
 const MEDIA_COLUMNS =
-  'id, path, file_name, size_bytes, mtime_ms, content_hash, kind, status, info_json, probe_json, recorded_at, imported_at, favourite';
+  'id, path, file_name, size_bytes, mtime_ms, content_hash, kind, status, info_json, probe_json, recorded_at, imported_at, favourite, role';
 
 function toRecord(row: MediaRowData): MediaRecord {
   return {
@@ -56,12 +58,13 @@ function toRecord(row: MediaRowData): MediaRecord {
     recordedAt: row.recorded_at,
     importedAt: row.imported_at,
     favourite: row.favourite === 1,
+    role: row.role,
   };
 }
 
 export function insertMedia(db: Db, record: MediaRecord): void {
   db.prepare(
-    `INSERT INTO media (${MEDIA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO media (${MEDIA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     record.id,
     record.path,
@@ -76,6 +79,7 @@ export function insertMedia(db: Db, record: MediaRecord): void {
     record.recordedAt,
     record.importedAt,
     record.favourite ? 1 : 0,
+    record.role,
   );
 }
 
@@ -327,6 +331,7 @@ export function listMediaItems(db: Db): MediaItem[] {
       recordedAt: record.recordedAt,
       importedAt: record.importedAt,
       favourite: record.favourite,
+      role: record.role,
       tags: tags.filter((tag) => tag.media_id === record.id).map((tag) => tag.tag),
       proxyRecommended: isProxyRecommended(record.info.video),
       derived: assets,

@@ -93,6 +93,7 @@ describe('source ranges from marks', () => {
     recordedAt: null,
     importedAt: '2026-12-09T12:00:00.000Z',
     favourite: false,
+    role: 'footage',
     tags: [],
     proxyRecommended: false,
     derived: {},
@@ -106,6 +107,7 @@ describe('source ranges from marks', () => {
       hasAudio: false,
       rate: { num: 25, den: 1 },
       length: toFrames(250),
+      reference: false,
     };
     const it_ = item(video({ num: 25, den: 1 }));
     expect(sourceRange(it_, facts, { in: 10, out: 30 }, project)).toEqual({
@@ -131,6 +133,7 @@ describe('source ranges from marks', () => {
       hasAudio: true,
       rate: { num: 48_000, den: 1 },
       length: toFrames(480_000),
+      reference: false,
     };
     const audioItem = item({
       ...video(project),

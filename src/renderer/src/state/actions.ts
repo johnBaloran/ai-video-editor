@@ -1,6 +1,7 @@
 /** User-facing actions shared by buttons and the native menu. */
 import type { UserEditCommand } from '../../../shared/commands/edit-command';
 import type { MenuAction } from '../../../shared/ipc';
+import type { MediaRole } from '../../../shared/model/media';
 import { call, getState, inform, setLibrary } from './store';
 
 function isEditableElement(element: Element | null): boolean {
@@ -58,9 +59,12 @@ export async function renameProject(name: string): Promise<void> {
   await applyEdit({ type: 'project.rename', name });
 }
 
-export async function importMedia(mode: 'files' | 'folder'): Promise<void> {
+export async function importMedia(
+  mode: 'files' | 'folder',
+  role: MediaRole = 'footage',
+): Promise<void> {
   if (getState().project !== null) {
-    await call('media:import', { mode });
+    await call('media:import', { mode, role });
   }
 }
 
@@ -110,5 +114,7 @@ export function runMenuAction(action: MenuAction): Promise<void> {
       return importMedia('files');
     case 'media.importFolder':
       return importMedia('folder');
+    case 'media.importReference':
+      return importMedia('files', 'reference');
   }
 }

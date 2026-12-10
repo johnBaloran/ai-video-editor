@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_BROWSER_STATE,
   folders,
+  importsAsReference,
   nextSelection,
   scopeToValue,
   valueToScope,
@@ -27,6 +28,7 @@ function item(overrides: Partial<MediaItem>): MediaItem {
     recordedAt: null,
     importedAt: '2026-12-09T10:00:00.000Z',
     favourite: false,
+    role: 'footage',
     tags: [],
     proxyRecommended: false,
     derived: {},
@@ -92,11 +94,33 @@ describe('visibleMedia', () => {
   });
 });
 
+describe('references', () => {
+  const reel = item({ fileName: 'reel.mp4', role: 'reference', favourite: true });
+  const withReel = [...media, reel];
+  const see = (browser: Partial<BrowserState>): string[] =>
+    visibleMedia(withReel, collections, { ...DEFAULT_BROWSER_STATE, ...browser }).map(
+      (m) => m.fileName,
+    );
+
+  it('appear only in the References scope, never mixed in with footage', () => {
+    expect(see({ scope: { kind: 'all' } })).not.toContain('reel.mp4');
+    expect(see({ scope: { kind: 'favourites' } })).toEqual(['DJI_0010.MP4']);
+    expect(see({ scope: { kind: 'video' } })).not.toContain('reel.mp4');
+    expect(see({ scope: { kind: 'references' } })).toEqual(['reel.mp4']);
+  });
+
+  it('imports from the References scope come in as references', () => {
+    expect(importsAsReference({ kind: 'references' })).toBe(true);
+    expect(importsAsReference({ kind: 'all' })).toBe(false);
+  });
+});
+
 describe('scope values', () => {
   it('round-trip through select values', () => {
     for (const scope of [
       { kind: 'all' },
       { kind: 'missing' },
+      { kind: 'references' },
       { kind: 'collection', collectionId: 'abc' },
       { kind: 'folder', folder: '/a:b/c' },
     ] as const) {

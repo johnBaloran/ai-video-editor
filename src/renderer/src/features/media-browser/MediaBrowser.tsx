@@ -18,6 +18,7 @@ import { setSelection, setViewerMedia, updateBrowser, useAppState } from '../../
 import { LIST_ROW_HEIGHT, TILE_MIN_WIDTH } from './constants';
 import {
   folders,
+  importsAsReference,
   nextSelection,
   scopeToValue,
   SORT_KEYS,
@@ -57,14 +58,30 @@ export function MediaBrowser(): ReactElement {
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const selected = useMemo(() => new Set(selection), [selection]);
   /** Dragging a selected item drags the whole selection (to the timeline). */
+  const references = useMemo(
+    () => new Set(library.media.filter((item) => item.role === 'reference').map((item) => item.id)),
+    [library.media],
+  );
+  /** References can't go on a timeline, so they can't be dragged there either. */
   const dragProps = (id: string): DragProps => ({
-    draggable: true,
+    draggable: !references.has(id),
     onDragStart: (event) => {
-      startMediaDrag(event.dataTransfer, selected.has(id) ? selection : [id]);
+      if (references.has(id)) {
+        event.preventDefault();
+        return;
+      }
+      const ids = selected.has(id) ? selection : [id];
+      startMediaDrag(
+        event.dataTransfer,
+        ids.filter((candidate) => !references.has(candidate)),
+      );
     },
     onDragEnd: endMediaDrag,
   });
   const missingCount = library.media.filter((item) => item.status === 'missing').length;
+  const referenceCount = library.media.filter((item) => item.role === 'reference').length;
+  const footageCount = library.media.length - referenceCount;
+  const asReference = importsAsReference(browser.scope);
 
   const select = (id: string, event: MouseEvent): void => {
     setSelection(
@@ -111,14 +128,15 @@ export function MediaBrowser(): ReactElement {
           <button
             type="button"
             className="rounded bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-900 hover:bg-white"
-            onClick={() => void importMedia('files')}
+            title={asReference ? 'Import reference reels (read-only)' : 'Import media'}
+            onClick={() => void importMedia('files', asReference ? 'reference' : 'footage')}
           >
-            Import…
+            {asReference ? 'Import reference…' : 'Import…'}
           </button>
           <button
             type="button"
             className="rounded border border-neutral-700 px-2 py-1 text-xs hover:bg-neutral-800"
-            onClick={() => void importMedia('folder')}
+            onClick={() => void importMedia('folder', asReference ? 'reference' : 'footage')}
           >
             Folder…
           </button>
@@ -142,11 +160,12 @@ export function MediaBrowser(): ReactElement {
               updateBrowser({ scope: valueToScope(event.target.value) });
             }}
           >
-            <option value="all">All media ({library.media.length})</option>
+            <option value="all">All media ({footageCount})</option>
             <option value="favourites">Favourites</option>
             <option value="video">Video</option>
             <option value="audio">Audio</option>
             <option value="missing">Missing ({missingCount})</option>
+            <option value="references">References ({referenceCount})</option>
             {library.collections.length > 0 ? (
               <optgroup label="Collections">
                 {library.collections.map((collection) => (
@@ -223,7 +242,12 @@ export function MediaBrowser(): ReactElement {
       ) : null}
 
       {items.length === 0 ? (
-        library.media.length === 0 ? (
+        asReference ? (
+          <EmptyState
+            title="No references yet"
+            detail="Import a reel you saved (⌥⌘I) to measure its cuts, pacing and look. References are read-only and never go on a timeline."
+          />
+        ) : library.media.length === 0 ? (
           <EmptyState
             title="No media imported yet"
             detail="Import files (⌘I) or a whole folder (⇧⌘I). Originals are never copied or changed."
@@ -253,7 +277,7 @@ export function MediaBrowser(): ReactElement {
 }
 
 interface DragProps {
-  readonly draggable: true;
+  readonly draggable: boolean;
   readonly onDragStart: (event: DragEvent) => void;
   readonly onDragEnd: () => void;
 }

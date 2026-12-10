@@ -4,7 +4,7 @@
  */
 import { toFrames } from '../brand';
 import type { Frames } from '../brand';
-import type { MediaInfo } from '../model/media';
+import type { MediaInfo, MediaRole } from '../model/media';
 import type { Rational } from '../time';
 
 export interface MediaFacts {
@@ -15,6 +15,8 @@ export interface MediaFacts {
   readonly rate: Rational;
   /** Whole source units available (frames or samples). */
   readonly length: Frames;
+  /** A read-only reference (ADR-0008): never allowed on a timeline. */
+  readonly reference: boolean;
 }
 
 export type MediaLookup = (mediaId: string) => MediaFacts | undefined;
@@ -35,7 +37,7 @@ export function sourceLength(durationUs: number, rate: Rational): Frames {
   return toFrames(Number(units));
 }
 
-export function mediaFacts(id: string, info: MediaInfo): MediaFacts | undefined {
+export function mediaFacts(id: string, info: MediaInfo, role: MediaRole): MediaFacts | undefined {
   const rate = sourceRate(info);
   if (rate === null) {
     return undefined;
@@ -46,5 +48,6 @@ export function mediaFacts(id: string, info: MediaInfo): MediaFacts | undefined 
     hasAudio: info.audio !== null,
     rate,
     length: sourceLength(info.durationUs, rate),
+    reference: role === 'reference',
   };
 }

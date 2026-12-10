@@ -70,7 +70,7 @@ export function freshIds(count: number): string[] {
 export function libraryLookup(media: readonly MediaItem[]): MediaLookup {
   const facts = new Map<string, MediaFacts>();
   for (const item of media) {
-    const fact = mediaFacts(item.id, item.info);
+    const fact = mediaFacts(item.id, item.info, item.role);
     if (fact !== undefined) {
       facts.set(item.id, fact);
     }

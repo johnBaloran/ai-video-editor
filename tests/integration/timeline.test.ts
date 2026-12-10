@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +57,7 @@ const RECORD: MediaRecord = {
   recordedAt: null,
   importedAt: '2026-12-09T12:00:00.000Z',
   favourite: false,
+  role: 'footage',
 };
 
 let temp: string;
@@ -391,5 +393,50 @@ describe('sequences', () => {
     unwrap(await service.undo());
     const restored = service.timeline().sequences.find((s) => s.sequence.id === first);
     expect(restored).toEqual(before);
+  });
+});
+
+describe('references (ADR-0008)', () => {
+  it('the edit engine refuses to put a reference on a timeline', async () => {
+    await projectWithMedia();
+    const target = service.currentTarget();
+    if (target === null) {
+      throw new Error('No project');
+    }
+    insertMedia(target.db, {
+      ...RECORD,
+      id: fresh(800),
+      path: '/Reels/style.mp4',
+      contentHash: 'ref',
+      role: 'reference',
+    });
+    const command = {
+      ...addClip(0, 100),
+      items: [
+        {
+          mediaId: fresh(800),
+          sourceIn: 0,
+          sourceOut: 30,
+          videoTrackId: trackId('V1'),
+          audioTrackId: trackId('A1'),
+        },
+      ],
+    };
+    const result = await service.applyEdit(command, 'user');
+    expect(result.ok ? 'ok' : result.error.message).toMatch(/References can't be placed/);
+    expect(only().clips).toEqual([]);
+  });
+
+  it('migration v5 keeps existing media as footage', () => {
+    const db = new DatabaseSync(':memory:');
+    unwrap(migrate(db, PROJECT_MIGRATIONS.slice(0, 4), 'project'));
+    db.prepare(
+      `INSERT INTO media (id, path, file_name, size_bytes, mtime_ms, content_hash, kind, info_json, probe_json, imported_at)
+       VALUES (?, '/a.mp4', 'a.mp4', 1, 0, 'h', 'video', '{}', '{}', '2026-01-01T00:00:00.000Z')`,
+    ).run(fresh(1));
+    unwrap(migrate(db, PROJECT_MIGRATIONS, 'project'));
+    expect(db.prepare('SELECT role FROM media').get()).toEqual({ role: 'footage' });
+    expect(() => db.prepare("UPDATE media SET role = 'other'").run()).toThrow(/CHECK constraint/);
+    db.close();
   });
 });

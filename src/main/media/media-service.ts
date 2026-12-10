@@ -11,7 +11,12 @@ import { basename, dirname, extname, join } from 'node:path';
 import { appError } from '../../shared/errors';
 import type { ImportReport } from '../../shared/jobs';
 import type { MediaAsset } from '../../shared/media-urls';
-import type { DerivedKind, LibrarySnapshot, MediaRecord } from '../../shared/model/media';
+import type {
+  DerivedKind,
+  LibrarySnapshot,
+  MediaRecord,
+  MediaRole,
+} from '../../shared/model/media';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import type { AppSettings } from '../../shared/settings';
@@ -143,7 +148,7 @@ export class MediaService {
 
   // --- import ------------------------------------------------------------------------------
 
-  startImport(paths: readonly string[]): Result<string> {
+  startImport(paths: readonly string[], role: MediaRole = 'footage'): Result<string> {
     const dir = this.deps.projects.currentDir();
     if (dir === null) {
       return err(appError('VALIDATION', 'Open a project before importing media'));
@@ -151,9 +156,10 @@ export class MediaService {
     const count = paths.length;
     const jobId = this.deps.jobs.enqueue({
       kind: 'import',
-      label:
-        count === 1 ? `Importing ${basename(paths[0] ?? '')}` : `Importing ${String(count)} items`,
-      run: (context) => this.runImport(dir, paths, context),
+      label: `Importing ${role === 'reference' ? 'reference ' : ''}${
+        count === 1 ? basename(paths[0] ?? '') : `${String(count)} items`
+      }`,
+      run: (context) => this.runImport(dir, paths, role, context),
     });
     return ok(jobId);
   }
@@ -161,6 +167,7 @@ export class MediaService {
   private async runImport(
     dir: string,
     paths: readonly string[],
+    role: MediaRole,
     context: JobContext,
   ): Promise<Result<ImportReport>> {
     const tools = await this.deps.tools();
@@ -177,7 +184,7 @@ export class MediaService {
       if (context.signal.aborted || this.deps.projects.targetFor(dir) === null) {
         return;
       }
-      const outcome = await this.importOne(dir, file, tools.value);
+      const outcome = await this.importOne(dir, file, role, tools.value);
       if (outcome === 'imported') {
         imported += 1;
       } else if (outcome === 'duplicate') {
@@ -197,6 +204,7 @@ export class MediaService {
   private async importOne(
     dir: string,
     file: string,
+    role: MediaRole,
     tools: MediaTools,
   ): Promise<'imported' | 'duplicate' | { message: string }> {
     try {
@@ -243,6 +251,7 @@ export class MediaService {
         recordedAt: probe.value.recordedAt ?? fileStat.birthtime.toISOString(),
         importedAt: new Date().toISOString(),
         favourite: false,
+        role,
       };
       const kinds = automaticKinds(record.info, probe.value.proxyRecommended);
       transaction(target.db, () => {

@@ -7,6 +7,7 @@ export type BrowserScope =
   | { readonly kind: 'missing' }
   | { readonly kind: 'video' }
   | { readonly kind: 'audio' }
+  | { readonly kind: 'references' }
   | { readonly kind: 'collection'; readonly collectionId: string }
   | { readonly kind: 'folder'; readonly folder: string };
 
@@ -34,6 +35,10 @@ function inScope(
   scope: BrowserScope,
   collections: readonly Collection[],
 ): boolean {
+  // References live only in their own scope: they aren't editing material (ADR-0008).
+  if (scope.kind === 'references' || item.role === 'reference') {
+    return scope.kind === 'references' && item.role === 'reference';
+  }
   switch (scope.kind) {
     case 'all':
       return true;
@@ -54,6 +59,11 @@ function inScope(
     case 'folder':
       return item.folder === scope.folder;
   }
+}
+
+/** Whether imports from the browser right now should come in as references. */
+export function importsAsReference(scope: BrowserScope): boolean {
+  return scope.kind === 'references';
 }
 
 /** Every whitespace-separated term must match the name, folder, tags or codecs. */
@@ -154,6 +164,7 @@ export function scopeToValue(scope: BrowserScope): string {
     case 'missing':
     case 'video':
     case 'audio':
+    case 'references':
       return scope.kind;
   }
 }
@@ -170,6 +181,7 @@ export function valueToScope(value: string): BrowserScope {
     case 'missing':
     case 'video':
     case 'audio':
+    case 'references':
       return { kind: value };
     default:
       return { kind: 'all' };

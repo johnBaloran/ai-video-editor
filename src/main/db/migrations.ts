@@ -133,6 +133,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX markers_sequence ON markers (sequence_id, start);
     `,
   },
+  {
+    version: 5,
+    name: 'reference media',
+    sql: `
+      ALTER TABLE media ADD COLUMN role TEXT NOT NULL DEFAULT 'footage'
+        CHECK (role IN ('footage', 'reference'));
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

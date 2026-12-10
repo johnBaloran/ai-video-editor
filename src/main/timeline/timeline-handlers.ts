@@ -28,7 +28,10 @@ export function mediaLookupFor(db: Db): (mediaId: string) => MediaFacts | undefi
   return (mediaId) => {
     if (!cache.has(mediaId)) {
       const record = getMediaRecord(db, mediaId);
-      cache.set(mediaId, record === undefined ? undefined : mediaFacts(record.id, record.info));
+      cache.set(
+        mediaId,
+        record === undefined ? undefined : mediaFacts(record.id, record.info, record.role),
+      );
     }
     return cache.get(mediaId);
   };

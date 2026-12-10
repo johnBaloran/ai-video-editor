@@ -9,7 +9,7 @@ import { UserEditCommandSchema } from './commands/edit-command';
 import { ERROR_CODES } from './errors';
 import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
-import { LibrarySnapshotSchema } from './model/media';
+import { LibrarySnapshotSchema, MediaRoleSchema } from './model/media';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
 import { TimelineSnapshotSchema } from './model/timeline';
 import { AppSettingsSchema, AppSettingsUpdateSchema } from './settings';
@@ -74,7 +74,13 @@ export const INVOKE_CHANNELS = {
   'timeline:get': channel(Empty, TimelineSnapshotSchema),
   /** Shows a file or folder picker and starts an import job; null when cancelled. */
   'media:import': channel(
-    z.object({ mode: z.enum(['files', 'folder']) }).readonly(),
+    z
+      .object({
+        mode: z.enum(['files', 'folder']),
+        /** 'reference' imports read-only reference reels (ADR-0008); default footage. */
+        role: MediaRoleSchema.optional(),
+      })
+      .readonly(),
     z.object({ jobId: z.string() }).readonly().nullable(),
   ),
   /** Re-checks every media file on disk and updates online/missing status. */
@@ -131,6 +137,7 @@ export const MENU_ACTIONS = [
   'edit.redo',
   'media.importFiles',
   'media.importFolder',
+  'media.importReference',
 ] as const;
 export const MenuActionSchema = z.enum(MENU_ACTIONS);
 export type MenuAction = z.infer<typeof MenuActionSchema>;

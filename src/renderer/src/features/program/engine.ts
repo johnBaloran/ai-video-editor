@@ -116,7 +116,7 @@ export class PlaybackEngine {
     this.items = new Map(media.map((item) => [item.id, item]));
     this.facts = new Map();
     for (const item of media) {
-      const facts = mediaFacts(item.id, item.info);
+      const facts = mediaFacts(item.id, item.info, item.role);
       if (facts !== undefined) {
         this.facts.set(item.id, facts);
       }

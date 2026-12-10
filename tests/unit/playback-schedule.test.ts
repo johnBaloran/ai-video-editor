@@ -66,6 +66,7 @@ const VIDEO_25: MediaFacts = {
   hasAudio: true,
   rate: { num: 25, den: 1 },
   length: toFrames(1000),
+  reference: false,
 };
 const AUDIO_48K: MediaFacts = {
   id: uuid(50),
@@ -73,6 +74,7 @@ const AUDIO_48K: MediaFacts = {
   hasAudio: true,
   rate: { num: 48_000, den: 1 },
   length: toFrames(4_800_000),
+  reference: false,
 };
 
 describe('playback schedule', () => {

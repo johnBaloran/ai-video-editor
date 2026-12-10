@@ -148,6 +148,7 @@ describe('drops and moves from the UI', () => {
     recordedAt: null,
     importedAt: '2026-12-09T12:00:00.000Z',
     favourite: false,
+    role: 'footage',
     tags: [],
     proxyRecommended: false,
     derived: {},

@@ -252,6 +252,11 @@ function addClips(
   const sequenceRate = context.state.sequence.frameRate;
   const placements = command.items.map((item) => {
     const facts = factsFor(context, item.mediaId);
+    if (facts.reference) {
+      return fail(
+        "References can't be placed on a timeline — they're for viewing and comparing only",
+      );
+    }
     if (item.sourceOut <= item.sourceIn) {
       return fail('Choose a source range of at least one frame');
     }

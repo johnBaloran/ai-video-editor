@@ -52,6 +52,9 @@ function checkClip(
   if (facts === undefined) {
     return invalid(`A clip on ${track.name} uses media that is no longer in the project`);
   }
+  if (facts.reference) {
+    return invalid(`A clip on ${track.name} uses a reference, which can't be on a timeline`);
+  }
   if (track.kind === 'video' ? !facts.hasVideo : !facts.hasAudio) {
     return invalid(`A clip on ${track.name} has no ${track.kind} to play there`);
   }

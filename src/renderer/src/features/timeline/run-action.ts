@@ -70,6 +70,10 @@ function placeSource(
     inform('Open a clip in the Source viewer first (double-click it in Media).');
     return;
   }
+  if (item.role === 'reference') {
+    inform("That's a reference — it's for viewing and comparing, and can't go on the timeline.");
+    return;
+  }
   const lookup = libraryLookup(state.library.media);
   const marks = state.sourceMarks[item.id];
   const at = state.timelineView.playhead;

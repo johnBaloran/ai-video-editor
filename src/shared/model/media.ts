@@ -58,6 +58,15 @@ export type MediaInfo = z.infer<typeof MediaInfoSchema>;
 
 export const MEDIA_STATUSES = ['online', 'missing'] as const;
 
+/**
+ * Footage can be edited. A reference (e.g. a reel whose style you want to rebuild) is read-only:
+ * viewed, analysed and compared, but never placed on a timeline, so it never reaches an export
+ * (ADR-0008). Set at import and never changed.
+ */
+export const MEDIA_ROLES = ['footage', 'reference'] as const;
+export const MediaRoleSchema = z.enum(MEDIA_ROLES);
+export type MediaRole = z.infer<typeof MediaRoleSchema>;
+
 /** Frames in each filmstrip sprite (generated in main, sliced for hover-scrub in the renderer). */
 export const FILMSTRIP_FRAMES = 10;
 
@@ -89,6 +98,7 @@ export const MediaItemSchema = z
     recordedAt: z.iso.datetime().nullable(),
     importedAt: z.iso.datetime(),
     favourite: z.boolean(),
+    role: MediaRoleSchema,
     tags: z.array(z.string()).readonly(),
     /** Whether the source likely needs a proxy to play in the preview (unsupported codec or VFR). */
     proxyRecommended: z.boolean(),
@@ -122,6 +132,7 @@ export const MediaRecordSchema = z
     recordedAt: z.string().nullable(),
     importedAt: z.string(),
     favourite: z.boolean(),
+    role: MediaRoleSchema,
   })
   .readonly();
 export type MediaRecord = z.infer<typeof MediaRecordSchema>;
