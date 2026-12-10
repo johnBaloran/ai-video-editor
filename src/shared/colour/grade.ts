@@ -6,6 +6,18 @@
  */
 import { z } from 'zod';
 
+import {
+  applyCurves,
+  applyHsl,
+  applyWheels,
+  curvesNeutral,
+  CurvesSchema,
+  hslNeutral,
+  HslSchema,
+  wheelsNeutral,
+  WheelsSchema,
+} from './advanced';
+
 const Amount = z.number().min(-100).max(100);
 
 export const ColourParamsSchema = z
@@ -28,6 +40,12 @@ export const ColourParamsSchema = z
     saturation: Amount,
     /** Saturation that boosts muted colours more than already-strong ones (kinder to skin). */
     vibrance: Amount,
+    /** Tone curves, master and per channel. */
+    curves: CurvesSchema.optional(),
+    /** Hue, saturation and lightness per colour range. */
+    hsl: HslSchema.optional(),
+    /** Lift / gamma / gain colour wheels. */
+    wheels: WheelsSchema.optional(),
   })
   .readonly();
 export type ColourParams = z.infer<typeof ColourParamsSchema>;
@@ -46,8 +64,30 @@ export const NEUTRAL_COLOUR: ColourParams = {
   vibrance: 0,
 };
 
+/** True when the basic sliders are all at zero. */
+function basicNeutral(params: ColourParams): boolean {
+  return (
+    params.exposure === 0 &&
+    params.brightness === 0 &&
+    params.contrast === 0 &&
+    params.highlights === 0 &&
+    params.shadows === 0 &&
+    params.whites === 0 &&
+    params.blacks === 0 &&
+    params.temperature === 0 &&
+    params.tint === 0 &&
+    params.saturation === 0 &&
+    params.vibrance === 0
+  );
+}
+
 export function isNeutral(params: ColourParams): boolean {
-  return Object.values(params).every((value) => value === 0);
+  return (
+    basicNeutral(params) &&
+    curvesNeutral(params.curves) &&
+    hslNeutral(params.hsl) &&
+    wheelsNeutral(params.wheels)
+  );
 }
 
 export type Rgb = readonly [number, number, number];
@@ -66,10 +106,26 @@ const smoothstep = (edge0: number, edge1: number, x: number): number => {
 const softClip = (v: number): number => (v <= 0.9 ? v : 0.9 + 0.1 * Math.tanh((v - 0.9) / 0.1));
 
 /** One colour through the grade. Neutral params return the input unchanged. */
-export function gradePixel(params: ColourParams, [r0, g0, b0]: Rgb): Rgb {
+export function gradePixel(params: ColourParams, rgb: Rgb): Rgb {
   if (isNeutral(params)) {
-    return [r0, g0, b0];
+    return rgb;
   }
+  let out = basicNeutral(params) ? rgb : basicGrade(params, rgb);
+  // Then the colour wheels, curves and HSL, in that order (as most grading tools apply them).
+  if (params.wheels !== undefined && !wheelsNeutral(params.wheels)) {
+    out = applyWheels(params.wheels, out);
+  }
+  if (params.curves !== undefined && !curvesNeutral(params.curves)) {
+    out = applyCurves(params.curves, each(clamp01, out));
+  }
+  if (params.hsl !== undefined && !hslNeutral(params.hsl)) {
+    out = applyHsl(params.hsl, each(clamp01, out));
+  }
+  return each(clamp01, out);
+}
+
+/** The basic adjustments (exposure → vibrance), ending in a soft roll-off below white. */
+function basicGrade(params: ColourParams, [r0, g0, b0]: Rgb): Rgb {
   let [r, g, b] = [r0, g0, b0];
 
   // Black and white points (display values).

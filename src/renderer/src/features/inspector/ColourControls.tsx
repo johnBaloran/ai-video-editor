@@ -7,6 +7,7 @@ import { LOOKS, PresetNameSchema } from '../../../../shared/colour/looks';
 import type { GradePreset } from '../../../../shared/colour/looks';
 import type { Clip } from '../../../../shared/model/timeline';
 import { call, inform, setColourPreview } from '../../state/store';
+import { ColourAdvanced } from './ColourAdvanced';
 import { sendTimelineCommand } from '../timeline/run-action';
 
 interface ColourControlsProps {
@@ -205,12 +206,27 @@ export function ColourControls({ sequenceId, clips }: ColourControlsProps): Reac
           }}
         />
       ) : null}
+      {clips.length === 1 && first !== undefined ? (
+        <ColourAdvanced
+          value={first.colour ?? NEUTRAL_COLOUR}
+          onPreview={(colour) => {
+            setColourPreview({ clipId: first.id, colour });
+          }}
+          onCommit={(colour) => {
+            setColourPreview(null);
+            apply([first], colour);
+          }}
+        />
+      ) : null}
     </section>
   );
 }
 
+/** The basic sliders' fields (the curves, HSL and wheels have their own controls). */
+type BasicKey = Exclude<keyof ColourParams, 'curves' | 'hsl' | 'wheels'>;
+
 interface SliderSpec {
-  readonly key: keyof ColourParams;
+  readonly key: BasicKey;
   readonly label: string;
   readonly min: number;
   readonly max: number;

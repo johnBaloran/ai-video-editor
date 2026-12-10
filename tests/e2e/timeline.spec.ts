@@ -996,3 +996,112 @@ test('sound: level, noise reduction and the master meter while playing', async (
   await expect(sound.getByRole('checkbox')).not.toBeChecked();
   await app.close();
 });
+
+test('colour tools: HSL, curves and wheels each change the picture, undoably', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Tools'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  /** Mean RGB over a band of the 16:9 frame (x from–to as fractions). */
+  const region = (x0: number, x1: number): Promise<number[]> =>
+    canvas.evaluate(
+      (element: HTMLCanvasElement, [a, b]: number[]) => {
+        const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+        const boxHeight = (boxWidth * 9) / 16;
+        const left = (element.width - boxWidth) / 2;
+        const top = (element.height - boxHeight) / 2;
+        const data = element
+          .getContext('2d')
+          ?.getImageData(
+            Math.round(left + boxWidth * (a ?? 0)),
+            Math.round(top + boxHeight * 0.6),
+            Math.max(1, Math.round(boxWidth * ((b ?? 0) - (a ?? 0)))),
+            Math.round(boxHeight * 0.2),
+          ).data;
+        const sum = [0, 0, 0];
+        let n = 0;
+        for (let index = 0; index < (data?.length ?? 0); index += 16) {
+          sum[0] = (sum[0] ?? 0) + (data?.[index] ?? 0);
+          sum[1] = (sum[1] ?? 0) + (data?.[index + 1] ?? 0);
+          sum[2] = (sum[2] ?? 0) + (data?.[index + 2] ?? 0);
+          n++;
+        }
+        return sum.map((v) => v / Math.max(1, n));
+      },
+      [x0, x1],
+    );
+  const chroma = async (x0: number, x1: number): Promise<number> => {
+    const values = await region(x0, x1);
+    return Math.max(...values) - Math.min(...values);
+  };
+  await expect.poll(() => chroma(0.02, 0.12), { timeout: 15_000 }).toBeGreaterThan(100);
+  const redBar = await chroma(0.02, 0.12);
+
+  await video.click();
+  const colour = page.getByTestId('clip-inspector').getByRole('region', { name: 'Colour' });
+  // HSL: take the saturation out of the reds.
+  await colour.getByText('HSL').click();
+  await colour.getByRole('radio', { name: 'red' }).click();
+  await colour.getByRole('slider', { name: 'red saturation' }).fill('-100');
+  await colour.getByRole('slider', { name: 'red saturation' }).blur();
+  await expect.poll(() => chroma(0.02, 0.12)).toBeLessThan(redBar / 2);
+  await sendMenuAction(app, 'edit.undo');
+  await expect.poll(() => chroma(0.02, 0.12)).toBeGreaterThan(redBar - 5);
+
+  // Curves: add a point in the middle of the master curve and drag it up — brighter.
+  const brightness = async (): Promise<number> =>
+    (await region(0.05, 0.95)).reduce((sum, v) => sum + v, 0) / 3;
+  const before = await brightness();
+  await colour.getByText('Curves').click();
+  const curve = colour.getByLabel('master curve');
+  const box = await curve.boundingBox();
+  if (box === null) {
+    throw new Error('not laid out');
+  }
+  // Press on the middle of the curve and drag up: a new point, lifting the midtones.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.25, { steps: 6 });
+  await page.mouse.up();
+  await expect(colour.locator('circle')).toHaveCount(3);
+  await expect.poll(brightness).toBeGreaterThan(before + 4); // the bars are mostly full-on/off channels; midtones move
+
+  // Wheels: drag gain towards blue — the picture turns bluer.
+  const blueness = async (): Promise<number> => {
+    const [r, , b] = await region(0.05, 0.95);
+    return (b ?? 0) - (r ?? 0);
+  };
+  const cool = await blueness();
+  await colour.getByText('Colour wheels').click();
+  const gain = colour.getByRole('slider', { name: 'Gain wheel' });
+  const pad = await gain.boundingBox();
+  if (pad === null) {
+    throw new Error('no wheel');
+  }
+  // 240° (blue) is down-left of centre.
+  const cx = pad.x + pad.width / 2;
+  const cy = pad.y + pad.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - pad.width * 0.22, cy + pad.height * 0.38, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(blueness).toBeGreaterThan(cool + 5);
+  await app.close();
+});
