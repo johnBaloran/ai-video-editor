@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/Panel';
 import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
+import { EffectsControls } from './EffectsControls';
 import { SpeedControls } from './SpeedControls';
 import { TransitionControls } from './TransitionControls';
 import { sourceUnits } from '../../../../shared/timeline/speed';
@@ -194,6 +195,7 @@ function ClipDetails({
       {colour}
       <TransitionControls sequence={sequence} clip={clip} lookup={libraryLookup(media)} />
       <SpeedControls sequence={sequence} clip={clip} />
+      {track?.kind === 'video' ? <EffectsControls sequence={sequence} clip={clip} /> : null}
       {item !== undefined ? (
         <button
           type="button"

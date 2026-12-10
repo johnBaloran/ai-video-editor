@@ -12,6 +12,7 @@ import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
+import { effectState, NO_EFFECT } from '../../../../shared/timeline/effects';
 import { playedFrames, speedAt } from '../../../../shared/timeline/speed';
 import { framesBeforeCut, transitionWindow } from '../../../../shared/timeline/transitions';
 import {
@@ -905,22 +906,37 @@ export class PlaybackEngine {
       !graded || colour === undefined || isNeutral(colour)
         ? source
         : this.graded(source, { width, height }, colour, rect);
+    const effect =
+      clip === undefined ? NO_EFFECT : effectState(clip.effects, this.currentFrame - clip.start);
     const centreX = box.width / 2;
     const centreY = box.height / 2;
+    const shiftX = effect.x * box.width;
+    const shiftY = effect.y * box.height;
+    const placed = (scale: number): { x: number; y: number; w: number; h: number } => ({
+      x: box.left + centreX + shiftX + (rect.left - centreX) * scale,
+      y: box.top + centreY + shiftY + (rect.top - centreY) * scale,
+      w: rect.width * scale,
+      h: rect.height * scale,
+    });
     const at = (scale: number, alpha: number): void => {
+      const { x, y, w, h } = placed(scale);
       context.globalAlpha = alpha;
-      context.drawImage(
-        picture,
-        box.left + centreX + (rect.left - centreX) * scale,
-        box.top + centreY + (rect.top - centreY) * scale,
-        rect.width * scale,
-        rect.height * scale,
-      );
+      context.drawImage(picture, x, y, w, h);
     };
-    at(draw.scale, opacity * draw.alpha);
+    const scale = draw.scale * effect.scale;
+    context.filter = effect.blur > 0 ? `blur(${(effect.blur * box.width).toFixed(1)}px)` : 'none';
+    at(scale, opacity * draw.alpha);
     // Zoom blur: fainter, larger copies trailing the zoom.
     for (const step of draw.blur > 0 ? [1, 2] : []) {
-      at(draw.scale * (1 + 0.05 * step * draw.blur), opacity * draw.alpha * 0.3 * draw.blur);
+      at(scale * (1 + 0.05 * step * draw.blur), opacity * draw.alpha * 0.3 * draw.blur);
+    }
+    context.filter = 'none';
+    if (effect.flash > 0) {
+      // Flash: a white wash over this picture only.
+      const { x, y, w, h } = placed(scale);
+      context.globalAlpha = effect.flash * opacity * draw.alpha;
+      context.fillStyle = '#fff';
+      context.fillRect(x, y, w, h);
     }
   }
 

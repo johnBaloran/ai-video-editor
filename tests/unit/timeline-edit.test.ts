@@ -671,6 +671,42 @@ describe('clip.speed', () => {
   });
 });
 
+describe('clip.effects', () => {
+  it('sets effects in time order, splits them between halves, and refuses ones past the end', () => {
+    let state = add(emptySequence(), 0, VID, 0, 60, { audio: null });
+    const id = clipAt(state, V1, 0).id;
+    state = apply(state, {
+      type: 'clip.effects',
+      sequenceId: SEQ,
+      clipId: id,
+      effects: [
+        { kind: 'zoomPunch', at: 40, duration: 10, amount: 0.6 },
+        { kind: 'flash', at: 0, duration: 8, amount: 0.9 },
+      ],
+    });
+    expect(clipAt(state, V1, 0).effects?.map((effect) => effect.at)).toEqual([0, 40]);
+    const split = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 30,
+      clipIds: [id],
+      newIds: ids(7000),
+    });
+    expect(clipAt(split, V1, 0).effects?.map((effect) => effect.kind)).toEqual(['flash']);
+    expect(clipAt(split, V1, 30).effects).toEqual([
+      { kind: 'zoomPunch', at: 10, duration: 10, amount: 0.6 },
+    ]);
+    expect(
+      failure(state, {
+        type: 'clip.effects',
+        sequenceId: SEQ,
+        clipId: id,
+        effects: [{ kind: 'shake', at: 60, duration: 5, amount: 1 }],
+      }),
+    ).toMatch(/inside the clip/);
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -1173,7 +1209,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(17);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(18);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1254,6 +1290,23 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 17:
+        return {
+          type: 'clip.effects',
+          sequenceId: SEQ,
+          clipId,
+          effects:
+            pick(3) === 0
+              ? null
+              : [
+                  {
+                    kind: (['zoomPunch', 'shake', 'flash', 'blurIn'] as const)[pick(4)] ?? 'flash',
+                    at: pick(Math.max(1, anyClip?.duration ?? 1)),
+                    duration: 1 + pick(20),
+                    amount: pick(11) / 10,
+                  },
+                ],
         };
       case 16:
         return {

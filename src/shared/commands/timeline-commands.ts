@@ -24,6 +24,7 @@ import {
   TransformSchema,
   TransitionSchema,
   SpeedSchema,
+  EffectSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -148,6 +149,16 @@ export const SpeedClipsCommandSchema = z
     clipIds: ClipIds,
     speed: SpeedSchema.nullable(),
     keepSource: z.boolean(),
+  })
+  .readonly();
+
+/** Replaces a clip's animated effects (null = none). */
+export const EffectsClipCommandSchema = z
+  .object({
+    type: z.literal('clip.effects'),
+    sequenceId: z.uuid(),
+    clipId: z.uuid(),
+    effects: z.array(EffectSchema).min(1).max(64).readonly().nullable(),
   })
   .readonly();
 
@@ -364,6 +375,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   OpacityClipsCommandSchema,
   TransitionClipsCommandSchema,
   SpeedClipsCommandSchema,
+  EffectsClipCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

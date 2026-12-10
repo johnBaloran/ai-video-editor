@@ -150,6 +150,21 @@ export const SpeedSchema = z
   .readonly();
 export type Speed = z.infer<typeof SpeedSchema>;
 
+/** Short animated looks placed at a moment in a clip (reel staples). */
+export const EFFECT_KINDS = ['zoomPunch', 'shake', 'flash', 'blurIn'] as const;
+export type EffectKind = (typeof EFFECT_KINDS)[number];
+export const EffectSchema = z
+  .object({
+    kind: z.enum(EFFECT_KINDS),
+    /** Sequence frames from the clip's start. */
+    at: FramesSchema,
+    duration: FramesSchema.refine((value) => value >= 1 && value <= 300, '1–300 frames'),
+    /** Strength, 0–1. */
+    amount: z.number().min(0).max(1),
+  })
+  .readonly();
+export type Effect = z.infer<typeof EffectSchema>;
+
 export const ClipSchema = z
   .object({
     id: z.uuid(),
@@ -173,6 +188,8 @@ export const ClipSchema = z
     transition: TransitionSchema.optional(),
     /** Playback speed (constant or ramped); absent = normal speed. */
     speed: SpeedSchema.optional(),
+    /** Animated effects, in time order; absent = none. */
+    effects: z.array(EffectSchema).min(1).max(64).readonly().optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

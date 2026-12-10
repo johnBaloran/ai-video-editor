@@ -22,10 +22,19 @@ import {
   withoutTransition,
 } from './transitions';
 import { isNeutral } from '../colour/grade';
+import { effectsFrom, effectsUntil } from './effects';
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
 import { appError } from '../errors';
-import type { Clip, Marker, SequenceTimeline, Speed, Track, TrackKind } from '../model/timeline';
+import type {
+  Clip,
+  Effect,
+  Marker,
+  SequenceTimeline,
+  Speed,
+  Track,
+  TrackKind,
+} from '../model/timeline';
 import { err, ok } from '../result';
 import type { Result } from '../result';
 import { convertFrames } from '../time';
@@ -88,6 +97,13 @@ function withSpeed(clip: Clip, speed: Speed | undefined): Clip {
   return speed === undefined || isNormalSpeed(speed) ? base : { ...base, speed };
 }
 
+/** The clip with its effects replaced (undefined = none, stored as no field). */
+function withEffects(clip: Clip, effects: readonly Effect[] | undefined): Clip {
+  const base = withSpeed({ ...withoutTransition(clip), effects: undefined }, clip.speed);
+  const kept = clip.transition === undefined ? base : { ...base, transition: clip.transition };
+  return effects === undefined ? kept : { ...kept, effects };
+}
+
 function requireClips(context: Context, clipIds: readonly string[]): void {
   const known = new Set(context.state.clips.map((clip) => clip.id));
   if (clipIds.some((id) => !known.has(id))) {
@@ -118,7 +134,7 @@ function withLinked(clips: readonly Clip[], ids: Iterable<string>): Set<string> 
 /** Moves the clip's head to `newStart` (later than its start), keeping its tail in place. */
 function trimHead(context: Context, clip: Clip, newStart: number): Clip {
   const offset = newStart - clip.start;
-  return withSpeed(
+  const moved = withSpeed(
     {
       ...clip,
       start: toFrames(newStart),
@@ -127,6 +143,7 @@ function trimHead(context: Context, clip: Clip, newStart: number): Clip {
     },
     speedFrom(clip.speed, offset),
   );
+  return withEffects(moved, effectsFrom(clip.effects, offset));
 }
 
 function splitClip(
@@ -136,9 +153,12 @@ function splitClip(
   rightId: string,
   rightLinkId: string | null,
 ): [Clip, Clip] {
-  const left = withSpeed(
-    { ...clip, duration: toFrames(at - clip.start) },
-    speedUntil(clip.speed, at - clip.start),
+  const left = withEffects(
+    withSpeed(
+      { ...clip, duration: toFrames(at - clip.start) },
+      speedUntil(clip.speed, at - clip.start),
+    ),
+    effectsUntil(clip.effects, at - clip.start),
   );
   // The right half starts at a fresh cut inside the clip: it has no transition into it.
   const right = trimHead(
@@ -415,6 +435,7 @@ function withLook(
     ...(look.opacity === undefined ? {} : { opacity: look.opacity }),
     ...(clip.transition === undefined ? {} : { transition: clip.transition }),
     ...(clip.speed === undefined ? {} : { speed: clip.speed }),
+    ...(clip.effects === undefined ? {} : { effects: clip.effects }),
   };
 }
 
@@ -468,6 +489,22 @@ function retimeClips(context: Context, command: TimelineCommandOf<'clip.speed'>)
       ? framesToPlay(speed, playedFrames(clip.speed, clip.duration))
       : clip.duration;
     return withSpeed({ ...clip, duration }, speedUntil(speed, duration));
+  });
+}
+
+function setEffects(context: Context, command: TimelineCommandOf<'clip.effects'>): Clip[] {
+  requireClips(context, [command.clipId]);
+  return context.state.clips.map((clip) => {
+    if (clip.id !== command.clipId) {
+      return clip;
+    }
+    // Kept in time order; any that would start past the clip's end are refused.
+    const effects =
+      command.effects === null ? undefined : [...command.effects].sort((a, b) => a.at - b.at);
+    if (effects?.some((effect) => effect.at >= clip.duration) === true) {
+      return fail('Effects must start inside the clip');
+    }
+    return withEffects(clip, effects);
   });
 }
 
@@ -543,7 +580,10 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
         }
         return [
           clip.id,
-          withSpeed({ ...clip, duration: toFrames(duration) }, speedUntil(clip.speed, duration)),
+          withEffects(
+            withSpeed({ ...clip, duration: toFrames(duration) }, speedUntil(clip.speed, duration)),
+            effectsUntil(clip.effects, duration),
+          ),
         ];
       }
       const sourceIn = clip.sourceIn + sourceOffset(context, clip, delta);
@@ -558,18 +598,16 @@ function trimClip(context: Context, command: TimelineCommandOf<'timeline.trim'>)
       if (start < 0) {
         return fail("Clips can't start before the start of the timeline");
       }
-      return [
-        clip.id,
-        withSpeed(
-          {
-            ...clip,
-            start: toFrames(start),
-            duration: toFrames(duration),
-            sourceIn: toFrames(sourceIn),
-          },
-          speedFrom(clip.speed, delta),
-        ),
-      ];
+      const retimed = withSpeed(
+        {
+          ...clip,
+          start: toFrames(start),
+          duration: toFrames(duration),
+          sourceIn: toFrames(sourceIn),
+        },
+        speedFrom(clip.speed, delta),
+      );
+      return [clip.id, withEffects(retimed, effectsFrom(clip.effects, delta))];
     }),
   );
   const next = clips.map((clip) => trimmed.get(clip.id) ?? clip);
@@ -817,6 +855,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, setTransitions(context, command));
     case 'clip.speed':
       return withClips(state, retimeClips(context, command));
+    case 'clip.effects':
+      return withClips(state, setEffects(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':

@@ -262,6 +262,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN speed_json TEXT;
     `,
   },
+  {
+    version: 15,
+    name: 'clip effects',
+    sql: `
+      -- Animated effects (zoom punch, shake, flash, blur in); NULL = none.
+      ALTER TABLE clips ADD COLUMN effects_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

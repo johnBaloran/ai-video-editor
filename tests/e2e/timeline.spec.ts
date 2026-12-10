@@ -890,3 +890,55 @@ test('speed: 200% halves a clip and its sound, ramps keep the length, and it pla
   await expect(speed.getByTestId('speed-summary')).toHaveText('Constant 200%');
   await app.close();
 });
+
+test('effects: a flash at the clip start washes the picture white, then removes cleanly', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Effects'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  const brightness = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round(element.width * 0.3),
+          Math.round(element.height * 0.3),
+          Math.round(element.width * 0.4),
+          Math.round(element.height * 0.4),
+        ).data;
+      let sum = 0;
+      let n = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 16) {
+        sum += ((data?.[index] ?? 0) + (data?.[index + 1] ?? 0) + (data?.[index + 2] ?? 0)) / 3;
+        n++;
+      }
+      return sum / Math.max(1, n);
+    });
+  await expect.poll(brightness, { timeout: 15_000 }).toBeGreaterThan(50);
+  const plain = await brightness();
+
+  await video.click();
+  const effects = page.getByTestId('clip-inspector').getByRole('region', { name: 'Effects' });
+  await effects.getByRole('button', { name: '+ Flash' }).click();
+  await expect(effects.getByRole('list', { name: 'Clip effects' })).toContainText('Flash');
+  await expect.poll(brightness).toBeGreaterThan(Math.min(240, plain + 60));
+  await effects.getByRole('button', { name: 'Remove Flash' }).click();
+  await expect.poll(async () => Math.abs((await brightness()) - plain)).toBeLessThan(3);
+  await app.close();
+});

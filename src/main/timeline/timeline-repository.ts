@@ -11,6 +11,7 @@ import {
   TransformSchema,
   TransitionSchema,
   SpeedSchema,
+  EffectSchema,
   TrackSchema,
 } from '../../shared/model/timeline';
 import type {
@@ -69,6 +70,7 @@ const ClipRow = z.object({
   opacity: z.number().nullable(),
   transition_json: z.string().nullable(),
   speed_json: z.string().nullable(),
+  effects_json: z.string().nullable(),
 });
 
 export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | undefined {
@@ -135,6 +137,15 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
         ...(clip.speed_json === null
           ? {}
           : { speed: parseJsonColumn(SpeedSchema, clip.speed_json, 'clip speed') }),
+        ...(clip.effects_json === null
+          ? {}
+          : {
+              effects: parseJsonColumn(
+                z.array(EffectSchema).min(1).readonly(),
+                clip.effects_json,
+                'clip effects',
+              ),
+            }),
       });
     });
   const markers = db
@@ -191,13 +202,14 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
     );
   }
   const upsertClip = db.prepare(
-    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json, opacity, transition_json, speed_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json, opacity, transition_json, speed_json, effects_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET track_id = excluded.track_id, media_id = excluded.media_id,
        start = excluded.start, duration = excluded.duration, source_in = excluded.source_in,
        link_id = excluded.link_id, transform_json = excluded.transform_json,
        colour_json = excluded.colour_json, opacity = excluded.opacity,
-       transition_json = excluded.transition_json, speed_json = excluded.speed_json`,
+       transition_json = excluded.transition_json, speed_json = excluded.speed_json,
+       effects_json = excluded.effects_json`,
   );
   for (const c of patch.clips.upsert) {
     upsertClip.run(
@@ -213,6 +225,7 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
       c.opacity ?? null,
       c.transition === undefined ? null : JSON.stringify(c.transition),
       c.speed === undefined ? null : JSON.stringify(c.speed),
+      c.effects === undefined ? null : JSON.stringify(c.effects),
     );
   }
   const deleteClip = db.prepare('DELETE FROM clips WHERE id = ?');

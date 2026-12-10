@@ -91,6 +91,7 @@ export function withoutTransition(clip: Clip): Clip {
     ...(clip.colour === undefined ? {} : { colour: clip.colour }),
     ...(clip.opacity === undefined ? {} : { opacity: clip.opacity }),
     ...(clip.speed === undefined ? {} : { speed: clip.speed }),
+    ...(clip.effects === undefined ? {} : { effects: clip.effects }),
   };
 }
 
