@@ -520,6 +520,88 @@ describe('clip.opacity', () => {
   });
 });
 
+describe('clip.transition', () => {
+  /** Two picture-only clips butted at frame 40: A plays source 0–40, B plays source 50–90. */
+  function cut(): { state: SequenceTimeline; a: string; b: string } {
+    let state = add(emptySequence(), 0, VID, 0, 40, { audio: null });
+    state = add(state, 40, VID, 50, 90, { audio: null, idFrom: 2000 });
+    return { state, a: clipAt(state, V1, 0).id, b: clipAt(state, V1, 40).id };
+  }
+  const set = (
+    clipId: string,
+    transition: { kind: 'dissolve' | 'crossfade' | 'flash'; duration: number } | null,
+  ): CommandInput => ({
+    type: 'clip.transition',
+    sequenceId: SEQ,
+    items: [{ clipId, transition }],
+  });
+
+  it('puts a dissolve on the cut, centred, and undoes exactly', () => {
+    const { state, b } = cut();
+    const after = apply(state, set(b, { kind: 'dissolve', duration: 10 }));
+    expect(clipAt(after, V1, 40).transition).toEqual({ kind: 'dissolve', duration: 10 });
+    const undone = applyPatch(after, diffTimeline(after, state));
+    expect(isEmptyPatch(diffTimeline(undone, state))).toBe(true);
+  });
+
+  it('refuses transitions that cannot play', () => {
+    const { state, a, b } = cut();
+    // The first clip has nothing before it.
+    expect(failure(state, set(a, { kind: 'dissolve', duration: 10 }))).toMatch(
+      /needs a clip right before/,
+    );
+    // Sound-only kinds on picture, and longer than the clips either side.
+    expect(failure(state, set(b, { kind: 'crossfade', duration: 10 }))).toMatch(/for sound clips/);
+    expect(failure(state, set(b, { kind: 'dissolve', duration: 100 }))).not.toBe('succeeded');
+    // No footage before B's in point (it starts at source 0).
+    let tight = add(emptySequence(), 0, VID, 0, 40, { audio: null });
+    tight = add(tight, 40, VID, 0, 40, { audio: null, idFrom: 2000 });
+    expect(
+      failure(tight, set(clipAt(tight, V1, 40).id, { kind: 'dissolve', duration: 10 })),
+    ).toMatch(/enough footage before/);
+  });
+
+  it('is dropped when an edit breaks it, and a split keeps it on the left half only', () => {
+    const { state, b } = cut();
+    const faded = apply(state, set(b, { kind: 'flash', duration: 6 }));
+    // Split B: the left half keeps the transition from A; the right half starts with a cut.
+    const split = apply(faded, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 60,
+      clipIds: [b],
+      newIds: ids(4000),
+    });
+    expect(clipAt(split, V1, 40).transition).toEqual({ kind: 'flash', duration: 6 });
+    expect(clipAt(split, V1, 60).transition).toBeUndefined();
+    // Move B away from A: there's no cut any more, so the flash goes.
+    const moved = apply(faded, {
+      type: 'timeline.move',
+      sequenceId: SEQ,
+      clipIds: [b],
+      delta: 30,
+      trackOffset: { video: 0, audio: 0 },
+      newIds: ids(5000),
+    });
+    expect(clipAt(moved, V1, 70).transition).toBeUndefined();
+    // Restoring a broken transition directly is refused by the timeline checks.
+    expect(
+      failure(moved, {
+        type: 'timeline.restore',
+        sequenceId: SEQ,
+        patch: {
+          tracks: { upsert: [], remove: [] },
+          clips: {
+            upsert: [{ ...clipAt(moved, V1, 70), transition: { kind: 'flash', duration: 6 } }],
+            remove: [],
+          },
+          markers: { upsert: [], remove: [] },
+        },
+      }),
+    ).toMatch(/needs a clip right before/);
+  });
+});
+
 describe('references', () => {
   it('can never be placed on a timeline, by an edit or by a restored patch', () => {
     expect(
@@ -1022,7 +1104,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(15);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(16);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1103,6 +1185,26 @@ describe('undo is exact (seeded random edits)', () => {
             },
           ],
           newIds: pool,
+        };
+      case 15:
+        return {
+          type: 'clip.transition',
+          sequenceId: SEQ,
+          items: [
+            {
+              clipId,
+              transition:
+                pick(4) === 0
+                  ? null
+                  : {
+                      kind:
+                        state.tracks.find((t) => t.id === anyClip?.trackId)?.kind === 'audio'
+                          ? 'crossfade'
+                          : 'dissolve',
+                      duration: 2 + pick(20),
+                    },
+            },
+          ],
         };
       case 14:
         return {

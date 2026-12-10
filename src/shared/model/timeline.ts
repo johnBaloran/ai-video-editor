@@ -89,6 +89,34 @@ export const TransformSchema = z
 export type Transform = z.infer<typeof TransformSchema>;
 export const IDENTITY_TRANSFORM: Transform = { scale: 1, x: 0, y: 0 };
 
+/**
+ * Transitions into a clip from the one just before it on the same track, centred on the cut.
+ * Picture: dissolve, dips, and reel presets (flash, zoom, blocks). Sound: crossfade.
+ */
+export const VIDEO_TRANSITIONS = [
+  'dissolve',
+  'dipBlack',
+  'dipWhite',
+  'flash',
+  'zoom',
+  'blocks',
+] as const;
+export const TRANSITION_KINDS = [...VIDEO_TRANSITIONS, 'crossfade'] as const;
+export type TransitionKind = (typeof TRANSITION_KINDS)[number];
+/** Longest transition, in sequence frames (4 s at 30 fps). */
+export const MAX_TRANSITION_FRAMES = 120;
+export const TransitionSchema = z
+  .object({
+    kind: z.enum(TRANSITION_KINDS),
+    /** Sequence frames, centred on the cut: half before it, half after. */
+    duration: FramesSchema.refine(
+      (value) => value >= 2 && value <= MAX_TRANSITION_FRAMES,
+      'Transitions are 2–120 frames long',
+    ),
+  })
+  .readonly();
+export type Transition = z.infer<typeof TransitionSchema>;
+
 export const ClipSchema = z
   .object({
     id: z.uuid(),
@@ -108,6 +136,8 @@ export const ClipSchema = z
     colour: ColourParamsSchema.optional(),
     /** 0 (invisible) – 1; absent means fully opaque. Lower tracks show through. */
     opacity: z.number().min(0).max(1).optional(),
+    /** The transition into this clip from the previous one on its track; absent = a cut. */
+    transition: TransitionSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

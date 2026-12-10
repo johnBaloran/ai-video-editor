@@ -2,6 +2,7 @@
  * Rules every sequence must satisfy after every edit. The edit
  * engine rejects any command whose result breaks one, so an invalid timeline is never stored.
  */
+import { transitionProblem } from './transitions';
 import { toFrames } from '../brand';
 import type { Frames } from '../brand';
 import { appError } from '../errors';
@@ -91,6 +92,14 @@ export function checkTimeline(state: SequenceTimeline, media: MediaLookup): Resu
     const onTrack = byTrack.get(clip.trackId) ?? [];
     onTrack.push(clip);
     byTrack.set(clip.trackId, onTrack);
+  }
+  for (const clip of state.clips) {
+    if (clip.transition !== undefined) {
+      const problem = transitionProblem(state, clip, clip.transition, media);
+      if (problem !== null) {
+        return invalid(problem);
+      }
+    }
   }
   const markerIds = new Set<string>();
   for (const marker of state.markers) {

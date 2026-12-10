@@ -9,6 +9,7 @@ import {
   DEFAULT_TRACKS,
   SequenceSchema,
   TransformSchema,
+  TransitionSchema,
   TrackSchema,
 } from '../../shared/model/timeline';
 import type {
@@ -65,6 +66,7 @@ const ClipRow = z.object({
   transform_json: z.string().nullable(),
   colour_json: z.string().nullable(),
   opacity: z.number().nullable(),
+  transition_json: z.string().nullable(),
 });
 
 export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | undefined {
@@ -119,6 +121,15 @@ export function loadSequence(db: Db, sequenceId: string): SequenceTimeline | und
           ? {}
           : { colour: parseJsonColumn(ColourParamsSchema, clip.colour_json, 'clip colour') }),
         ...(clip.opacity === null ? {} : { opacity: clip.opacity }),
+        ...(clip.transition_json === null
+          ? {}
+          : {
+              transition: parseJsonColumn(
+                TransitionSchema,
+                clip.transition_json,
+                'clip transition',
+              ),
+            }),
       });
     });
   const markers = db
@@ -175,12 +186,13 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
     );
   }
   const upsertClip = db.prepare(
-    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json, opacity)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clips (id, track_id, media_id, start, duration, source_in, link_id, transform_json, colour_json, opacity, transition_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET track_id = excluded.track_id, media_id = excluded.media_id,
        start = excluded.start, duration = excluded.duration, source_in = excluded.source_in,
        link_id = excluded.link_id, transform_json = excluded.transform_json,
-       colour_json = excluded.colour_json, opacity = excluded.opacity`,
+       colour_json = excluded.colour_json, opacity = excluded.opacity,
+       transition_json = excluded.transition_json`,
   );
   for (const c of patch.clips.upsert) {
     upsertClip.run(
@@ -194,6 +206,7 @@ export function writePatch(db: Db, patch: TimelinePatch): void {
       c.transform === undefined ? null : JSON.stringify(c.transform),
       c.colour === undefined ? null : JSON.stringify(c.colour),
       c.opacity ?? null,
+      c.transition === undefined ? null : JSON.stringify(c.transition),
     );
   }
   const deleteClip = db.prepare('DELETE FROM clips WHERE id = ?');

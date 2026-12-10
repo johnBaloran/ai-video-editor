@@ -22,6 +22,7 @@ import {
   TrackNameSchema,
   TrackSchema,
   TransformSchema,
+  TransitionSchema,
 } from '../model/timeline';
 import { TimelinePatchSchema } from '../timeline/patch';
 
@@ -119,6 +120,19 @@ export const OpacityClipsCommandSchema = z
     sequenceId: z.uuid(),
     clipIds: ClipIds,
     opacity: z.number().min(0).max(1).nullable(),
+  })
+  .readonly();
+
+/** Sets (or, with null, removes) the transition into each clip from the one before it. */
+export const TransitionClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.transition'),
+    sequenceId: z.uuid(),
+    items: z
+      .array(z.object({ clipId: z.uuid(), transition: TransitionSchema.nullable() }).readonly())
+      .min(1)
+      .max(1000)
+      .readonly(),
   })
   .readonly();
 
@@ -333,6 +347,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   TransformClipsCommandSchema,
   GradeClipsCommandSchema,
   OpacityClipsCommandSchema,
+  TransitionClipsCommandSchema,
   MoveClipsCommandSchema,
   TrimClipCommandSchema,
   SplitClipsCommandSchema,

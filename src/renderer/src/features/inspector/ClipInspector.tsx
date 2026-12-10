@@ -8,6 +8,8 @@ import { EmptyState } from '../../components/Panel';
 import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
+import { TransitionControls } from './TransitionControls';
+import { libraryLookup } from '../timeline/edits';
 import { TransformControls } from './TransformControls';
 import { sendTimelineCommand } from '../timeline/run-action';
 
@@ -188,6 +190,7 @@ function ClipDetails({
       {actions}
       {transform}
       {colour}
+      <TransitionControls sequence={sequence} clip={clip} lookup={libraryLookup(media)} />
       {item !== undefined ? (
         <button
           type="button"

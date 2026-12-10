@@ -7,10 +7,20 @@
  * A WebGL colour stage will replace this; for now frames are drawn with 2D canvas drawImage,
  * which also applies the clip's display rotation.
  */
+import { toFrames } from '../../../../shared/brand';
 import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
 import type { Clip, SequenceTimeline, Track, Transform } from '../../../../shared/model/timeline';
 import { placement } from '../../../../shared/timeline/transform';
+import { framesBeforeCut, transitionWindow } from '../../../../shared/timeline/transitions';
+import {
+  BLOCK_COLUMNS,
+  BLOCK_ROWS,
+  crossfadeGains,
+  transitionAt,
+  transitionMix,
+} from './transition-mix';
+import type { Mix, SideDraw } from './transition-mix';
 import { isNeutral } from '../../../../shared/colour/grade';
 import type { ColourParams } from '../../../../shared/colour/grade';
 import { GradeRenderer } from './grade-renderer';
@@ -56,6 +66,18 @@ interface Layer {
   readonly clip: Clip | undefined;
 }
 
+/** What a track contributes to the frame: one picture, or two mid-transition. */
+type Entry =
+  | { readonly kind: 'layer'; readonly layer: Layer }
+  | {
+      readonly kind: 'transition';
+      readonly from: Layer | null;
+      readonly to: Layer | null;
+      readonly mix: Mix;
+    };
+
+const PLAIN: SideDraw = { alpha: 1, scale: 1, blur: 0 };
+
 interface Slot {
   readonly element: HTMLMediaElement;
   clipId: string | null;
@@ -69,6 +91,11 @@ interface TrackPlayer {
   readonly slots: [Slot, Slot];
   /** Index of the slot playing (or showing) the current clip. */
   active: 0 | 1;
+  /**
+   * During a transition after its cut: the idle slot is the outgoing clip, still playing until
+   * this sequence frame (null otherwise).
+   */
+  outgoingUntil: number | null;
 }
 
 export interface EngineCallbacks {
@@ -159,6 +186,7 @@ export class PlaybackEngine {
     }
     this.frame = frame;
     for (const player of this.players.values()) {
+      player.outgoingUntil = null;
       const clip = this.clipFor(player, frame);
       const slot = player.slots[player.active];
       if (clip === undefined) {
@@ -167,6 +195,8 @@ export class PlaybackEngine {
       } else {
         this.load(slot, clip, frame, 'centre');
       }
+      // Inside a transition both pictures are needed: put the other clip on the idle slot.
+      this.loadPartner(player, frame);
     }
     this.requestDraw();
   }
@@ -192,7 +222,15 @@ export class PlaybackEngine {
       } else {
         slot.clipId = null;
       }
-      this.prepareNext(player, fromFrame);
+      // Starting after a transition's cut: the outgoing clip plays on beside it until the end.
+      const partner = this.loadPartner(player, fromFrame);
+      if (partner !== null && partner.role === 'outgoing') {
+        const idle = player.slots[other(player.active)];
+        starts.push(idle.element.play().catch(() => undefined));
+        player.outgoingUntil = partner.until;
+      } else {
+        this.prepareNext(player, fromFrame);
+      }
     }
     this.calibrated = false;
     // Start the clock when the elements are actually running (play() takes a moment), so
@@ -248,6 +286,7 @@ export class PlaybackEngine {
           track,
           slots: [this.createSlot(track), this.createSlot(track)],
           active: 0,
+          outgoingUntil: null,
         });
       } else {
         this.players.set(track.id, { ...existing, track });
@@ -260,6 +299,28 @@ export class PlaybackEngine {
   }
 
   /** Pictures are silent; sound comes from the active slot of an unmuted audio track. */
+  /** Crossfades: both sides audible, at equal-power levels, while a crossfade plays. */
+  private mixSound(player: TrackPlayer, frame: number): void {
+    if (player.track.kind !== 'audio' || this.sequence === null) {
+      return;
+    }
+    const transition = transitionAt(this.sequence, player.track.id, frame);
+    if (transition === null) {
+      for (const slot of player.slots) {
+        slot.element.volume = 1;
+      }
+      this.applyMute(player);
+      return;
+    }
+    const gains = crossfadeGains(transition.progress);
+    for (const slot of player.slots) {
+      const outgoing = slot.clipId === transition.outgoing.id;
+      const incoming = slot.clipId === transition.incoming.id;
+      slot.element.muted = player.track.muted || (!outgoing && !incoming);
+      slot.element.volume = outgoing ? gains.from : incoming ? gains.to : 0;
+    }
+  }
+
   private applyMute(player: TrackPlayer): void {
     player.slots.forEach((slot, index) => {
       slot.element.muted =
@@ -289,6 +350,63 @@ export class PlaybackEngine {
     slot.element.removeAttribute('src');
     slot.element.load();
     slot.element.remove();
+  }
+
+  /**
+   * How early a clip's slot starts running before its cut: enough to settle, and for a
+   * transition, the half of it that plays before the cut.
+   */
+  private leadSeconds(clip: Clip): number {
+    const rate = this.sequence?.sequence.frameRate;
+    if (clip.transition === undefined || rate === undefined) {
+      return LEAD_SECONDS;
+    }
+    return Math.max(
+      LEAD_SECONDS,
+      framesToSeconds(toFrames(framesBeforeCut(clip.transition)), rate) + 0.25,
+    );
+  }
+
+  /**
+   * Inside a transition, loads the other clip (outgoing or incoming) on the idle slot at the
+   * matching moment of its media — beyond its out point or before its in point.
+   */
+  private loadPartner(
+    player: TrackPlayer,
+    frame: number,
+  ): { readonly role: 'outgoing' | 'incoming'; readonly until: number } | null {
+    const sequence = this.sequence;
+    if (sequence === null) {
+      return null;
+    }
+    const active = transitionAt(sequence, player.track.id, frame);
+    if (active === null) {
+      return null;
+    }
+    const current = player.slots[player.active];
+    const role = current.clipId === active.incoming.id ? 'outgoing' : 'incoming';
+    const partner = role === 'outgoing' ? active.outgoing : active.incoming;
+    const facts = this.facts.get(partner.mediaId);
+    const url = this.urlFor(partner);
+    const window = transitionWindow(active.incoming);
+    if (this.isStill(partner) || facts === undefined || url === null || window === null) {
+      return null;
+    }
+    const idle = player.slots[other(player.active)];
+    if (idle.url !== url) {
+      idle.element.src = url;
+      idle.url = url;
+    }
+    idle.clipId = partner.id;
+    idle.running = false;
+    idle.element.playbackRate = 1;
+    const rate = sequence.sequence.frameRate;
+    idle.element.currentTime = Math.max(
+      0,
+      framesToSeconds(partner.sourceIn, facts.rate) +
+        ((frame - partner.start + 0.5) * rate.den) / rate.num,
+    );
+    return { role, until: window.end };
   }
 
   private clipFor(player: TrackPlayer, frame: number): Clip | undefined {
@@ -385,7 +503,7 @@ export class PlaybackEngine {
     const facts = this.facts.get(next.mediaId);
     if (facts !== undefined && idle.clipId === next.id) {
       const inPoint = framesToSeconds(next.sourceIn, facts.rate);
-      idle.element.currentTime = Math.max(0, inPoint - LEAD_SECONDS);
+      idle.element.currentTime = Math.max(0, inPoint - this.leadSeconds(next));
     }
   }
 
@@ -404,7 +522,7 @@ export class PlaybackEngine {
     const inPoint = framesToSeconds(next.sourceIn, facts.rate);
     const expected = inPoint - untilCut;
     if (!idle.running) {
-      if (untilCut <= Math.min(LEAD_SECONDS, inPoint) && untilCut > 0) {
+      if (untilCut <= Math.min(this.leadSeconds(next), inPoint) && untilCut > 0) {
         idle.running = true;
         void idle.element.play().catch(() => undefined);
       }
@@ -470,6 +588,7 @@ export class PlaybackEngine {
     }
     for (const player of this.players.values()) {
       this.advance(player, frame, now, checkDrift);
+      this.mixSound(player, frame);
     }
     // Never step backwards (calibration can move the clock back a few frames).
     if (frame > this.frame) {
@@ -492,9 +611,15 @@ export class PlaybackEngine {
           void idle.element.play().catch(() => undefined);
         }
         idle.running = false;
-        active.element.pause();
+        const transition = clip.transition;
         player.active = other(player.active);
         this.applyMute(player);
+        if (transition !== undefined) {
+          // The outgoing clip plays on through the second half of the transition.
+          player.outgoingUntil = clip.start + transition.duration - framesBeforeCut(transition);
+          return;
+        }
+        active.element.pause();
       } else {
         active.element.pause();
         if (clip === undefined) {
@@ -504,6 +629,15 @@ export class PlaybackEngine {
           void active.element.play().catch(() => undefined);
         }
       }
+      this.prepareNext(player, frame);
+      return;
+    }
+    if (player.outgoingUntil !== null) {
+      if (frame < player.outgoingUntil) {
+        return; // the idle slot is still the outgoing side of a transition
+      }
+      player.outgoingUntil = null;
+      player.slots[other(player.active)].element.pause();
       this.prepareNext(player, frame);
       return;
     }
@@ -591,42 +725,30 @@ export class PlaybackEngine {
     if (sequence === null || context === null) {
       return;
     }
-    const layers: Layer[] = [];
+    const entries: Entry[] = [];
     let waiting = false;
+    const frame = this.currentFrame;
     for (const track of visibleVideoTracks(sequence).reverse()) {
-      const still = clipAt(clipsOnTrack(sequence, track.id), this.currentFrame);
-      if (still !== undefined && this.isStill(still)) {
-        const image = this.stillImage(still.mediaId);
-        if (image === null) {
-          waiting = true;
-        } else {
-          layers.push({
-            source: image,
-            width: image.naturalWidth,
-            height: image.naturalHeight,
-            clip: still,
-          });
-        }
+      const player = this.players.get(track.id);
+      const transition = transitionAt(sequence, track.id, frame);
+      if (transition !== null) {
+        const from = this.layerFor(player, transition.outgoing);
+        const to = this.layerFor(player, transition.incoming);
+        waiting ||= from === 'waiting' || to === 'waiting';
+        entries.push({
+          kind: 'transition',
+          from: from === 'waiting' ? null : from,
+          to: to === 'waiting' ? null : to,
+          mix: transitionMix(transition.kind, transition.progress),
+        });
         continue;
       }
-      const player = this.players.get(track.id);
-      const slot = player?.slots[player.active];
-      if (
-        slot?.clipId !== null &&
-        slot?.clipId !== undefined &&
-        slot.element instanceof HTMLVideoElement
-      ) {
-        const clipId = slot.clipId;
-        const video = slot.element;
-        if (video.readyState < 2 || video.videoWidth === 0) {
-          waiting = true;
-        }
-        layers.push({
-          source: video,
-          width: video.videoWidth,
-          height: video.videoHeight,
-          clip: sequence.clips.find((candidate) => candidate.id === clipId),
-        });
+      const clip = clipAt(clipsOnTrack(sequence, track.id), frame);
+      const layer = clip === undefined ? null : this.layerFor(player, clip);
+      if (layer === 'waiting') {
+        waiting = true;
+      } else if (layer !== null) {
+        entries.push({ kind: 'layer', layer });
       }
     }
     if (waiting) {
@@ -647,13 +769,13 @@ export class PlaybackEngine {
     context.fillRect(0, 0, width, height);
     const split = this.compareSplit;
     if (split === null) {
-      this.composite(context, box, layers, true, null);
+      this.composite(context, box, entries, true, null);
       return;
     }
     // Before/after: the ungraded composite on the left of the divider, the graded one on the right.
     const divider = box.left + box.width * split;
-    this.composite(context, box, layers, false, { left: box.left, right: divider });
-    this.composite(context, box, layers, true, { left: divider, right: box.left + box.width });
+    this.composite(context, box, entries, false, { left: box.left, right: divider });
+    this.composite(context, box, entries, true, { left: divider, right: box.left + box.width });
     context.fillStyle = 'rgba(255,255,255,0.9)';
     context.fillRect(Math.round(divider) - 1, box.top, 2, box.height);
     context.font = '12px system-ui, sans-serif';
@@ -685,7 +807,7 @@ export class PlaybackEngine {
       readonly width: number;
       readonly height: number;
     },
-    layers: readonly Layer[],
+    entries: readonly Entry[],
     graded: boolean,
     span: { readonly left: number; readonly right: number } | null,
   ): void {
@@ -697,34 +819,114 @@ export class PlaybackEngine {
     context.clip();
     context.fillStyle = '#000';
     context.fillRect(box.left, box.top, box.width, box.height);
-    for (const { source, width, height, clip } of layers) {
-      const clipId = clip?.id ?? '';
-      const transform =
-        this.previewTransform !== null && this.previewTransform.clipId === clipId
-          ? this.previewTransform.transform
-          : clip?.transform;
-      const colour =
-        this.previewColour !== null && this.previewColour.clipId === clipId
-          ? this.previewColour.colour
-          : clip?.colour;
-      const opacity =
-        this.previewOpacity !== null && this.previewOpacity.clipId === clipId
-          ? this.previewOpacity.opacity
-          : (clip?.opacity ?? 1);
-      // Placed by the clip's transform (the same maths export uses); overhang is cropped.
-      const rect = placement(
-        { width, height },
-        { width: box.width, height: box.height },
-        transform,
-      );
-      const picture =
-        !graded || colour === undefined || isNeutral(colour)
-          ? source
-          : this.graded(source, { width, height }, colour, rect);
-      context.globalAlpha = opacity;
-      context.drawImage(picture, box.left + rect.left, box.top + rect.top, rect.width, rect.height);
+    for (const entry of entries) {
+      if (entry.kind === 'layer') {
+        this.drawLayer(context, box, entry.layer, graded, PLAIN);
+        continue;
+      }
+      const { from, to, mix } = entry;
+      if (mix.from !== null && from !== null) {
+        this.drawLayer(context, box, from, graded, mix.from);
+      }
+      if (mix.to !== null && to !== null) {
+        if (mix.blocks === null) {
+          this.drawLayer(context, box, to, graded, mix.to);
+        } else {
+          // Block reveal: the incoming picture only inside the blocks revealed so far.
+          context.save();
+          context.beginPath();
+          const blockWidth = box.width / BLOCK_COLUMNS;
+          const blockHeight = box.height / BLOCK_ROWS;
+          for (const block of mix.blocks) {
+            context.rect(
+              box.left + (block % BLOCK_COLUMNS) * blockWidth,
+              box.top + Math.floor(block / BLOCK_COLUMNS) * blockHeight,
+              blockWidth + 0.5,
+              blockHeight + 0.5,
+            );
+          }
+          context.clip();
+          this.drawLayer(context, box, to, graded, mix.to);
+          context.restore();
+        }
+      }
+      if (mix.overlay !== null && mix.overlay.alpha > 0) {
+        context.globalAlpha = mix.overlay.alpha;
+        context.fillStyle = mix.overlay.colour;
+        context.fillRect(box.left, box.top, box.width, box.height);
+      }
     }
     context.restore();
+  }
+
+  /** One picture: placed by its transform, graded, at its opacity (and a transition's mix). */
+  private drawLayer(
+    context: CanvasRenderingContext2D,
+    box: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    },
+    { source, width, height, clip }: Layer,
+    graded: boolean,
+    draw: SideDraw,
+  ): void {
+    const clipId = clip?.id ?? '';
+    const transform =
+      this.previewTransform !== null && this.previewTransform.clipId === clipId
+        ? this.previewTransform.transform
+        : clip?.transform;
+    const colour =
+      this.previewColour !== null && this.previewColour.clipId === clipId
+        ? this.previewColour.colour
+        : clip?.colour;
+    const opacity =
+      this.previewOpacity !== null && this.previewOpacity.clipId === clipId
+        ? this.previewOpacity.opacity
+        : (clip?.opacity ?? 1);
+    // Placed by the clip's transform (the same maths export uses); overhang is cropped.
+    const rect = placement({ width, height }, { width: box.width, height: box.height }, transform);
+    const picture =
+      !graded || colour === undefined || isNeutral(colour)
+        ? source
+        : this.graded(source, { width, height }, colour, rect);
+    const centreX = box.width / 2;
+    const centreY = box.height / 2;
+    const at = (scale: number, alpha: number): void => {
+      context.globalAlpha = alpha;
+      context.drawImage(
+        picture,
+        box.left + centreX + (rect.left - centreX) * scale,
+        box.top + centreY + (rect.top - centreY) * scale,
+        rect.width * scale,
+        rect.height * scale,
+      );
+    };
+    at(draw.scale, opacity * draw.alpha);
+    // Zoom blur: fainter, larger copies trailing the zoom.
+    for (const step of draw.blur > 0 ? [1, 2] : []) {
+      at(draw.scale * (1 + 0.05 * step * draw.blur), opacity * draw.alpha * 0.3 * draw.blur);
+    }
+  }
+
+  /** What a clip shows on a track right now: its picture, 'waiting' while loading, or null. */
+  private layerFor(player: TrackPlayer | undefined, clip: Clip): Layer | 'waiting' | null {
+    if (this.isStill(clip)) {
+      const image = this.stillImage(clip.mediaId);
+      return image === null
+        ? 'waiting'
+        : { source: image, width: image.naturalWidth, height: image.naturalHeight, clip };
+    }
+    const slot = player?.slots.find((candidate) => candidate.clipId === clip.id);
+    if (slot === undefined || !(slot.element instanceof HTMLVideoElement)) {
+      return null;
+    }
+    const video = slot.element;
+    if (video.readyState < 2 || video.videoWidth === 0) {
+      return 'waiting';
+    }
+    return { source: video, width: video.videoWidth, height: video.videoHeight, clip };
   }
 
   /** Before/after split at a fraction of the frame width (0–1), or null to turn it off. */

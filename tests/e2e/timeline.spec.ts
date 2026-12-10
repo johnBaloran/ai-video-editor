@@ -762,3 +762,77 @@ test('still images: a transparent PNG placed over video for 5 seconds', async ()
   expect(r).toBeLessThan(230);
   await app.close();
 });
+
+test('transitions: dip to white on a cut, carried to the linked sound, undoable', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Transitions'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
+  // Split at 1 s: two butted halves with footage either side of the cut (handles).
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 61, y: 10 } });
+  await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:01:00');
+  await timeline.getByRole('button', { name: 'Split at playhead' }).click();
+  await expect(timeline.getByTestId('timeline-clip')).toHaveCount(4);
+
+  // The first half has nothing before it, so it can't take a transition.
+  const halves = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await halves.first().click();
+  const inspector = page.getByTestId('clip-inspector');
+  const section = inspector.getByRole('region', { name: 'Transition' });
+  await expect(section).toContainText('Butt another clip right before this one');
+
+  await halves.nth(1).click();
+  await section.getByRole('combobox', { name: 'Transition style' }).selectOption('dipWhite');
+  await section.getByLabel('Transition length in frames').fill('30');
+  await section.getByLabel('Transition length in frames').press('Enter');
+  // One marker on the picture cut, one on the sound (a matching crossfade).
+  await expect(timeline.getByTestId('transition-marker')).toHaveCount(2);
+  await expect(timeline.getByTestId('transition-marker').first()).toHaveAttribute(
+    'title',
+    /30 frames/,
+  );
+
+  // At the cut the picture is almost entirely white.
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  const brightness = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+      const boxHeight = (boxWidth * 9) / 16;
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round((element.width - boxWidth) / 2 + boxWidth * 0.1),
+          Math.round((element.height - boxHeight) / 2 + boxHeight * 0.1),
+          Math.round(boxWidth * 0.8),
+          Math.round(boxHeight * 0.8),
+        ).data;
+      let sum = 0;
+      let n = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 16) {
+        sum += ((data?.[index] ?? 0) + (data?.[index + 1] ?? 0) + (data?.[index + 2] ?? 0)) / 3;
+        n++;
+      }
+      return sum / Math.max(1, n);
+    });
+  await expect.poll(brightness, { timeout: 15_000 }).toBeGreaterThan(235);
+
+  // Undo takes both transitions away (one edit), and the cut is a plain cut again.
+  await sendMenuAction(app, 'edit.undo');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(timeline.getByTestId('transition-marker')).toHaveCount(0);
+  await expect.poll(brightness).toBeLessThan(200);
+  await app.close();
+});

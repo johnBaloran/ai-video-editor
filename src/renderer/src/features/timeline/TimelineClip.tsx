@@ -4,6 +4,8 @@ import type { PointerEvent, ReactElement } from 'react';
 import { mediaUrl } from '../../../../shared/media-urls';
 import { displaySize, FILMSTRIP_FRAMES } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
+import { framesBeforeCut } from '../../../../shared/timeline/transitions';
+import { TRANSITION_NAMES } from './transition-names';
 import type { Clip, TrackKind } from '../../../../shared/model/timeline';
 import type { Rational } from '../../../../shared/time';
 import { PEAKS_PER_SECOND, usePeaks } from '../../lib/peaks';
@@ -201,58 +203,77 @@ export function TimelineClip(props: TimelineClipProps): ReactElement {
   const name = item?.fileName ?? 'Missing media';
   const handles = !locked && width > HANDLE_WIDTH * 3;
 
-  return (
-    <div
-      role="button"
-      aria-label={`${kind === 'video' ? 'Video' : 'Audio'} clip ${name}`}
-      aria-pressed={selected}
-      data-testid="timeline-clip"
-      className={`absolute top-0.5 overflow-hidden rounded-sm border ${tone} ${ring} ${missing ? 'bg-red-950/80' : ''} ${locked ? 'opacity-60' : ''}`}
-      style={{ left, width, height: props.laneHeight - 4 }}
-      onPointerDown={(event) => {
-        onPointerDown(event, clip, 'body');
-      }}
-    >
+  const transition = clip.transition;
+  const marker =
+    transition === undefined ? null : (
+      // Centred on the cut: the frames of the transition before and after it.
       <div
-        className="pointer-events-none truncate px-1.5 text-[10px] leading-[15px] text-neutral-100"
-        style={{ height: LABEL_HEIGHT }}
+        data-testid="transition-marker"
+        title={`${TRANSITION_NAMES[transition.kind]} · ${String(transition.duration)} frames`}
+        className="pointer-events-none absolute top-0.5 z-10 rounded-sm border border-white/70 bg-gradient-to-r from-black/50 to-white/40"
+        style={{
+          left: left - framesBeforeCut(transition) * pxPerFrame,
+          width: Math.max(4, transition.duration * pxPerFrame),
+          height: LABEL_HEIGHT,
+        }}
+      />
+    );
+
+  return (
+    <>
+      {marker}
+      <div
+        role="button"
+        aria-label={`${kind === 'video' ? 'Video' : 'Audio'} clip ${name}`}
+        aria-pressed={selected}
+        data-testid="timeline-clip"
+        className={`absolute top-0.5 overflow-hidden rounded-sm border ${tone} ${ring} ${missing ? 'bg-red-950/80' : ''} ${locked ? 'opacity-60' : ''}`}
+        style={{ left, width, height: props.laneHeight - 4 }}
+        onPointerDown={(event) => {
+          onPointerDown(event, clip, 'body');
+        }}
       >
-        {clip.linkId !== null ? '⛓ ' : ''}
-        {name}
+        <div
+          className="pointer-events-none truncate px-1.5 text-[10px] leading-[15px] text-neutral-100"
+          style={{ height: LABEL_HEIGHT }}
+        >
+          {clip.linkId !== null ? '⛓ ' : ''}
+          {name}
+        </div>
+        {item !== undefined && kind === 'video' && item.kind === 'image' ? (
+          <StillStrip item={item} height={props.laneHeight - LABEL_HEIGHT - 4} />
+        ) : null}
+        {item !== undefined && kind === 'video' && item.kind !== 'image' ? (
+          <Filmstrip {...props} item={item} left={left} width={width} />
+        ) : null}
+        {item !== undefined && kind === 'audio' ? (
+          <Waveform {...props} item={item} left={left} width={width} />
+        ) : null}
+        {handles ? (
+          <>
+            <div
+              aria-label="Trim start"
+              title="Drag to trim the start · hold ⌥ to ripple"
+              className="absolute top-0 left-0 h-full cursor-ew-resize hover:bg-amber-300/40"
+              style={{ width: HANDLE_WIDTH }}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPointerDown(event, clip, 'start');
+              }}
+            />
+            <div
+              aria-label="Trim end"
+              title="Drag to trim the end · hold ⌥ to ripple"
+              className="absolute top-0 right-0 h-full cursor-ew-resize hover:bg-amber-300/40"
+              style={{ width: HANDLE_WIDTH }}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPointerDown(event, clip, 'end');
+              }}
+            />
+          </>
+        ) : null}
       </div>
-      {item !== undefined && kind === 'video' && item.kind === 'image' ? (
-        <StillStrip item={item} height={props.laneHeight - LABEL_HEIGHT - 4} />
-      ) : null}
-      {item !== undefined && kind === 'video' && item.kind !== 'image' ? (
-        <Filmstrip {...props} item={item} left={left} width={width} />
-      ) : null}
-      {item !== undefined && kind === 'audio' ? (
-        <Waveform {...props} item={item} left={left} width={width} />
-      ) : null}
-      {handles ? (
-        <>
-          <div
-            aria-label="Trim start"
-            title="Drag to trim the start · hold ⌥ to ripple"
-            className="absolute top-0 left-0 h-full cursor-ew-resize hover:bg-amber-300/40"
-            style={{ width: HANDLE_WIDTH }}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              onPointerDown(event, clip, 'start');
-            }}
-          />
-          <div
-            aria-label="Trim end"
-            title="Drag to trim the end · hold ⌥ to ripple"
-            className="absolute top-0 right-0 h-full cursor-ew-resize hover:bg-amber-300/40"
-            style={{ width: HANDLE_WIDTH }}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              onPointerDown(event, clip, 'end');
-            }}
-          />
-        </>
-      ) : null}
-    </div>
+    </>
   );
 }

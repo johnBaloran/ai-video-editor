@@ -262,6 +262,43 @@ describe('timeline in a project', () => {
     expect(only().clips.find((clip) => clip.id === video.id)).toEqual(video);
   });
 
+  it('stores a transition through the edit engine and undoes it', async () => {
+    await projectWithMedia();
+    unwrap(await service.applyEdit(addClip(0, 100), 'user'));
+    const video = only().clips.find((clip) => clip.trackId === trackId('V1'));
+    if (video === undefined) {
+      throw new Error('no video clip');
+    }
+    unwrap(
+      await service.applyEdit(
+        {
+          type: 'timeline.split',
+          sequenceId: only().sequence.id,
+          at: 20,
+          clipIds: [video.id],
+          newIds: [fresh(200), fresh(201), fresh(202)],
+        },
+        'user',
+      ),
+    );
+    const right = only().clips.find((clip) => clip.trackId === trackId('V1') && clip.start === 20);
+    const result = unwrap(
+      await service.applyEdit(
+        {
+          type: 'clip.transition',
+          sequenceId: only().sequence.id,
+          items: [{ clipId: right?.id, transition: { kind: 'dipWhite', duration: 15 } }],
+        },
+        'user',
+      ),
+    );
+    expect(result.history.undoLabel).toBe('Transition');
+    const stored = only().clips.find((clip) => clip.id === right?.id);
+    expect(stored?.transition).toEqual({ kind: 'dipWhite', duration: 15 });
+    unwrap(await service.undo());
+    expect(only().clips.find((clip) => clip.id === right?.id)?.transition).toBeUndefined();
+  });
+
   it('rejects invalid edits without recording history', async () => {
     await projectWithMedia();
     unwrap(await service.applyEdit(addClip(0, 100), 'user'));

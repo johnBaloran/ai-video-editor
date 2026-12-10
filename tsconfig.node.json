@@ -14,6 +14,7 @@
     "src/renderer/src/features/timeline/edits.ts",
     "src/renderer/src/features/timeline/keymap.ts",
     "src/renderer/src/features/program/schedule.ts",
+    "src/renderer/src/features/program/transition-mix.ts",
     "src/renderer/src/features/compare/sync.ts",
     "tests/unit/**/*",
     "tests/integration/**/*",

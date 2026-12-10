@@ -210,6 +210,7 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'clip.transform': 'Transform',
   'clip.colour': 'Colour',
   'clip.opacity': 'Opacity',
+  'clip.transition': 'Transition',
   'timeline.move': 'Move Clips',
   'timeline.trim': 'Trim',
   'timeline.split': 'Split',

@@ -7,6 +7,7 @@
  * holding a clip linked to one that shifts, so linked picture and sound never drift apart.
  * Other tracks stay put.
  */
+import { transitionProblem, withoutBrokenTransitions, withoutTransition } from './transitions';
 import { isNeutral } from '../colour/grade';
 import { toFrames } from '../brand';
 import type { TimelineCommand, TimelineCommandOf } from '../commands/timeline-commands';
@@ -113,7 +114,12 @@ function splitClip(
   rightLinkId: string | null,
 ): [Clip, Clip] {
   const left: Clip = { ...clip, duration: toFrames(at - clip.start) };
-  const right = trimHead(context, { ...clip, id: rightId, linkId: rightLinkId }, at);
+  // The right half starts at a fresh cut inside the clip: it has no transition into it.
+  const right = trimHead(
+    context,
+    { ...withoutTransition(clip), id: rightId, linkId: rightLinkId },
+    at,
+  );
   return [left, right];
 }
 
@@ -151,7 +157,11 @@ function clearRange(
     const coversEnd = clipEnd(clip) > to;
     if (coversStart && coversEnd) {
       // The right-hand piece is a new, unlinked clip (its partners weren't cut).
-      const right = trimHead(context, { ...clip, id: pool.take(), linkId: null }, to);
+      const right = trimHead(
+        context,
+        { ...withoutTransition(clip), id: pool.take(), linkId: null },
+        to,
+      );
       return [{ ...clip, duration: toFrames(from - clip.start) }, right];
     }
     if (coversStart) {
@@ -377,6 +387,7 @@ function withLook(
     ...(look.transform === undefined ? {} : { transform: look.transform }),
     ...(look.colour === undefined ? {} : { colour: look.colour }),
     ...(look.opacity === undefined ? {} : { opacity: look.opacity }),
+    ...(clip.transition === undefined ? {} : { transition: clip.transition }),
   };
 }
 
@@ -393,6 +404,28 @@ function transformClips(context: Context, command: TimelineCommandOf<'clip.trans
         })
       : clip,
   );
+}
+
+function setTransitions(context: Context, command: TimelineCommandOf<'clip.transition'>): Clip[] {
+  requireClips(
+    context,
+    command.items.map((item) => item.clipId),
+  );
+  const wanted = new Map(command.items.map((item) => [item.clipId, item.transition]));
+  return context.state.clips.map((clip) => {
+    if (!wanted.has(clip.id)) {
+      return clip;
+    }
+    const transition = wanted.get(clip.id) ?? null;
+    if (transition === null) {
+      return withoutTransition(clip);
+    }
+    const problem = transitionProblem(context.state, clip, transition, context.media);
+    if (problem !== null) {
+      throw new TimelineEditError(problem);
+    }
+    return { ...clip, transition };
+  });
 }
 
 function fadeClips(context: Context, command: TimelineCommandOf<'clip.opacity'>): Clip[] {
@@ -731,6 +764,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, gradeClips(context, command));
     case 'clip.opacity':
       return withClips(state, fadeClips(context, command));
+    case 'clip.transition':
+      return withClips(state, setTransitions(context, command));
     case 'timeline.move':
       return withClips(state, moveClips(context, command, pool(command.newIds)));
     case 'timeline.trim':
@@ -802,7 +837,11 @@ export function applyTimelineCommand(
   media: MediaLookup,
 ): Result<SequenceTimeline> {
   try {
-    const after = run({ state, media }, command);
+    // Edits that move or trim clips drop transitions that can no longer play (a restore puts
+    // back an exact earlier state, which the checks below verify instead).
+    const edited = run({ state, media }, command);
+    const after =
+      command.type === 'timeline.restore' ? edited : withoutBrokenTransitions(edited, media);
     checkLocks(state, after);
     const valid = checkTimeline(after, media);
     return valid.ok ? ok(after) : valid;

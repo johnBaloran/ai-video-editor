@@ -246,6 +246,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX media_content_hash ON media (content_hash);
     `,
   },
+  {
+    version: 13,
+    name: 'transitions',
+    sql: `
+      -- The transition into a clip from the one before it; NULL = a plain cut.
+      ALTER TABLE clips ADD COLUMN transition_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */
