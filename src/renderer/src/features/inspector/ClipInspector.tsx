@@ -10,6 +10,7 @@ import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
 import { AudioControls } from './AudioControls';
 import { EffectsControls } from './EffectsControls';
+import { LookMatch } from './LookMatch';
 import { SpeedControls } from './SpeedControls';
 import { TransitionControls } from './TransitionControls';
 import { sourceUnits } from '../../../../shared/timeline/speed';
@@ -194,6 +195,7 @@ function ClipDetails({
       {actions}
       {transform}
       {colour}
+      {track?.kind === 'video' ? <LookMatch sequence={sequence} clip={clip} media={media} /> : null}
       <TransitionControls sequence={sequence} clip={clip} lookup={libraryLookup(media)} />
       <SpeedControls sequence={sequence} clip={clip} />
       {track?.kind === 'video' ? (

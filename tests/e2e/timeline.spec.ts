@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import {
   launchApp,
   makeCard,
+  makeReel,
   makeRotatedClip,
   makeSticker,
   makeTempDir,
@@ -543,7 +544,7 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   // A starting look, saved as a preset, then reapplied from the menu after a reset.
   const temperature = colour.getByRole('slider', { name: 'Temperature' });
   await colour.getByRole('combobox', { name: 'Look' }).selectOption({ label: 'Warm cinematic' });
-  await expect(temperature).toHaveValue('18');
+  await expect(temperature).toHaveValue('10');
   await expect.poll(warmth).toBeGreaterThan(before + 0.5);
   await colour.getByRole('button', { name: 'Save as preset…' }).click();
   await colour.getByLabel('Preset name').fill('Forest walk');
@@ -552,7 +553,7 @@ test('colour: grade a clip live, undo it; a rotated clip keeps its orientation w
   await colour.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(temperature).toHaveValue('0');
   await colour.getByRole('combobox', { name: 'Look' }).selectOption({ label: 'Forest walk' });
-  await expect(temperature).toHaveValue('18');
+  await expect(temperature).toHaveValue('10');
   await colour.getByText('Manage presets').click();
   await colour.getByRole('button', { name: 'Delete preset Forest walk' }).click();
   await expect(colour.getByRole('option', { name: 'Forest walk' })).toHaveCount(0);
@@ -1191,5 +1192,67 @@ test('LUTs: import a .cube into the project and apply it to a clip at a strength
       return Math.abs((b ?? 0) - (r ?? 0));
     })
     .toBeLessThan(60);
+  await app.close();
+});
+
+test('look match: a clip graded towards a reference shot, as one undoable edit', async () => {
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const reel = join(makeTempDir('ave-e2e-reel-'), 'style-reel.mp4');
+  makeReel(reel); // shots: red, test pattern, blue, white
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Match'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  await stubOpenDialog(app, [reel]);
+  await sendMenuAction(app, 'media.importReference');
+
+  const timeline = page.getByTestId('timeline');
+  await waitForBackgroundTasks(page);
+  await page
+    .getByRole('option', { name: 'DJI_0001.MP4' })
+    .dragTo(timeline.getByTestId('lane-V1'), { targetPosition: { x: 4, y: 20 } });
+  const video = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await expect(video).toBeVisible();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('program-viewer').getByRole('button', { name: 'Go to start' }).click();
+  const canvas = page.getByTestId('program-canvas');
+  const redness = (): Promise<number> =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round(element.width * 0.3),
+          Math.round(element.height * 0.3),
+          Math.round(element.width * 0.4),
+          Math.round(element.height * 0.4),
+        ).data;
+      let sum = 0;
+      let n = 0;
+      for (let index = 0; index < (data?.length ?? 0); index += 16) {
+        sum += (data?.[index] ?? 0) - ((data?.[index + 1] ?? 0) + (data?.[index + 2] ?? 0)) / 2;
+        n++;
+      }
+      return sum / Math.max(1, n);
+    });
+  await expect.poll(redness, { timeout: 15_000 }).not.toBe(0);
+  const before = await redness();
+
+  await video.click();
+  const matcher = page
+    .getByTestId('clip-inspector')
+    .getByRole('combobox', { name: 'Match a reference' });
+  await expect(matcher.locator('option', { hasText: 'Shot 1' })).toHaveCount(1, {
+    timeout: 30_000,
+  });
+  await matcher.selectOption({ label: 'Shot 1' });
+  await expect(page.getByText(/Matched the look of style-reel\.mp4, shot 1/)).toBeVisible();
+  await expect.poll(redness).toBeGreaterThan(before + 8);
+  await sendMenuAction(app, 'edit.undo');
+  await expect.poll(async () => Math.abs((await redness()) - before)).toBeLessThan(2);
   await app.close();
 });

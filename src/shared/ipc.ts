@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { ColourParamsSchema } from './colour/grade';
 import { GradePresetSchema, PresetNameSchema } from './colour/looks';
+import { LookStatsSchema } from './colour/look-match';
 import { LutInfoSchema } from './colour/luts';
 
 import { UserEditCommandSchema } from './commands/edit-command';
@@ -134,6 +135,17 @@ export const INVOKE_CHANNELS = {
   'luts:data': channel(
     z.object({ id: z.uuid() }).readonly(),
     z.object({ size: z.number().int(), values: z.array(z.number()).readonly() }).readonly(),
+  ),
+  /** The average look of part of a clip's picture (for matching a reference's look). */
+  'colour:measure': channel(
+    z
+      .object({
+        mediaId: z.uuid(),
+        fromSeconds: z.number().min(0).max(86_400),
+        durationSeconds: z.number().positive().max(600),
+      })
+      .readonly(),
+    LookStatsSchema,
   ),
   /** Saved grades, available in every project. */
   'grades:list': channel(Empty, z.array(GradePresetSchema).readonly()),

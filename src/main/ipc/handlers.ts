@@ -277,6 +277,8 @@ export function createInvokeHandlers({
       const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
       return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;
     },
+    'colour:measure': (request) =>
+      media.measureLook(request.mediaId, request.fromSeconds, request.durationSeconds),
     'luts:import': async (_request, event) => {
       const target = projects.currentTarget();
       if (target === null) {

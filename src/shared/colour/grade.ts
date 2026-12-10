@@ -165,7 +165,7 @@ function basicGrade(params: ColourParams, [r0, g0, b0]: Rgb): Rgb {
   // Exposure and white balance, in linear light. The balance gains are normalised so a grey
   // keeps its brightness while its colour shifts.
   const gain = Math.pow(2, params.exposure);
-  const warm = (params.temperature / 100) * 0.25;
+  const warm = (params.temperature / 100) * 0.45;
   const magenta = (params.tint / 100) * 0.2;
   const balance: Rgb = [1 + warm, 1 - magenta, 1 - warm];
   const norm = luma(...balance);

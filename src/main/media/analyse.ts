@@ -170,7 +170,7 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 const round = (value: number, places = 3): number => Number(value.toFixed(places));
 
 /** Average 8-bit limited-range BT.709 YUV → display RGB (0–1). */
-function yuvToRgb(y: number, u: number, v: number): { r: number; g: number; b: number } {
+export function yuvToRgb(y: number, u: number, v: number): { r: number; g: number; b: number } {
   const luma = (y - 16) / 219;
   const cb = (u - 128) / 224;
   const cr = (v - 128) / 224;
@@ -343,5 +343,46 @@ function audioSummary(
     loudnessLufs: loudness === null || loudness <= -69.9 ? null : Number(loudness.toFixed(1)),
     silences: silences.filter((s) => s.end > s.start),
     audibleRatio: Number(clamp01(1 - silent / Math.max(1, durationFrames)).toFixed(3)),
+  };
+}
+
+/** A quick look measurement of part of a clip: a few frames a second is plenty for averages. */
+export function lookArgs(source: string, fromSeconds: number, durationSeconds: number): string[] {
+  return [
+    '-ss',
+    fromSeconds.toFixed(3),
+    '-t',
+    durationSeconds.toFixed(3),
+    '-i',
+    source,
+    '-an',
+    '-vf',
+    `fps=4,scale=-2:${String(ANALYSIS_HEIGHT)},format=yuv420p,signalstats,metadata=mode=print:file=-`,
+    '-f',
+    'null',
+    '-',
+  ];
+}
+
+/** Average brightness, saturation and colour over measured frames. */
+export function summariseLook(records: readonly FrameRecord[]): {
+  brightness: number;
+  saturation: number;
+  colour: { r: number; g: number; b: number };
+} {
+  const average = (key: string, fallback: number): number =>
+    records.length === 0
+      ? fallback
+      : records.reduce((sum, record) => sum + (record.values.get(key) ?? fallback), 0) /
+        records.length;
+  const y = average('lavfi.signalstats.YAVG', 16);
+  return {
+    brightness: round(clamp01((y - 16) / 219)),
+    saturation: round(clamp01(average('lavfi.signalstats.SATAVG', 0) / 128)),
+    colour: yuvToRgb(
+      y,
+      average('lavfi.signalstats.UAVG', 128),
+      average('lavfi.signalstats.VAVG', 128),
+    ),
   };
 }

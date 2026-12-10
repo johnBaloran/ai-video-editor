@@ -102,6 +102,15 @@ describe('reference analysis (real FFmpeg, generated reel)', () => {
     expect(pattern?.motion).toBeGreaterThan(0.05);
   });
 
+  it('measures the look of part of a clip, matching the analysis of the same frames', async () => {
+    // The reel's first shot is solid red (0.8 s); measure just that part.
+    const red = unwrap(await media.measureLook(reel().id, 0, 0.6));
+    expect(red.colour.r).toBeGreaterThan(0.8);
+    expect(red.colour.b).toBeLessThan(0.1);
+    const shot = media.styleProfile(reel().id)?.shots[0];
+    expect(Math.abs(red.colour.r - (shot?.colour.r ?? 0))).toBeLessThan(0.03);
+  });
+
   it('measures each shot’s look', () => {
     const shots = media.styleProfile(reel().id)?.shots ?? [];
     const [red, , blue, white] = shots;

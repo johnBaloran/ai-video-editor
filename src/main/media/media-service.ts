@@ -21,6 +21,7 @@ import { displaySize } from '../../shared/model/media';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { StyleProfileSchema } from '../../shared/model/style-profile';
+import type { LookStats } from '../../shared/colour/look-match';
 import type { StyleProfile } from '../../shared/model/style-profile';
 import type { Rhythm } from '../../shared/model/rhythm';
 import type { AppSettings } from '../../shared/settings';
@@ -61,7 +62,9 @@ import {
   audioAnalysisArgs,
   buildProfile,
   contactSheetArgs,
+  lookArgs,
   MetadataParser,
+  summariseLook,
   VIDEO_KEYS,
   videoAnalysisArgs,
 } from './analyse';
@@ -822,6 +825,34 @@ export class MediaService {
       path,
       contentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
     };
+  }
+
+  /** Measures the average look of part of a clip (for look matching). Reads only. */
+  async measureLook(
+    mediaId: string,
+    fromSeconds: number,
+    durationSeconds: number,
+  ): Promise<Result<LookStats>> {
+    const tools = await this.deps.tools();
+    if (!tools.ok) {
+      return tools;
+    }
+    const target = this.deps.projects.currentTarget();
+    const record = target === null ? undefined : getMediaRecord(target.db, mediaId);
+    if (record?.status !== 'online' || record.info.video === null) {
+      return err(appError('NOT_FOUND', 'That clip’s picture isn’t available to measure'));
+    }
+    const parser = new MetadataParser(VIDEO_KEYS);
+    const measured = await runFfmpegToStream(
+      tools.value.ffmpeg,
+      lookArgs(record.path, fromSeconds, durationSeconds),
+      'Measuring colour',
+      new AbortController().signal,
+      (chunk) => {
+        parser.push(chunk);
+      },
+    );
+    return measured.ok ? ok(summariseLook(parser.finish())) : measured;
   }
 
   /** A reference's measured style profile, once its analysis has finished. */

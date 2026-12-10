@@ -34,6 +34,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 - **Generate a sequence** for your music: the reel's shape (e.g. 9:16), the music starting on its first beat, every slot marked on the beat grid.
 - **Match it closely or loosely:** keep the reel's exact slot pattern, or keep its feel and let it repeat on the bar lines of your song.
 - **Get a shot list** for a shoot: how many shots, how long each is at your song's tempo, and whether to hold the camera steady or move it, measured from how much each reference shot moves. Copy it as text.
+- **Match the look:** a starting grade that brings a clip's colour to the reel's — or to one of its shots — measured and fitted with no AI, then yours to fine-tune.
 - **Fill the slots** by dropping clips in, or automatically from your favourites, then **compare** your cut with the reel side by side, shot by shot. Landscape clips fill a vertical frame automatically.
 
 ### A real editor underneath
