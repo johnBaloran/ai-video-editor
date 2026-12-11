@@ -3,6 +3,10 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import type { Rational } from '../../shared/time';
+import { TranscriptSchema, transcriptNotes } from '../../shared/transcript';
+import type { Transcript } from '../../shared/transcript';
+import { transcribe } from '../transcription/transcribe-job';
 import { shotNotes } from '../../shared/analysis/search';
 import type { FootageNote } from '../../shared/analysis/search';
 import { FootageAnalysisSchema } from '../../shared/analysis/shots';
@@ -112,6 +116,8 @@ export interface MediaServiceDeps {
   readonly segmentFrames: (batch: MaskBatch) => Promise<Result<MaskBatchResult>>;
   /** Footage frame measurements (a worker thread in the app; direct in tests). */
   readonly frameMeter: () => FrameMeter;
+  /** whisper-cli and the speech model, when both are ready. */
+  readonly transcriber: () => Promise<Result<{ whisper: string; model: string; modelId: string }>>;
 }
 
 const PROBE_CONCURRENCY = 4;
@@ -177,6 +183,16 @@ function writeHlgCube(cacheDir: string): string {
     writeFileSync(path, cubeFile(sampleLut(hlgToRec709)));
   }
   return path;
+}
+
+/** Search notes from a finished transcript file (none if it can't be read). */
+function notesFromTranscript(path: string, rate: Rational): FootageNote[] {
+  try {
+    const parsed = TranscriptSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+    return parsed.success ? transcriptNotes(parsed.data, rate) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Search notes from a finished analysis file (none if it can't be read). */
@@ -363,6 +379,37 @@ export class MediaService {
     });
   }
 
+  /** A clip's transcript and a name for exporting it. */
+  transcript(mediaId: string): Result<{ transcript: Transcript; name: string }> {
+    const target = this.deps.projects.currentTarget();
+    const record = target === null ? undefined : getMediaRecord(target.db, mediaId);
+    const row = target === null ? undefined : getDerived(target.db, mediaId, 'transcript');
+    if (target === null || record === undefined || row?.status !== 'ready' || row.file === null) {
+      return err(appError('NOT_FOUND', 'This clip hasn’t been transcribed'));
+    }
+    try {
+      const parsed = TranscriptSchema.safeParse(
+        JSON.parse(readFileSync(join(target.dir, row.file), 'utf8')),
+      );
+      return parsed.success
+        ? ok({ transcript: parsed.data, name: basename(record.fileName, extname(record.fileName)) })
+        : err(appError('INTERNAL', 'The transcript is unreadable — transcribe it again'));
+    } catch {
+      return err(appError('INTERNAL', 'The transcript is unreadable — transcribe it again'));
+    }
+  }
+
+  /** Transcribes speech (again, if done before — corrections are replaced). */
+  transcribe(mediaIds: readonly string[]): Result<void> {
+    const target = this.deps.projects.currentTarget();
+    return this.queueKinds(mediaIds, (record) =>
+      record.info.audio === null ||
+      (target !== null && getDerived(target.db, record.id, 'transcript')?.status === 'pending')
+        ? []
+        : ['transcript'],
+    );
+  }
+
   /** Analyses footage into shots with scores (again, if done before: regenerable). */
   analyseShots(mediaIds: readonly string[]): Result<void> {
     const target = this.deps.projects.currentTarget();
@@ -534,6 +581,7 @@ export class MediaService {
       denoised: 'Reducing noise',
       mask: 'Person masks',
       shots: 'Analysing shots',
+      transcript: 'Transcribing',
     };
     this.deps.jobs.enqueue({
       kind,
@@ -586,14 +634,19 @@ export class MediaService {
     }
     renameSync(partial, output);
     const profile = result.value;
-    // Shot analysis feeds footage search.
-    const notes = kind === 'shots' ? notesFromAnalysis(output) : null;
+    // Shot analysis and transcripts feed footage search.
+    const notes =
+      kind === 'shots'
+        ? notesFromAnalysis(output)
+        : kind === 'transcript'
+          ? notesFromTranscript(output, this.viewerRate(record))
+          : null;
     transaction(after.db, () => {
       if (profile !== null) {
         setStyleProfile(after.db, mediaId, profile);
       }
       if (notes !== null) {
-        replaceNotes(after.db, mediaId, 'shots', notes);
+        replaceNotes(after.db, mediaId, kind === 'transcript' ? 'transcript' : 'shots', notes);
       }
       setDerived(after.db, mediaId, kind, 'ready', relative, null);
     });
@@ -677,6 +730,30 @@ export class MediaService {
             options,
           ),
         );
+      case 'transcript': {
+        if (record.info.audio === null) {
+          return err(appError('UNSUPPORTED', 'This media has no sound to transcribe'));
+        }
+        const speech = await this.deps.transcriber();
+        if (!speech.ok) {
+          return speech;
+        }
+        const transcript = await transcribe({
+          ffmpeg: tools.ffmpeg,
+          whisper: speech.value.whisper,
+          model: speech.value.model,
+          modelId: speech.value.modelId,
+          source: record.path,
+          workDir: join(dirname(dirname(output)), 'cache', 'transcribe', record.id),
+          signal: context.signal,
+          onProgress: options.onProgress,
+        });
+        if (!transcript.ok) {
+          return transcript;
+        }
+        writeFileSync(output, JSON.stringify(transcript.value));
+        return ok(null);
+      }
       case 'shots': {
         const video = record.info.video;
         if (video === null || isStill(record.info)) {
@@ -926,6 +1003,14 @@ export class MediaService {
   // --- serving assets ----------------------------------------------------------------------
 
   /** Maps an `ave-media:` request to a file inside the open project, or null. */
+  /** The frame rate the Source viewer counts a media item's frames in. */
+  private viewerRate(record: MediaRecord): Rational {
+    return (
+      record.info.video?.frameRate ??
+      this.deps.projects.snapshot()?.settings.frameRate ?? { num: 30, den: 1 }
+    );
+  }
+
   resolveAsset(asset: MediaAsset, mediaId: string): ResolvedAsset | null {
     const target = this.deps.projects.currentTarget();
     if (target === null) {

@@ -1,3 +1,4 @@
+import { fakeTranscriber } from '../support/fake-whisper';
 import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { execFileSync } from 'node:child_process';
@@ -64,6 +65,7 @@ beforeAll(async () => {
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
     segmentFrames: redIsPerson,
     frameMeter: directFrameMeter,
+    transcriber: () => Promise.resolve(fakeTranscriber()),
   });
   service = media;
   projectDir = join(temp, 'Styles');

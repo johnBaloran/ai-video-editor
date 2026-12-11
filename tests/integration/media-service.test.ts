@@ -1,3 +1,5 @@
+import { TranscriptSchema } from '../../src/shared/transcript';
+import { fakeTranscriber } from '../support/fake-whisper';
 import { searchNotes } from '../../src/main/search/footage-notes';
 import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
@@ -104,6 +106,7 @@ beforeAll(async () => {
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
     segmentFrames: redIsPerson,
     frameMeter: directFrameMeter,
+    transcriber: () => Promise.resolve(fakeTranscriber()),
   });
   service = media;
   projectDir = join(temp, 'Lisbon');
@@ -352,6 +355,40 @@ describe('footage analysis and search', () => {
     unwrap(media.analyseShots([clip.id]));
     await settle();
     expect(searchNotes(db, 'steady still')).toHaveLength(hits.length);
+  }, 60_000);
+});
+
+describe('transcription', () => {
+  it('transcribes speech word by word, keeps it with the project, and makes it searchable', async () => {
+    const sound = item('ambience.wav');
+    unwrap(media.transcribe([sound.id]));
+    await settle();
+    expect(item('ambience.wav').derived.transcript?.status).toBe('ready');
+    const file = media.resolveAsset('transcript', sound.id);
+    expect(file?.path).toContain(`${projectDir}/transcripts/`);
+    const transcript = TranscriptSchema.parse(JSON.parse(readFileSync(file?.path ?? '', 'utf8')));
+    expect(transcript.language).toBe('en');
+    expect(transcript.words.map((word) => word.text)).toEqual([
+      'Hello',
+      'and',
+      'welcome',
+      'back.',
+      'Um,',
+      'today',
+      'we',
+      'make',
+      'coffee.',
+    ]);
+    const db = projects.currentTarget()?.db;
+    if (db === undefined) {
+      throw new Error('no project');
+    }
+    const hits = searchNotes(db, 'welcome back');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ mediaId: sound.id, source: 'transcript' });
+    expect(searchNotes(db, 'coffee')[0]?.text).toBe('Um, today we make coffee.');
+    // Nothing is left in the scratch folder.
+    expect(existsSync(join(projectDir, 'cache', 'transcribe', sound.id))).toBe(false);
   }, 60_000);
 });
 

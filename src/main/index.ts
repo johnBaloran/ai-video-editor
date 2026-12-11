@@ -125,6 +125,10 @@ void app.whenReady().then(() => {
     setModelId: (id) => {
       appStore.setPreference('whisperModel', id);
     },
+    // Automated tests swap whisper.cpp for a stand-in that prints a fixed transcript.
+    ...(process.env['AVE_TEST_WHISPER'] === undefined
+      ? {}
+      : { testWhisper: process.env['AVE_TEST_WHISPER'] }),
   });
 
   // ProjectService and MediaService reference each other through these callbacks.
@@ -151,6 +155,7 @@ void app.whenReady().then(() => {
     segmentFrames:
       process.env['AVE_TEST_MASKS'] === 'red' ? redIsPerson : (batch) => maskBridge.segment(batch),
     frameMeter: workerFrameMeter,
+    transcriber: () => transcription.tools(),
   });
   const mediaService = media;
 

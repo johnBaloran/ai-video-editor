@@ -15,6 +15,8 @@ export interface TranscriptionDeps {
   readonly jobs: JobQueue;
   readonly modelId: () => string | undefined;
   readonly setModelId: (id: string) => void;
+  /** Automated tests only: a stand-in whisper-cli, which counts as ready with any model. */
+  readonly testWhisper?: string;
 }
 
 export class TranscriptionService {
@@ -31,6 +33,13 @@ export class TranscriptionService {
   }
 
   async status(): Promise<TranscriptionStatus> {
+    const stand = this.deps.testWhisper;
+    if (stand !== undefined) {
+      return {
+        whisper: { found: true, path: stand, version: 'test' },
+        model: { id: this.model().id, ready: true },
+      };
+    }
     this.whisper ??= findWhisper(whisperDirs(process.env['PATH']));
     const whisper = await this.whisper;
     if (!whisper.found) {
@@ -41,7 +50,7 @@ export class TranscriptionService {
   }
 
   /** whisper-cli's path and the model's, when both are ready. */
-  async tools(): Promise<Result<{ whisper: string; model: string }>> {
+  async tools(): Promise<Result<{ whisper: string; model: string; modelId: string }>> {
     const status = await this.status();
     if (!status.whisper.found) {
       return err(
@@ -49,12 +58,19 @@ export class TranscriptionService {
       );
     }
     const model = this.model();
+    if (this.deps.testWhisper !== undefined) {
+      return ok({ whisper: this.deps.testWhisper, model: '/dev/null', modelId: 'test' });
+    }
     if (!this.deps.models.ready(model)) {
       return err(
         appError('NOT_FOUND', 'Download the speech model in Settings › Transcription first'),
       );
     }
-    return ok({ whisper: status.whisper.path, model: this.deps.models.path(model) });
+    return ok({
+      whisper: status.whisper.path,
+      model: this.deps.models.path(model),
+      modelId: model.id,
+    });
   }
 
   setModel(id: string): Promise<TranscriptionStatus> {

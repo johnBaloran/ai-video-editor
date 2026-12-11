@@ -19,7 +19,7 @@ const LIMITS: ConcurrencyLimits = {
   shots: 1,
   describe: 1,
   model: 1,
-  transcribe: 1,
+  transcript: 1,
   export: 1,
 };
 

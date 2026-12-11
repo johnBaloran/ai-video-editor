@@ -154,6 +154,16 @@ export const INVOKE_CHANNELS = {
   'media:makeMasks': channel(MediaIdsRequest, Nothing),
   /** Footage analysis: shots, key frames, brightness/blur/shake, movement, wipes. */
   'media:analyseShots': channel(MediaIdsRequest, Nothing),
+  /** Transcribes speech, word by word, on this Mac (whisper.cpp). */
+  'media:transcribe': channel(MediaIdsRequest, Nothing),
+  /** Saves a clip's transcript as text or subtitles where the user chooses (false if cancelled). */
+  'transcript:export': channel(
+    z
+      .object({ mediaId: z.uuid(), format: z.enum(['txt', 'srt']) })
+      .strict()
+      .readonly(),
+    z.boolean(),
+  ),
   /** Moments in the open project's footage matching what was typed (shots now; more later). */
   'footage:search': channel(
     z

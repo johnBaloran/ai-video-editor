@@ -1,3 +1,4 @@
+import { TranscriptSection } from './TranscriptSection';
 import { ShotsSection } from './ShotsSection';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
@@ -179,6 +180,7 @@ function SingleMedia({
       </Section>
 
       <ShotsSection item={item} />
+      <TranscriptSection item={item} />
       <Section title="Tags">
         <TagEditor items={[item]} />
       </Section>

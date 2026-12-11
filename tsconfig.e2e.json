@@ -5,5 +5,10 @@
     "types": ["node"],
     "tsBuildInfoFile": "./node_modules/.cache/tsc/e2e.tsbuildinfo"
   },
-  "include": ["tests/e2e/**/*", "src/renderer/src/env.d.ts", "src/shared/**/*"]
+  "include": [
+    "tests/e2e/**/*",
+    "tests/support/fake-whisper.ts",
+    "src/renderer/src/env.d.ts",
+    "src/shared/**/*"
+  ]
 }

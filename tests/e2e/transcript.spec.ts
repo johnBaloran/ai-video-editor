@@ -1,0 +1,61 @@
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+
+import { fakeWhisperPath } from '../support/fake-whisper';
+import {
+  launchApp,
+  makeCard,
+  makeTempDir,
+  sendMenuAction,
+  stubOpenDialog,
+  stubSaveDialog,
+  waitForBackgroundTasks,
+} from './helpers';
+
+test('transcripts: transcribe, read word by word, jump to a word, search speech, export subtitles', async () => {
+  test.setTimeout(90_000);
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  mkdirSync(card, { recursive: true });
+  makeCard(card);
+  // A stand-in for whisper.cpp that "hears" a fixed transcript.
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'), {
+    AVE_TEST_WHISPER: fakeWhisperPath(),
+  });
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Speech'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  await waitForBackgroundTasks(page);
+
+  await page.getByRole('option', { name: 'DJI_0001.MP4' }).click();
+  const section = page.getByRole('region', { name: 'Transcript' });
+  await section.getByRole('button', { name: 'Transcribe' }).click();
+  const text = section.getByLabel('Transcript text');
+  await expect(text).toContainText('Hello and welcome back.', { timeout: 30_000 });
+  await expect(text.getByRole('paragraph')).toHaveCount(2);
+  // A word jumps the Source viewer to when it's said: "welcome" at 0.6 s (29.97 fps → frame 17).
+  await text.getByRole('button', { name: 'welcome' }).click();
+  await expect(page.getByTestId('viewer-timecode')).toHaveText('00:00:00;17');
+
+  // Search finds what was said.
+  await page.getByLabel('Search media').fill('make coffee');
+  const moments = page.getByRole('region', { name: 'Moments in your footage' });
+  await expect(moments.getByRole('button')).toHaveCount(1);
+  await expect(moments).toContainText('DJI_0001.MP4');
+  await page.getByLabel('Search media').fill('');
+
+  // Export subtitles where the user chooses.
+  const srt = join(makeTempDir('ave-e2e-export-'), 'speech.srt');
+  await stubSaveDialog(app, srt);
+  await section.getByRole('button', { name: 'Export subtitles…' }).click();
+  await expect(page.getByText('Exported the subtitles.')).toBeVisible();
+  expect(readFileSync(srt, 'utf8')).toContain(
+    '00:00:00,100 --> 00:00:01,400\nHello and welcome back.',
+  );
+  await app.close();
+});

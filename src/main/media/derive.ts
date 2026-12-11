@@ -22,6 +22,8 @@ export const DERIVED_FILES: Readonly<Record<DerivedKind, (mediaId: string) => st
   denoised: (id) => `cache/denoised/${id}.m4a`,
   mask: (id) => `cache/masks/${id}.mask`,
   shots: (id) => `cache/shots/${id}.json`,
+  // Not a cache: transcripts can be corrected by hand, so they live with the project's data.
+  transcript: (id) => `transcripts/${id}.json`,
 };
 
 /** Kinds generated automatically after import. Proxies are only automatic when recommended. */

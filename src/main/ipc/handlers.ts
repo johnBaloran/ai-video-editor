@@ -1,10 +1,11 @@
+import { transcriptSrt, transcriptText } from '../../shared/transcript';
 import type { TranscriptionService } from '../transcription/transcription-service';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiService } from '../ai/ai-service';
 import type { ApiKeyStore } from '../ai/api-key-store';
 import { clearExportCache } from '../export/export-cache';
 import type { MaskBridge } from '../media/mask-bridge';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 
 import { parseSrt } from '../../shared/text/srt';
 import type { ExportService } from '../export/export-service';
@@ -516,6 +517,34 @@ export function createInvokeHandlers({
     'footage:search': (request) => {
       const target = projects.currentTarget();
       return Promise.resolve(ok(target === null ? [] : searchNotes(target.db, request.query)));
+    },
+    'transcript:export': async (request, event) => {
+      const transcript = media.transcript(request.mediaId);
+      if (!transcript.ok) {
+        return transcript;
+      }
+      const path = await chooseSave(event, {
+        title: 'Export Transcript',
+        defaultPath: join(app.getPath('documents'), `${transcript.value.name}.${request.format}`),
+        filters: [
+          request.format === 'srt'
+            ? { name: 'Subtitles', extensions: ['srt'] }
+            : { name: 'Text', extensions: ['txt'] },
+        ],
+      });
+      if (path === null) {
+        return ok(false);
+      }
+      const content =
+        request.format === 'srt'
+          ? transcriptSrt(transcript.value.transcript)
+          : transcriptText(transcript.value.transcript);
+      await writeFile(path, content, 'utf8');
+      return ok(true);
+    },
+    'media:transcribe': (request) => {
+      const result = media.transcribe(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
     },
     'media:analyseShots': (request) => {
       const result = media.analyseShots(request.mediaIds);

@@ -23,6 +23,7 @@ export const MEDIA_ASSETS = [
   'shots',
   /** The contact sheet of a clip's shot key frames (beside its `shots` analysis). */
   'shotsheet',
+  'transcript',
 ] as const;
 export const MediaAssetSchema = z.enum(MEDIA_ASSETS);
 export type MediaAsset = z.infer<typeof MediaAssetSchema>;

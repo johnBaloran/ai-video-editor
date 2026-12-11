@@ -2,6 +2,8 @@
  * Loads a clip's footage analysis and body-pose moments from the project cache, once per
  * clip and version, for any panel that needs them.
  */
+import { TranscriptSchema } from '../../../../shared/transcript';
+import type { Transcript } from '../../../../shared/transcript';
 import { useEffect, useState } from 'react';
 
 import { FootageAnalysisSchema } from '../../../../shared/analysis/shots';
@@ -140,4 +142,27 @@ export function useAiReady(): boolean | null {
     };
   }, [settingsOpen]);
   return ready;
+}
+
+const transcripts = new Map<string, Promise<Transcript | null>>();
+
+function loadTranscript(mediaId: string, version: string): Promise<Transcript | null> {
+  const key = `${mediaId}|${version}`;
+  let pending = transcripts.get(key);
+  if (pending === undefined) {
+    pending = fetch(mediaUrl('transcript', mediaId, version))
+      .then((response) => response.json())
+      .then((json: unknown) => {
+        const parsed = TranscriptSchema.safeParse(json);
+        return parsed.success ? parsed.data : null;
+      })
+      .catch(() => null);
+    transcripts.set(key, pending);
+  }
+  return pending;
+}
+
+export function useTranscript(item: MediaItem | undefined): Transcript | null {
+  const derived = item?.derived.transcript;
+  return useLoaded(item?.id, derived?.status === 'ready' ? derived.version : null, loadTranscript);
 }
