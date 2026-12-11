@@ -481,6 +481,10 @@ export function createInvokeHandlers({
       const result = media.createDenoised(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);
     },
+    'media:analyseShots': (request) => {
+      const result = media.analyseShots(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
+    },
     'media:makeMasks': (request) => {
       const result = media.createMasks(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);

@@ -4,6 +4,12 @@
  * `ebur128`), each printed per frame by FFmpeg's `metadata` filter and parsed here. Building the
  * profile is a pure function, unit-tested without FFmpeg.
  */
+import {
+  SHEET_PADDING,
+  SHEET_TILE_WIDTH,
+  sheetColumns,
+  sheetPicks,
+} from '../../shared/analysis/sheet';
 import type { Rational } from '../../shared/time';
 import type { Shot, StyleProfile } from '../../shared/model/style-profile';
 
@@ -23,9 +29,6 @@ const SILENCE_DB = -35;
 const SILENCE_SECONDS = 0.25;
 /** Analysis works on a small picture: cut and colour detection don't need full resolution. */
 const ANALYSIS_HEIGHT = 144;
-const SHEET_COLUMNS = 8;
-const SHEET_MAX_FRAMES = 48;
-const SHEET_TILE_WIDTH = 240;
 
 export function videoAnalysisArgs(source: string): string[] {
   return [
@@ -60,14 +63,8 @@ export function contactSheetArgs(
   output: string,
   frames: readonly number[],
 ): string[] {
-  const picked =
-    frames.length <= SHEET_MAX_FRAMES
-      ? frames
-      : Array.from(
-          { length: SHEET_MAX_FRAMES },
-          (_, i) => frames[Math.floor((i * frames.length) / SHEET_MAX_FRAMES)] ?? 0,
-        );
-  const columns = Math.min(SHEET_COLUMNS, Math.max(1, picked.length));
+  const picked = sheetPicks(frames.length).map((index) => frames[index] ?? 0);
+  const columns = sheetColumns(picked.length);
   const rows = Math.ceil(picked.length / columns);
   const select = picked.map((frame) => `eq(n\\,${String(frame)})`).join('+');
   return [
@@ -75,7 +72,7 @@ export function contactSheetArgs(
     source,
     '-an',
     '-vf',
-    `select='${select}',scale=${String(SHEET_TILE_WIDTH)}:-2,tile=${String(columns)}x${String(rows)}:padding=2`,
+    `select='${select}',scale=${String(SHEET_TILE_WIDTH)}:-2,tile=${String(columns)}x${String(rows)}:padding=${String(SHEET_PADDING)}`,
     '-fps_mode',
     'vfr',
     '-frames:v',

@@ -69,6 +69,8 @@ export interface AppState {
   readonly selection: readonly string[];
   /** The item loaded in the source viewer. */
   readonly viewerMediaId: string | null;
+  /** A frame the Source viewer should jump to (a new object each time it's asked). */
+  readonly sourceSeek: { readonly mediaId: string; readonly frame: number } | null;
   /** What the viewer shows: a media item (source) or the sequence (timeline). */
   readonly viewerMode: ViewerMode;
   /** In/out marks per media item (UI state; not saved in the project). */
@@ -112,6 +114,7 @@ let state: AppState = {
   notices: [],
   selection: [],
   viewerMediaId: null,
+  sourceSeek: null,
   viewerMode: 'source',
   sourceMarks: {},
   inspectorTarget: 'media',
@@ -299,6 +302,12 @@ export function setSourceMark(mediaId: string, which: 'in' | 'out', frame: numbe
       sourceMarks: { ...previous.sourceMarks, [mediaId]: { ...current, [which]: frame } },
     };
   });
+}
+
+/** Opens an item in the Source viewer at a frame (e.g. a shot found by analysis). */
+export function showInSource(mediaId: string, frame: number): void {
+  setViewerMedia(mediaId);
+  setState((previous) => ({ ...previous, sourceSeek: { mediaId, frame } }));
 }
 
 /** Loads an item in the viewer (switching it to source mode and stopping timeline playback). */

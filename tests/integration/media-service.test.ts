@@ -1,3 +1,4 @@
+import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -101,6 +102,7 @@ beforeAll(async () => {
     onImportFinished: (report) => reports.push(report),
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
     segmentFrames: redIsPerson,
+    frameMeter: directFrameMeter,
   });
   service = media;
   projectDir = join(temp, 'Lisbon');

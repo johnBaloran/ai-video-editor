@@ -111,6 +111,27 @@ function Player({
     [rate, totalFrames],
   );
 
+  // A jump asked for elsewhere (e.g. a shot in the Inspector): once the video can seek.
+  const sourceSeek = useAppState((state) => state.sourceSeek);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (sourceSeek?.mediaId !== item.id || video === null) {
+      return undefined;
+    }
+    if (video.readyState >= 1) {
+      video.pause();
+      seek(sourceSeek.frame);
+      return undefined;
+    }
+    const whenReady = (): void => {
+      seek(sourceSeek.frame);
+    };
+    video.addEventListener('loadedmetadata', whenReady, { once: true });
+    return () => {
+      video.removeEventListener('loadedmetadata', whenReady);
+    };
+  }, [sourceSeek, item.id, seek]);
+
   const pause = useCallback(() => {
     stopReverse();
     setShuttle(0);

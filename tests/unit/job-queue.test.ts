@@ -16,6 +16,7 @@ const LIMITS: ConcurrencyLimits = {
   rhythm: 1,
   denoised: 1,
   mask: 1,
+  shots: 1,
   export: 1,
 };
 

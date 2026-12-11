@@ -1,0 +1,51 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+
+import {
+  launchApp,
+  makeShotsClip,
+  makeTempDir,
+  sendMenuAction,
+  stubOpenDialog,
+  stubSaveDialog,
+  waitForBackgroundTasks,
+} from './helpers';
+
+test('footage analysis: shots with key frames and camera moves, and a hidden cut point to jump to', async () => {
+  test.setTimeout(90_000);
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  mkdirSync(card, { recursive: true });
+  makeShotsClip(join(card, 'shots.mp4'));
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Analysis'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 1 item');
+  await waitForBackgroundTasks(page);
+
+  await page.getByRole('option', { name: 'shots.mp4' }).click();
+  const shots = page.getByRole('region', { name: 'Shots' });
+  await shots.getByRole('button', { name: 'Analyse shots' }).click();
+  const list = shots.getByRole('list', { name: 'Shot list' }).getByRole('listitem');
+  await expect(list).toHaveCount(3, { timeout: 30_000 });
+  await expect(list.nth(0)).toContainText('00:00:00:00 – 00:00:02:00');
+  await expect(list.nth(0)).toContainText('Still');
+  await expect(list.nth(1)).toContainText('Pans right');
+  await expect(list.nth(1)).toContainText('Steady');
+  // The key frame is shown, cut from the contact sheet.
+  const tile = list.nth(1).locator('span[aria-hidden="true"]');
+  await expect(tile).toHaveCSS('background-image', /ave-media:\/\/shotsheet\//);
+
+  // The covered lens is offered as a cut point; clicking it shows that frame in the Source viewer.
+  await shots.getByRole('button', { name: 'Lens covered · 00:00:04:20' }).click();
+  await expect(page.getByTestId('viewer-timecode')).toHaveText('00:00:04:20');
+  // A shot jumps to its key frame (inside the shot).
+  await list.nth(1).getByRole('button').click();
+  await expect(page.getByTestId('viewer-timecode')).toHaveText(/00:00:0[23]:\d\d/);
+  await app.close();
+});

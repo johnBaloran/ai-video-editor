@@ -123,6 +123,8 @@ export const INVOKE_CHANNELS = {
   'media:denoise': channel(MediaIdsRequest, Nothing),
   /** Person masks and body pose for every frame (made by the app window's mask worker). */
   'media:makeMasks': channel(MediaIdsRequest, Nothing),
+  /** Footage analysis: shots, key frames, brightness/blur/shake, movement, wipes. */
+  'media:analyseShots': channel(MediaIdsRequest, Nothing),
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),

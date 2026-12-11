@@ -73,6 +73,7 @@ export const FILMSTRIP_FRAMES = 10;
 /** `analysis` (references only): the style profile, with a contact sheet as its file. */
 /** `denoised` is a noise-reduced copy of the sound, made when a clip asks for it. */
 /** `mask` is the person mask and body pose for every frame, made when asked for. */
+/** `shots` is footage analysis: shots, scores, movement and wipes (JSON + a key-frame sheet). */
 export const DERIVED_KINDS = [
   'thumbnail',
   'filmstrip',
@@ -81,6 +82,7 @@ export const DERIVED_KINDS = [
   'analysis',
   'denoised',
   'mask',
+  'shots',
 ] as const;
 export const DerivedKindSchema = z.enum(DERIVED_KINDS);
 export type DerivedKind = z.infer<typeof DerivedKindSchema>;

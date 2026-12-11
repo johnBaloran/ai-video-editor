@@ -3,6 +3,8 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import type { FrameMeter } from './frame-meter';
+import { analyseShots, shotSheetPath } from './shots-job';
 import { makeMasks } from './mask-job';
 import type { MaskBatch, MaskBatchResult } from './mask-bridge';
 import { cubeFile, sampleLut } from '../../shared/colour/grade';
@@ -104,6 +106,8 @@ export interface MediaServiceDeps {
   readonly analyseBeats: (samples: Float32Array) => Promise<BeatAnalysis>;
   /** The person-mask worker (in the app window). */
   readonly segmentFrames: (batch: MaskBatch) => Promise<Result<MaskBatchResult>>;
+  /** Footage frame measurements (a worker thread in the app; direct in tests). */
+  readonly frameMeter: () => FrameMeter;
 }
 
 const PROBE_CONCURRENCY = 4;
@@ -344,6 +348,18 @@ export class MediaService {
     });
   }
 
+  /** Analyses footage into shots with scores (again, if done before: regenerable). */
+  analyseShots(mediaIds: readonly string[]): Result<void> {
+    const target = this.deps.projects.currentTarget();
+    return this.queueKinds(mediaIds, (record) =>
+      record.info.video === null ||
+      isStill(record.info) ||
+      (target !== null && getDerived(target.db, record.id, 'shots')?.status === 'pending')
+        ? []
+        : ['shots'],
+    );
+  }
+
   /** Makes person masks and pose (again, if they exist: regenerable). */
   createMasks(mediaIds: readonly string[]): Result<void> {
     const target = this.deps.projects.currentTarget();
@@ -502,6 +518,7 @@ export class MediaService {
       analysis: 'Analysing reference',
       denoised: 'Reducing noise',
       mask: 'Person masks',
+      shots: 'Analysing shots',
     };
     this.deps.jobs.enqueue({
       kind,
@@ -640,6 +657,39 @@ export class MediaService {
             options,
           ),
         );
+      case 'shots': {
+        const video = record.info.video;
+        if (video === null || isStill(record.info)) {
+          return err(appError('UNSUPPORTED', 'Only videos have shots to analyse'));
+        }
+        const analysed = await analyseShots({
+          ffmpeg: tools.ffmpeg,
+          path: record.path,
+          video,
+          durationUs,
+          output,
+          meter: this.deps.frameMeter(),
+          signal: context.signal,
+          onProgress: options.onProgress,
+        });
+        if (!analysed.ok) {
+          return analysed;
+        }
+        // The key-frame sheet sits beside the analysis (same name, .jpg); written before the rename.
+        const keyFrames = analysed.value.shots.map((shot) => shot.keyFrame);
+        if (keyFrames.length > 0) {
+          const sheet = await runFfmpeg(
+            tools.ffmpeg,
+            contactSheetArgs(record.path, shotSheetPath(output), keyFrames),
+            'Shot sheet',
+            options,
+          );
+          if (!sheet.ok) {
+            return sheet;
+          }
+        }
+        return ok(null);
+      }
       case 'mask': {
         const video = record.info.video;
         if (video === null || isStill(record.info)) {
@@ -872,11 +922,14 @@ export class MediaService {
       }
       path = record.path;
     } else {
-      const row = getDerived(target.db, mediaId, asset);
+      const row = getDerived(target.db, mediaId, asset === 'shotsheet' ? 'shots' : asset);
       if (row?.status !== 'ready' || row.file === null) {
         return null;
       }
-      path = join(target.dir, row.file);
+      path = join(target.dir, asset === 'shotsheet' ? shotSheetPath(row.file) : row.file);
+      if (asset === 'shotsheet' && !existsSync(path)) {
+        return null;
+      }
     }
     return {
       path,

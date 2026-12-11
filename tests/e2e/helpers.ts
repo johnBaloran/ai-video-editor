@@ -25,6 +25,26 @@ export function launchApp(
   });
 }
 
+/**
+ * 320×180, 30 fps, 6 s, three shots: a still pattern; a pan (the picture moves left, so the camera
+ * pans right); colour bars with the lens "covered" (black) on frames 140–147.
+ */
+export function makeShotsClip(path: string): void {
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:d=0.04'],
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=960x180:rate=30:d=0.04'],
+    ...['-f', 'lavfi', '-i', 'smptebars=size=320x180:rate=30:d=2'],
+    '-filter_complex',
+    [
+      '[0]loop=59:1,trim=end_frame=60,setpts=N/30/TB[a]',
+      "[1]loop=59:1,trim=end_frame=60,setpts=N/30/TB,crop=320:180:x='n*4':y=0[b]",
+      "[2]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='between(n,20,27)'[c]",
+      '[a][b][c]concat=n=3:v=1:a=0,format=yuv420p[v]',
+    ].join(';'),
+    ...['-map', '[v]', '-c:v', 'libx264', '-crf', '12', path],
+  ]);
+}
+
 /** 640×360, 25 fps, 2 s: a red block over the middle (x 30–70 %, y 20–80 %) on blue. */
 export function makeRedBlock(path: string): void {
   runFfmpeg([

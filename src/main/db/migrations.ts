@@ -358,6 +358,27 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE clips ADD COLUMN person_json TEXT;
     `,
   },
+  {
+    version: 22,
+    name: 'footage analysis',
+    sql: `
+      -- derived_assets gains the 'shots' kind; SQLite can't alter a CHECK, so rebuild it.
+      CREATE TABLE derived_assets_v22 (
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL
+          CHECK (kind IN ('thumbnail', 'filmstrip', 'waveform', 'proxy', 'analysis', 'denoised', 'mask', 'shots')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed')),
+        file TEXT,
+        error TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (media_id, kind)
+      ) STRICT;
+      INSERT INTO derived_assets_v22 SELECT media_id, kind, status, file, error, updated_at
+        FROM derived_assets;
+      DROP TABLE derived_assets;
+      ALTER TABLE derived_assets_v22 RENAME TO derived_assets;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

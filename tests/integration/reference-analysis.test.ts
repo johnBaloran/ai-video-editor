@@ -1,3 +1,4 @@
+import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -62,6 +63,7 @@ beforeAll(async () => {
     onImportFinished: () => undefined,
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
     segmentFrames: redIsPerson,
+    frameMeter: directFrameMeter,
   });
   service = media;
   projectDir = join(temp, 'Styles');

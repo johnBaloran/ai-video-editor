@@ -1,3 +1,4 @@
+import { ShotsSection } from './ShotsSection';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -177,6 +178,7 @@ function SingleMedia({
         </dl>
       </Section>
 
+      <ShotsSection item={item} />
       <Section title="Tags">
         <TagEditor items={[item]} />
       </Section>

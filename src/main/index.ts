@@ -1,5 +1,6 @@
 import { ExportService } from './export/export-service';
 import { ApiKeyStore } from './ai/api-key-store';
+import { workerFrameMeter } from './media/frame-meter-worker';
 import { MaskBridge } from './media/mask-bridge';
 import { redIsPerson } from './media/red-key-masks';
 import { join } from 'node:path';
@@ -137,6 +138,7 @@ void app.whenReady().then(() => {
     // Automated tests can swap MediaPipe for a known mask (red = person).
     segmentFrames:
       process.env['AVE_TEST_MASKS'] === 'red' ? redIsPerson : (batch) => maskBridge.segment(batch),
+    frameMeter: workerFrameMeter,
   });
   const mediaService = media;
 
