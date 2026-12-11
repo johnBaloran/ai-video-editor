@@ -14,7 +14,7 @@ import { appError } from '../../src/shared/errors';
 import { readMaskIndex } from '../../src/shared/masks/mask-file';
 import type { VideoInfo } from '../../src/shared/model/media';
 import { err } from '../../src/shared/result';
-import { redIsPerson } from '../support/fake-masks';
+import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { requireTools } from '../support/media-fixtures';
 
 let temp: string;

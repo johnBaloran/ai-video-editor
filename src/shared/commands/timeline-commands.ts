@@ -3,6 +3,7 @@
  * src/shared/timeline/edit.ts. Commands that create clips or links carry a pool of fresh ids
  * (`newIds`) and use them in a deterministic order, so redo rebuilds identical records.
  */
+import { PersonParamsSchema } from '../masks/person';
 import { z } from 'zod';
 
 import { ColourParamsSchema } from '../colour/grade';
@@ -171,6 +172,16 @@ export const AudioClipsCommandSchema = z
     sequenceId: z.uuid(),
     clipIds: ClipIds,
     audio: AudioParamsSchema.nullable(),
+  })
+  .readonly();
+
+/** Sets video clips' person-mask use (null = none). */
+export const PersonClipsCommandSchema = z
+  .object({
+    type: z.literal('clip.person'),
+    sequenceId: z.uuid(),
+    clipIds: ClipIds,
+    person: PersonParamsSchema.nullable(),
   })
   .readonly();
 
@@ -442,6 +453,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   SpeedClipsCommandSchema,
   EffectsClipCommandSchema,
   AudioClipsCommandSchema,
+  PersonClipsCommandSchema,
   AddTextCommandSchema,
   UpdateTextCommandSchema,
   RemoveTextCommandSchema,

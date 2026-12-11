@@ -4,8 +4,14 @@ import type { MenuAction } from '../../../shared/ipc';
 import type { MediaRole } from '../../../shared/model/media';
 import { call, getState, inform, setLibrary, setExportOpen } from './store';
 
+/** Inputs you type into (⌘Z belongs to their text); checkboxes, sliders etc. aren't. */
+const TYPED_INPUTS = new Set(['text', 'search', 'number', 'email', 'url', 'tel', 'password']);
+
 function isEditableElement(element: Element | null): boolean {
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+  if (element instanceof HTMLInputElement) {
+    return TYPED_INPUTS.has(element.type) && !element.readOnly && !element.disabled;
+  }
+  if (element instanceof HTMLTextAreaElement) {
     return !element.readOnly && !element.disabled;
   }
   return element instanceof HTMLElement && element.isContentEditable;

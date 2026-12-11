@@ -13,11 +13,23 @@ export function makeTempDir(prefix: string): string {
 }
 
 /** Launches the built app with an isolated userData folder. */
-export function launchApp(userDataDir: string): Promise<ElectronApplication> {
+export function launchApp(
+  userDataDir: string,
+  env: Readonly<Record<string, string>> = {},
+): Promise<ElectronApplication> {
   return electron.launch({
     args: ['.'],
-    env: { ...process.env, AVE_USER_DATA_DIR: userDataDir },
+    env: { ...process.env, ...env, AVE_USER_DATA_DIR: userDataDir },
   });
+}
+
+/** 640×360, 25 fps, 2 s: a red block over the middle (x 30–70 %, y 20–80 %) on blue. */
+export function makeRedBlock(path: string): void {
+  runFfmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=blue:size=640x360:rate=25:d=2'],
+    ...['-vf', 'drawbox=x=192:y=72:w=256:h=216:color=red:t=fill'],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '10', path],
+  ]);
 }
 
 /** Makes the next native save dialog "choose" `path` (dialogs can't be driven by Playwright). */

@@ -3,6 +3,7 @@
  * sequence rate; a clip's `sourceIn` is in source units — frames at the media's own rate, or
  * samples for audio-only media (see `sourceRate` in src/shared/timeline/media-facts.ts).
  */
+import { PersonParamsSchema } from '../masks/person';
 import { z } from 'zod';
 
 import { ColourParamsSchema } from '../colour/grade';
@@ -227,6 +228,8 @@ export const ClipSchema = z
     effects: z.array(EffectSchema).min(1).max(64).readonly().optional(),
     /** The sound mix (sound clips only); absent = as recorded. */
     audio: AudioParamsSchema.optional(),
+    /** What to do with the person mask (video clips); absent = nothing. */
+    person: PersonParamsSchema.optional(),
   })
   .readonly();
 export type Clip = z.infer<typeof ClipSchema>;

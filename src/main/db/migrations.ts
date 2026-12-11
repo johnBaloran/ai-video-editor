@@ -350,6 +350,14 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE derived_assets_v20 RENAME TO derived_assets;
     `,
   },
+  {
+    version: 21,
+    name: 'clip person masks',
+    sql: `
+      -- Text behind a person, silhouettes, mask edges and fixes; NULL = not used.
+      ALTER TABLE clips ADD COLUMN person_json TEXT;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

@@ -9,6 +9,7 @@ import { activeSequence, setViewerMedia, useAppState } from '../../state/store';
 import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
 import { AudioControls } from './AudioControls';
+import { PersonControls } from './PersonControls';
 import { EffectsControls } from './EffectsControls';
 import { LookMatch } from './LookMatch';
 import { SpeedControls } from './SpeedControls';
@@ -204,7 +205,10 @@ function ClipDetails({
       <TransitionControls sequence={sequence} clip={clip} lookup={libraryLookup(media)} />
       <SpeedControls sequence={sequence} clip={clip} />
       {track?.kind === 'video' ? (
-        <EffectsControls sequence={sequence} clip={clip} />
+        <>
+          <EffectsControls sequence={sequence} clip={clip} />
+          <PersonControls sequence={sequence} clip={clip} item={item} />
+        </>
       ) : (
         <AudioControls sequence={sequence} clip={clip} item={item} />
       )}

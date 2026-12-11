@@ -1,5 +1,6 @@
 import { ExportService } from './export/export-service';
 import { MaskBridge } from './media/mask-bridge';
+import { redIsPerson } from './media/red-key-masks';
 import { join } from 'node:path';
 
 import { app, BrowserWindow } from 'electron';
@@ -111,7 +112,9 @@ void app.whenReady().then(() => {
       broadcast('media:importFinished', report);
     },
     analyseBeats: analyseBeatsInWorker,
-    segmentFrames: (batch) => maskBridge.segment(batch),
+    // Automated tests can swap MediaPipe for a known mask (red = person).
+    segmentFrames:
+      process.env['AVE_TEST_MASKS'] === 'red' ? redIsPerson : (batch) => maskBridge.segment(batch),
   });
   const mediaService = media;
 

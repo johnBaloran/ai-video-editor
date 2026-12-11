@@ -7,6 +7,8 @@
  * A WebGL colour stage will replace this; for now frames are drawn with 2D canvas drawImage,
  * which also applies the clip's display rotation.
  */
+import { MaskStore } from '../masks/mask-store';
+import type { MaskImages } from '../masks/mask-store';
 import { toFrames } from '../../../../shared/brand';
 import { mediaUrl } from '../../../../shared/media-urls';
 import type { MediaItem } from '../../../../shared/model/media';
@@ -82,6 +84,8 @@ interface Layer {
   readonly width: number;
   readonly height: number;
   readonly clip: Clip | undefined;
+  /** The person mask for this frame, when the clip uses one. */
+  readonly mask: MaskImages | null;
 }
 
 /** What a track contributes to the frame: one picture, or two mid-transition. */
@@ -158,6 +162,11 @@ export class PlaybackEngine {
   });
   private readonly ducks = new WeakMap<HTMLMediaElement, { factor: number; at: number }>();
   private compareSplit: number | null = null;
+  private readonly masks = new MaskStore(() => {
+    this.requestDraw();
+  });
+  /** Scratch canvas for drawing a person in front of what's above them. */
+  private frontCanvas: HTMLCanvasElement | null = null;
   /** Created on first use; null if WebGL 2 is unavailable (clips then show ungraded). */
   private grader: GradeRenderer | null | undefined = undefined;
   /** Invalidates the start-up of an earlier play() call. */
@@ -968,7 +977,52 @@ export class PlaybackEngine {
         context.fillRect(box.left, box.top, box.width, box.height);
       }
     }
+    // A person kept in front: their picture again, cut out by the mask, over everything above.
+    entries.forEach((entry, index) => {
+      if (
+        entry.kind === 'layer' &&
+        entry.layer.mask !== null &&
+        entry.layer.clip?.person?.front === true &&
+        index < entries.length - 1
+      ) {
+        this.drawPersonInFront(context, box, entry.layer, entry.layer.mask, graded);
+      }
+    });
     context.restore();
+  }
+
+  private drawPersonInFront(
+    context: CanvasRenderingContext2D,
+    box: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    },
+    layer: Layer,
+    mask: MaskImages,
+    graded: boolean,
+  ): void {
+    this.frontCanvas ??= document.createElement('canvas');
+    const scratch = this.frontCanvas;
+    if (scratch.width !== this.canvas.width || scratch.height !== this.canvas.height) {
+      scratch.width = this.canvas.width;
+      scratch.height = this.canvas.height;
+    }
+    const front = scratch.getContext('2d');
+    if (front === null) {
+      return;
+    }
+    front.globalCompositeOperation = 'source-over';
+    front.globalAlpha = 1;
+    front.clearRect(0, 0, scratch.width, scratch.height);
+    const rect = this.drawLayer(front, box, layer, graded, PLAIN);
+    front.globalCompositeOperation = 'destination-in';
+    front.globalAlpha = 1;
+    front.drawImage(mask.alpha, rect.x, rect.y, rect.w, rect.h);
+    front.globalCompositeOperation = 'source-over';
+    context.globalAlpha = 1;
+    context.drawImage(scratch, 0, 0);
   }
 
   /** One picture: placed by its transform, graded, at its opacity (and a transition's mix). */
@@ -980,10 +1034,10 @@ export class PlaybackEngine {
       readonly width: number;
       readonly height: number;
     },
-    { source, width, height, clip }: Layer,
+    { source, width, height, clip, mask }: Layer,
     graded: boolean,
     draw: SideDraw,
-  ): void {
+  ): { x: number; y: number; w: number; h: number } {
     const clipId = clip?.id ?? '';
     const transform =
       this.previewTransform !== null && this.previewTransform.clipId === clipId
@@ -1028,6 +1082,12 @@ export class PlaybackEngine {
       at(scale * (1 + 0.05 * step * draw.blur), opacity * draw.alpha * 0.3 * draw.blur);
     }
     context.filter = 'none';
+    if (mask?.fill !== null && mask?.fill !== undefined) {
+      // Silhouette: the person filled white or see-through grey.
+      const { x, y, w, h } = placed(scale);
+      context.globalAlpha = opacity * draw.alpha;
+      context.drawImage(mask.fill, x, y, w, h);
+    }
     if (effect.flash > 0) {
       // Flash: a white wash over this picture only.
       const { x, y, w, h } = placed(scale);
@@ -1035,6 +1095,7 @@ export class PlaybackEngine {
       context.fillStyle = '#fff';
       context.fillRect(x, y, w, h);
     }
+    return placed(scale);
   }
 
   /** Text items on a track that are showing at `frame` (drawn above the track's video). */
@@ -1057,7 +1118,13 @@ export class PlaybackEngine {
       const image = this.stillImage(clip.mediaId);
       return image === null
         ? 'waiting'
-        : { source: image, width: image.naturalWidth, height: image.naturalHeight, clip };
+        : {
+            source: image,
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+            clip,
+            mask: null,
+          };
     }
     const slot = player?.slots.find((candidate) => candidate.clipId === clip.id);
     if (slot === undefined || !(slot.element instanceof HTMLVideoElement)) {
@@ -1067,7 +1134,23 @@ export class PlaybackEngine {
     if (video.readyState < 2 || video.videoWidth === 0) {
       return 'waiting';
     }
-    return { source: video, width: video.videoWidth, height: video.videoHeight, clip };
+    return {
+      source: video,
+      width: video.videoWidth,
+      height: video.videoHeight,
+      clip,
+      mask: this.maskFor(clip, video),
+    };
+  }
+
+  /** The person mask for the frame a clip's video is showing (null if it doesn't use one). */
+  private maskFor(clip: Clip, video: HTMLVideoElement): MaskImages | null {
+    const item = this.items.get(clip.mediaId);
+    if (clip.person === undefined || item === undefined) {
+      return null;
+    }
+    const frame = this.masks.frameAt(item, video.currentTime);
+    return frame === null ? null : this.masks.get(clip.id, item, frame, clip.person);
   }
 
   /** Before/after split at a fraction of the frame width (0–1), or null to turn it off. */

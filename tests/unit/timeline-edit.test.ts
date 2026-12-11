@@ -1,3 +1,4 @@
+import { DEFAULT_PERSON } from '../../src/shared/masks/person';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
@@ -744,6 +745,36 @@ describe('clip.audio', () => {
   });
 });
 
+describe('clip.person', () => {
+  it('sets a picture’s person mask use, refuses it on sound, keeps it on both halves of a split', () => {
+    let state = add(emptySequence(), 0, AV, 0, 100);
+    const sound = clipAt(state, A1, 0).id;
+    const picture = clipAt(state, V1, 0).id;
+    const person = { ...DEFAULT_PERSON, front: true, grow: -2 };
+    state = apply(state, { type: 'clip.person', sequenceId: SEQ, clipIds: [picture], person });
+    expect(clipAt(state, V1, 0).person).toEqual(person);
+    expect(
+      failure(state, { type: 'clip.person', sequenceId: SEQ, clipIds: [sound], person }),
+    ).toMatch(/video tracks/);
+    const split = apply(state, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 50,
+      clipIds: [picture],
+      newIds: ids(8100),
+    });
+    expect(clipAt(split, V1, 50).person).toEqual(person);
+    // Doing nothing with the mask stores nothing.
+    const off = apply(state, {
+      type: 'clip.person',
+      sequenceId: SEQ,
+      clipIds: [picture],
+      person: { ...person, front: false },
+    });
+    expect('person' in clipAt(off, V1, 0)).toBe(false);
+  });
+});
+
 describe('roll and slip', () => {
   /** A [0,40) plays source 0–40; B [40,80) plays source 50–90 (VID is 100 frames). */
   function butted(): SequenceTimeline {
@@ -1403,7 +1434,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(21);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(22);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1495,6 +1526,23 @@ describe('undo is exact (seeded random edits)', () => {
         };
       case 20:
         return { type: 'timeline.slip', sequenceId: SEQ, clipId, delta: pick(21) - 10 };
+      case 21:
+        return {
+          type: 'clip.person',
+          sequenceId: SEQ,
+          clipIds: [clipId],
+          person:
+            pick(3) === 0
+              ? null
+              : {
+                  front: pick(2) === 0,
+                  fill: (['none', 'white', 'grey'] as const)[pick(3)] ?? 'none',
+                  soften: pick(6),
+                  grow: pick(9) - 4,
+                  fixes:
+                    pick(2) === 0 ? [] : [{ from: pick(10), to: 10 + pick(10), action: 'hide' }],
+                },
+        };
       case 18:
         return {
           type: 'clip.audio',

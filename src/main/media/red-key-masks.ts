@@ -1,10 +1,11 @@
 /**
- * A stand-in for the mask worker in tests: "person" is every strongly red pixel, so fixtures
- * with a red shape on another colour have a known mask. Landmarks: the shape's centre as point 0.
+ * A stand-in for the mask worker, for automated tests only (the app uses it when started with
+ * AVE_TEST_MASKS=red): "person" is every strongly red pixel, so generated footage with a red
+ * shape has a known mask. Landmarks: the shape's centre as point 0.
  */
-import { ok } from '../../src/shared/result';
-import type { Result } from '../../src/shared/result';
-import type { MaskBatch, MaskBatchResult } from '../../src/main/media/mask-bridge';
+import { ok } from '../../shared/result';
+import type { Result } from '../../shared/result';
+import type { MaskBatch, MaskBatchResult } from './mask-bridge';
 
 export function redIsPerson(batch: MaskBatch): Promise<Result<MaskBatchResult>> {
   const masks = batch.frames.map((rgba) => {

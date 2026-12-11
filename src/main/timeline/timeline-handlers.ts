@@ -49,6 +49,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'clip.speed':
     case 'clip.effects':
     case 'clip.audio':
+    case 'clip.person':
     case 'timeline.roll':
     case 'timeline.slip':
     case 'text.add':

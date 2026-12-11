@@ -1,4 +1,4 @@
-import { redIsPerson } from '../support/fake-masks';
+import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
