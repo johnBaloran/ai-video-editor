@@ -1,3 +1,4 @@
+import { redIsPerson } from '../support/fake-masks';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,6 +61,7 @@ beforeAll(async () => {
     onLibraryChanged: () => undefined,
     onImportFinished: () => undefined,
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
+    segmentFrames: redIsPerson,
   });
   service = media;
   projectDir = join(temp, 'Styles');

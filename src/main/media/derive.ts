@@ -20,6 +20,7 @@ export const DERIVED_FILES: Readonly<Record<DerivedKind, (mediaId: string) => st
   proxy: (id) => `cache/proxies/${id}.mp4`,
   analysis: (id) => `cache/analysis/${id}.jpg`,
   denoised: (id) => `cache/denoised/${id}.m4a`,
+  mask: (id) => `cache/masks/${id}.mask`,
 };
 
 /** Kinds generated automatically after import. Proxies are only automatic when recommended. */

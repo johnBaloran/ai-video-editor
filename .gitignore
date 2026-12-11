@@ -39,6 +39,8 @@ app.sqlite*
 
 # transcription models
 models/
+# ...except the small models that ship with the app (checked in, never downloaded)
+!/resources/models/
 *.bin
 *.gguf
 

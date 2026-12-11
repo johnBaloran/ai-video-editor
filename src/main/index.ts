@@ -1,4 +1,5 @@
 import { ExportService } from './export/export-service';
+import { MaskBridge } from './media/mask-bridge';
 import { join } from 'node:path';
 
 import { app, BrowserWindow } from 'electron';
@@ -21,6 +22,15 @@ import { hardenWebContents, isAppUrl, SECURE_WEB_PREFERENCES } from './security'
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 /** The last finished export, for "Show in Finder" (the renderer never sends a path). */
 let lastExport: string | null = null;
+/** The renderer's mask worker, reached through the app window. */
+const maskBridge = new MaskBridge((request) => {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window === undefined) {
+    return false;
+  }
+  window.webContents.send('masks:process', request);
+  return true;
+});
 
 // Lets end-to-end tests run against an isolated userData folder. Must be set before 'ready'.
 const userDataOverride = process.env['AVE_USER_DATA_DIR'];
@@ -101,6 +111,7 @@ void app.whenReady().then(() => {
       broadcast('media:importFinished', report);
     },
     analyseBeats: analyseBeatsInWorker,
+    segmentFrames: (batch) => maskBridge.segment(batch),
   });
   const mediaService = media;
 
@@ -121,6 +132,7 @@ void app.whenReady().then(() => {
         },
       }),
       lastExport: () => lastExport,
+      masks: maskBridge,
     }),
     isTrustedSender,
   );

@@ -1,3 +1,4 @@
+import { startMaskService } from './features/masks/mask-service';
 import { useEffect } from 'react';
 import type { ReactElement } from 'react';
 
@@ -12,6 +13,8 @@ export function App(): ReactElement {
   const project = useAppState((state) => state.project);
 
   useEffect(() => connectMirror(), []);
+  // Person masks are made by a worker in this window when main asks for them.
+  useEffect(() => startMaskService(), []);
 
   useEffect(
     () =>

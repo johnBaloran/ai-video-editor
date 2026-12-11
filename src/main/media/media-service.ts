@@ -3,6 +3,8 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import { makeMasks } from './mask-job';
+import type { MaskBatch, MaskBatchResult } from './mask-bridge';
 import { cubeFile, sampleLut } from '../../shared/colour/grade';
 import { hlgToRec709 } from '../../shared/colour/hlg';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +21,7 @@ import type {
   MediaRecord,
   MediaRole,
 } from '../../shared/model/media';
-import { displaySize } from '../../shared/model/media';
+import { displaySize, isStill } from '../../shared/model/media';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { StyleProfileSchema } from '../../shared/model/style-profile';
@@ -100,6 +102,8 @@ export interface MediaServiceDeps {
   readonly onImportFinished: (report: ImportReport) => void;
   /** The beat tracker (a worker thread in the app; called directly in tests). */
   readonly analyseBeats: (samples: Float32Array) => Promise<BeatAnalysis>;
+  /** The person-mask worker (in the app window). */
+  readonly segmentFrames: (batch: MaskBatch) => Promise<Result<MaskBatchResult>>;
 }
 
 const PROBE_CONCURRENCY = 4;
@@ -340,6 +344,18 @@ export class MediaService {
     });
   }
 
+  /** Makes person masks and pose (again, if they exist: regenerable). */
+  createMasks(mediaIds: readonly string[]): Result<void> {
+    const target = this.deps.projects.currentTarget();
+    return this.queueKinds(mediaIds, (record) =>
+      record.info.video === null ||
+      isStill(record.info) ||
+      (target !== null && getDerived(target.db, record.id, 'mask')?.status === 'pending')
+        ? []
+        : ['mask'],
+    );
+  }
+
   regenerate(mediaIds: readonly string[]): Result<void> {
     const queued = this.queueKinds(mediaIds, (record) =>
       automaticKinds(record.info, false, record.role),
@@ -485,6 +501,7 @@ export class MediaService {
       proxy: 'Proxy',
       analysis: 'Analysing reference',
       denoised: 'Reducing noise',
+      mask: 'Person masks',
     };
     this.deps.jobs.enqueue({
       kind,
@@ -623,6 +640,24 @@ export class MediaService {
             options,
           ),
         );
+      case 'mask': {
+        const video = record.info.video;
+        if (video === null || isStill(record.info)) {
+          return err(appError('UNSUPPORTED', 'Person masks need a video'));
+        }
+        return noProfile(
+          await makeMasks({
+            ffmpeg: tools.ffmpeg,
+            path: record.path,
+            video,
+            durationUs,
+            output,
+            signal: context.signal,
+            onProgress: options.onProgress,
+            segment: this.deps.segmentFrames,
+          }),
+        );
+      }
       case 'waveform': {
         const builder = new WaveformBuilder();
         const result = await runFfmpegToStream(

@@ -110,6 +110,8 @@ export const INVOKE_CHANNELS = {
   'media:createProxies': channel(MediaIdsRequest, Nothing),
   /** Noise-reduced copies of the sound, for clips set to reduce noise. */
   'media:denoise': channel(MediaIdsRequest, Nothing),
+  /** Person masks and body pose for every frame (made by the app window's mask worker). */
+  'media:makeMasks': channel(MediaIdsRequest, Nothing),
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
@@ -148,6 +150,18 @@ export const INVOKE_CHANNELS = {
       })
       .readonly(),
     LookStatsSchema,
+  ),
+  /** The renderer's mask worker answering a `masks:process` request. */
+  'masks:result': channel(
+    z
+      .object({
+        requestId: z.uuid(),
+        masks: z.array(z.instanceof(Uint8Array)).max(64).readonly(),
+        landmarks: z.array(z.array(z.number()).length(99).readonly().nullable()).max(64).readonly(),
+        error: z.string().max(500).nullable(),
+      })
+      .readonly(),
+    Nothing,
   ),
   /** Reads an .srt the user picks into timed caption lines (null if they cancel). */
   'captions:read': channel(
@@ -249,6 +263,16 @@ export const EVENT_CHANNELS = {
   'timeline:changed': TimelineSnapshotSchema,
   'recipes:changed': z.array(StoredRecipeSchema).readonly(),
   'jobs:changed': z.array(JobSummarySchema).readonly(),
+  /** A batch of frames for the renderer's person-mask worker (RGBA, width × height). */
+  'masks:process': z
+    .object({
+      requestId: z.uuid(),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      frames: z.array(z.instanceof(Uint8Array)).max(64).readonly(),
+      timestampsMs: z.array(z.number()).max(64).readonly(),
+    })
+    .readonly(),
   'media:importFinished': ImportReportSchema,
   'menu:action': MenuActionSchema,
 } as const;

@@ -1,3 +1,4 @@
+import type { MaskBridge } from '../media/mask-bridge';
 import { readFile, stat } from 'node:fs/promises';
 
 import { parseSrt } from '../../shared/text/srt';
@@ -37,6 +38,7 @@ interface Deps {
   readonly ffmpeg: FfmpegTools;
   readonly exports: ExportService;
   readonly lastExport: () => string | null;
+  readonly masks: MaskBridge;
 }
 
 function defaultProjectsDir(): string {
@@ -116,6 +118,7 @@ export function createInvokeHandlers({
   ffmpeg,
   exports,
   lastExport,
+  masks,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -326,6 +329,15 @@ export function createInvokeHandlers({
       const started = exports.start(request.sequenceId, request.settings, output, request.texts);
       return started.ok ? ok({ jobId: started.value }) : started;
     },
+    'masks:result': (request) => {
+      masks.answer(
+        request.requestId,
+        request.error === null
+          ? ok({ masks: request.masks, landmarks: request.landmarks })
+          : err(appError('INTERNAL', `Person masks failed: ${request.error}`)),
+      );
+      return Promise.resolve(ok(null));
+    },
     'captions:read': async (_request, event) => {
       const selected = await chooseOne(event, {
         title: 'Import captions',
@@ -443,6 +455,10 @@ export function createInvokeHandlers({
 
     'media:denoise': (request) => {
       const result = media.createDenoised(request.mediaIds);
+      return Promise.resolve(result.ok ? ok(null) : result);
+    },
+    'media:makeMasks': (request) => {
+      const result = media.createMasks(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);
     },
     'media:createProxies': (request) => {

@@ -33,6 +33,7 @@ export const DEFAULT_LIMITS: ConcurrencyLimits = {
   analysis: 1,
   rhythm: 1,
   denoised: 1,
+  mask: 1,
   export: 1,
 };
 

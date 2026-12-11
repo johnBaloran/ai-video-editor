@@ -9,6 +9,7 @@ export const JOB_KINDS = [
   'analysis',
   'rhythm',
   'denoised',
+  'mask',
   'export',
 ] as const;
 export const JobKindSchema = z.enum(JOB_KINDS);

@@ -1,3 +1,4 @@
+import { redIsPerson } from '../support/fake-masks';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -99,6 +100,7 @@ beforeAll(async () => {
     onLibraryChanged: () => undefined,
     onImportFinished: (report) => reports.push(report),
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
+    segmentFrames: redIsPerson,
   });
   service = media;
   projectDir = join(temp, 'Lisbon');

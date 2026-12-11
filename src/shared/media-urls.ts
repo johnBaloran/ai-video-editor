@@ -7,7 +7,10 @@ import { z } from 'zod';
 
 export const MEDIA_SCHEME = 'ave-media';
 
-/** `analysis` serves a reference's contact sheet; `denoised` a clip's cleaned-up sound. */
+/**
+ * `analysis` serves a reference's contact sheet; `denoised` a clip's cleaned-up sound; `mask`
+ * its person masks and pose.
+ */
 export const MEDIA_ASSETS = [
   'source',
   'proxy',
@@ -16,6 +19,7 @@ export const MEDIA_ASSETS = [
   'waveform',
   'analysis',
   'denoised',
+  'mask',
 ] as const;
 export const MediaAssetSchema = z.enum(MEDIA_ASSETS);
 export type MediaAsset = z.infer<typeof MediaAssetSchema>;
