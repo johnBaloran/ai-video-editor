@@ -44,6 +44,15 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 - **Fast re-exports:** the picture renders in cached chunks, so after a small change only the affected seconds are rendered again.
 - **Text and captions:** titles in six styles (or your own saved ones), fade / slide / pop / typewriter animation, `.srt` caption import, and corner-pinned text that follows a surface between keyframes. Text is drawn by the app, so it looks identical in the preview and the file.
 
+### People: text behind them, silhouettes
+
+- **Find the person** in a clip and the app cuts them out of every frame, on your Mac's GPU — no upload, no account. The model (MediaPipe, Apache-2.0) ships with the app.
+- **Text behind a person:** keep them in front of titles and overlays, as in so many reels.
+- **Silhouettes:** fill the person solid white or see-through grey.
+- **Clean edges:** soften, shrink or expand the cut-out, and hide or hold the mask on any frame it gets wrong.
+- **Same in the export:** the export applies the edges with the same code as the preview, and a test compares the two.
+- **Body pose** is tracked too, and finds moments like the top of a jump — the cut points the assistant will suggest.
+
 ### A real editor underneath
 
 - **Media library**
@@ -114,6 +123,7 @@ Press **?** in the timeline toolbar for every keyboard shortcut.
 | ----- | -------------------------------------------------------------------------------------------------------------- |
 | App   | Electron, React 19, TypeScript at maximum strictness (no `any`, no casts, zod validation at every boundary)    |
 | Media | FFmpeg / FFprobe as child processes, VideoToolbox hardware encoding                                            |
+| Masks | MediaPipe Pose Landmarker in a Web Worker on the GPU — person masks and body pose, bundled, nothing downloaded |
 | Data  | SQLite (Node's built-in `node:sqlite`), one database per project                                               |
 | Time  | Integer frames and rational frame rates — never floating-point seconds on the timeline                         |
 | Tests | Vitest (unit + integration against real FFmpeg) and Playwright driving the real app — all test media generated |
@@ -138,7 +148,7 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Roll and slip edits with a two-up trim view
 - [x] Export: presets for YouTube, Shorts, Reels and TikTok, hardware encoding, a render cache, preview-matched output
 - [x] Text and captions: styles, animation, `.srt` import, corner-pin
-- [ ] Person masks: text behind people, silhouette effects
+- [x] Person masks: text behind people, silhouette effects, body pose
 - [ ] Transcription, footage search and hidden-cut detection
 - [ ] **Prompt editing via MCP: Claude Code or any LLM drives the editor**
 
