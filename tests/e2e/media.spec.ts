@@ -252,6 +252,8 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   makeClickTrack(song, 120);
   const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
   const page = await app.firstWindow();
+  // The same window size everywhere: on a small screen the timeline scrolls, and slots move.
+  await page.setViewportSize({ width: 1600, height: 1100 });
   await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Fill'));
   await page.getByRole('button', { name: 'New Project…' }).click();
   await stubOpenDialog(app, [join(card, 'DJI_0001.MP4'), song]);
@@ -283,9 +285,8 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   await waitForBackgroundTasks(page);
   // Aim only once the layout has settled (zoom to fit can still be applying on a slow
   // machine), and drag again with fresh measurements if the drop didn't register.
-  let slot2 = await stableBox(slots.nth(1));
   for (let attempt = 0; attempt < 3; attempt++) {
-    slot2 = await stableBox(slots.nth(1));
+    const slot2 = await stableBox(slots.nth(1));
     const laneBox = await stableBox(lane);
     await clip.dragTo(lane, {
       targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 },
@@ -299,9 +300,11 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
     }
   }
   await expect(placed).toHaveCount(1);
-  const placedBox = await placed.boundingBox();
-  expect(Math.abs((placedBox?.x ?? 0) - slot2.x)).toBeLessThan(2);
-  expect(Math.abs((placedBox?.width ?? 0) - slot2.width)).toBeLessThan(2);
+  // Compared with where slot 2 is now (the timeline may have scrolled since it was aimed at).
+  const placedBox = await stableBox(placed);
+  const slot2 = await stableBox(slots.nth(1));
+  expect(Math.abs(placedBox.x - slot2.x)).toBeLessThan(2);
+  expect(Math.abs(placedBox.width - slot2.width)).toBeLessThan(2);
   // Picture only: the music on A1 is untouched, and nothing was added to A1.
   await expect(timeline.getByRole('button', { name: /Audio clip/ })).toHaveCount(1);
 
