@@ -18,6 +18,17 @@ export interface FootageNote {
   readonly text: string;
 }
 
+export const StoredNoteSchema = z
+  .object({
+    id: z.number().int(),
+    source: NoteSourceSchema,
+    from: z.number().int().min(0),
+    to: z.number().int().min(0),
+    text: z.string(),
+  })
+  .readonly();
+export type StoredNote = z.infer<typeof StoredNoteSchema>;
+
 export const SearchHitSchema = z
   .object({
     mediaId: z.uuid(),

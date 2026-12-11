@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
-import type { AiStatus } from '../../../../shared/ai';
+import type { AiStatus } from '../../../../shared/ai/status';
 import { call, inform, setSettingsOpen, useAppState } from '../../state/store';
 
 const button =

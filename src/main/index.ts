@@ -1,5 +1,7 @@
 import { ExportService } from './export/export-service';
+import { AiService } from './ai/ai-service';
 import { ApiKeyStore } from './ai/api-key-store';
+import { fakeClaudeClient, httpClaudeClient } from './ai/claude-client';
 import { workerFrameMeter } from './media/frame-meter-worker';
 import { MaskBridge } from './media/mask-bridge';
 import { redIsPerson } from './media/red-key-masks';
@@ -161,6 +163,20 @@ void app.whenReady().then(() => {
       lastExport: () => lastExport,
       masks: maskBridge,
       apiKeys,
+      ai: new AiService({
+        projects,
+        jobs,
+        tools: () => ffmpeg.tools(),
+        keys: apiKeys,
+        // Automated tests swap Claude for a stand-in (no network, no key spent).
+        client:
+          process.env['AVE_TEST_CLAUDE'] === 'fake'
+            ? fakeClaudeClient()
+            : httpClaudeClient(() => apiKeys.key()),
+        onNotesChanged: (mediaId) => {
+          broadcast('footage:notesChanged', { mediaId });
+        },
+      }),
     }),
     isTrustedSender,
   );

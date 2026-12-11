@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 
 import {
@@ -5,6 +6,8 @@ import {
   CUT_POINT_LABELS,
   cutPoints,
 } from '../../../../shared/analysis/cut-points';
+import { DESCRIPTION_MAX } from '../../../../shared/ai/describe';
+import type { StoredNote } from '../../../../shared/analysis/search';
 import { shotTags } from '../../../../shared/analysis/shots';
 import {
   SHEET_PADDING,
@@ -19,7 +22,7 @@ import { displaySize } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
 import { formatTimecode } from '../../../../shared/time';
 import { call, showInSource, useAppState } from '../../state/store';
-import { useFootageAnalysis, usePoseMoments } from './analysis-data';
+import { useAiReady, useDescriptions, useFootageAnalysis, usePoseMoments } from './analysis-data';
 
 const button =
   'rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-40';
@@ -38,6 +41,17 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
   );
   const current = useFootageAnalysis(item);
   const pose = usePoseMoments(item);
+  const descriptions = useDescriptions(item);
+  const aiReady = useAiReady();
+  const [confirming, setConfirming] = useState(false);
+  const describing = useAppState((state) =>
+    state.jobs.some(
+      (candidate) =>
+        candidate.kind === 'describe' &&
+        (candidate.status === 'running' || candidate.status === 'queued') &&
+        candidate.label.endsWith(item.fileName),
+    ),
+  );
   const version = derived?.status === 'ready' ? derived.version : null;
 
   const video = item.info.video;
@@ -128,9 +142,27 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
                     <span className="block text-neutral-500">{shotTags(shot).join(' · ')}</span>
                   </span>
                 </button>
+                <ShotDescription note={descriptions.find((note) => note.from === shot.from)} />
               </li>
             ))}
           </ul>
+          <DescribeControls
+            ready={aiReady}
+            busy={describing}
+            confirming={confirming}
+            count={current.shots.length}
+            sheet={version === null ? null : mediaUrl('shotsheet', item.id, version)}
+            onAsk={() => {
+              setConfirming(true);
+            }}
+            onCancel={() => {
+              setConfirming(false);
+            }}
+            onSend={() => {
+              setConfirming(false);
+              void call('ai:describeShots', { mediaId: item.id });
+            }}
+          />
           {points.length > 0 ? (
             <div className="mt-1.5 text-xs text-neutral-400">
               <h4 className="mb-0.5 text-neutral-500">Cut points</h4>
@@ -155,5 +187,102 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
         </>
       )}
     </section>
+  );
+}
+
+function ShotDescription({ note }: { readonly note: StoredNote | undefined }): ReactElement | null {
+  if (note === undefined) {
+    return null;
+  }
+  return (
+    <input
+      aria-label="Shot description"
+      key={note.text}
+      defaultValue={note.text}
+      maxLength={DESCRIPTION_MAX}
+      className="mt-0.5 ml-1 w-[calc(100%-0.25rem)] rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-neutral-300 hover:border-neutral-700 focus:border-sky-600 focus:bg-neutral-950 focus:outline-none"
+      onBlur={(event) => {
+        const text = event.target.value;
+        if (text !== note.text) {
+          void call('footage:editDescription', { id: note.id, text });
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+/** Asking Claude to describe the shots: what will be sent is shown before anything is. */
+function DescribeControls({
+  ready,
+  busy,
+  confirming,
+  count,
+  sheet,
+  onAsk,
+  onCancel,
+  onSend,
+}: {
+  readonly ready: boolean | null;
+  readonly busy: boolean;
+  readonly confirming: boolean;
+  readonly count: number;
+  readonly sheet: string | null;
+  readonly onAsk: () => void;
+  readonly onCancel: () => void;
+  readonly onSend: () => void;
+}): ReactElement | null {
+  if (ready === null) {
+    return null;
+  }
+  if (!ready) {
+    return (
+      <p className="mt-1.5 text-xs text-neutral-500">
+        Turn on AI and add your Claude key in Settings (⌘,) to describe shots, so you can search for
+        what’s in them.
+      </p>
+    );
+  }
+  if (busy) {
+    return (
+      <p className="mt-1.5 text-xs text-neutral-500" role="status">
+        Describing shots with Claude…
+      </p>
+    );
+  }
+  if (!confirming) {
+    return (
+      <button type="button" className={`${button} mt-1.5`} onClick={onAsk}>
+        Describe with Claude…
+      </button>
+    );
+  }
+  return (
+    <div
+      className="mt-1.5 rounded border border-sky-800 bg-sky-950/40 p-2 text-xs text-neutral-300"
+      role="group"
+      aria-label="Send to Claude"
+    >
+      <p>
+        This sends {count} still {count === 1 ? 'frame' : 'frames'} (512 px, one per shot) and their
+        timecodes to Claude (Anthropic) to describe each shot. Nothing else — no video, no sound, no
+        file locations.
+      </p>
+      {sheet === null ? null : (
+        <img src={sheet} alt="The frames that will be sent" className="mt-1.5 w-full rounded-sm" />
+      )}
+      <div className="mt-1.5 flex gap-1.5">
+        <button type="button" className={button} onClick={onSend}>
+          Send to Claude
+        </button>
+        <button type="button" className={button} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }

@@ -3,8 +3,9 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
-import { SearchHitSchema } from './analysis/search';
-import { AiStatusSchema, ApiKeySchema } from './ai';
+import { NoteSourceSchema, SearchHitSchema, StoredNoteSchema } from './analysis/search';
+import { DESCRIPTION_MAX } from './ai/describe';
+import { AiStatusSchema, ApiKeySchema } from './ai/status';
 import { z } from 'zod';
 
 import { ColourParamsSchema } from './colour/grade';
@@ -92,6 +93,21 @@ export const INVOKE_CHANNELS = {
   /** Encrypts and saves a Claude API key (main only ever holds it). */
   'ai:saveKey': channel(z.object({ key: ApiKeySchema }).strict().readonly(), AiStatusSchema),
   'ai:removeKey': channel(Empty, AiStatusSchema),
+  /** Describes a clip's analysed shots with Claude (sends a few small stills; user-confirmed). */
+  'ai:describeShots': channel(z.object({ mediaId: z.uuid() }).strict().readonly(), Nothing),
+  /** A clip's notes from one source (e.g. its shot descriptions). */
+  'footage:notes': channel(
+    z.object({ mediaId: z.uuid(), source: NoteSourceSchema }).strict().readonly(),
+    z.array(StoredNoteSchema).readonly(),
+  ),
+  /** Edits a shot description (empty text removes it). */
+  'footage:editDescription': channel(
+    z
+      .object({ id: z.number().int().positive(), text: z.string().max(DESCRIPTION_MAX) })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
 
   'library:get': channel(Empty, LibrarySnapshotSchema),
   /** Every sequence of the open project (empty when none is open). */
@@ -287,6 +303,8 @@ export const EVENT_CHANNELS = {
   'timeline:changed': TimelineSnapshotSchema,
   'recipes:changed': z.array(StoredRecipeSchema).readonly(),
   'jobs:changed': z.array(JobSummarySchema).readonly(),
+  /** A clip's notes changed (e.g. new or edited shot descriptions). */
+  'footage:notesChanged': z.object({ mediaId: z.uuid() }).readonly(),
   /** A batch of frames for the renderer's person-mask worker (RGBA, width × height). */
   'masks:process': z
     .object({

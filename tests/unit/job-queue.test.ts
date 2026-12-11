@@ -17,6 +17,7 @@ const LIMITS: ConcurrencyLimits = {
   denoised: 1,
   mask: 1,
   shots: 1,
+  describe: 1,
   export: 1,
 };
 

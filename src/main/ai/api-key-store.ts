@@ -3,7 +3,7 @@
  * macOS Keychain) and stored only as ciphertext. Only main ever decrypts it; the renderer learns
  * just whether one is saved and its last four characters. Nothing here logs or returns the key.
  */
-import type { AiStatus } from '../../shared/ai';
+import type { AiStatus } from '../../shared/ai/status';
 import { appError } from '../../shared/errors';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';

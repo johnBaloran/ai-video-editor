@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiKeyStore } from '../../src/main/ai/api-key-store';
 import type { KeyCrypto } from '../../src/main/ai/api-key-store';
-import { ApiKeySchema } from '../../src/shared/ai';
+import { ApiKeySchema } from '../../src/shared/ai/status';
 import { INVOKE_SCHEMAS } from '../../src/shared/ipc';
 
 const KEY = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789-WXYZ';

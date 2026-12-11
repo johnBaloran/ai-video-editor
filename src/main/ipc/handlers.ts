@@ -1,4 +1,5 @@
-import { searchNotes } from '../search/footage-notes';
+import { listNotes, searchNotes } from '../search/footage-notes';
+import type { AiService } from '../ai/ai-service';
 import type { ApiKeyStore } from '../ai/api-key-store';
 import { clearExportCache } from '../export/export-cache';
 import type { MaskBridge } from '../media/mask-bridge';
@@ -43,6 +44,7 @@ interface Deps {
   readonly lastExport: () => string | null;
   readonly masks: MaskBridge;
   readonly apiKeys: ApiKeyStore;
+  readonly ai: AiService;
 }
 
 function defaultProjectsDir(): string {
@@ -124,6 +126,7 @@ export function createInvokeHandlers({
   lastExport,
   masks,
   apiKeys,
+  ai,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -198,6 +201,15 @@ export function createInvokeHandlers({
     'ai:getStatus': async () => ok(await apiKeys.status()),
     'ai:saveKey': (request) => apiKeys.save(request.key),
     'ai:removeKey': async () => ok(await apiKeys.remove()),
+    'ai:describeShots': (request) => ai.describeShots(request.mediaId),
+    'footage:notes': (request) => {
+      const target = projects.currentTarget();
+      return Promise.resolve(
+        ok(target === null ? [] : listNotes(target.db, request.mediaId, request.source)),
+      );
+    },
+    'footage:editDescription': (request) =>
+      Promise.resolve(ai.editDescription(request.id, request.text)),
     'project:close': () => projects.close(),
     'project:clearExportCache': () => {
       const target = projects.currentTarget();

@@ -1,3 +1,5 @@
+import { fakeClaudeClient } from '../../src/main/ai/claude-client';
+import { describeShots } from '../../src/main/ai/describe-shots';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -94,6 +96,59 @@ describe('footage analysis through FFmpeg', () => {
       expect(shot.keyFrame).toBeGreaterThanOrEqual(shot.from + (shot.to - shot.from) / 4 - 1);
       expect(shot.keyFrame).toBeLessThan(shot.to - (shot.to - shot.from) / 4 + 1);
     }
+  }, 60_000);
+
+  it('describes each shot from its key frame (stand-in Claude), as small JPEGs', async () => {
+    const video = info.video;
+    if (video === null) {
+      throw new Error('no video');
+    }
+    const output = join(temp, 'shots-for-describe.json');
+    const analysed = await analyseShots({
+      ffmpeg: tools.ffmpeg,
+      path: clip,
+      video,
+      durationUs: info.durationUs,
+      output,
+      meter: directFrameMeter(),
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+    });
+    if (!analysed.ok) {
+      throw new Error(analysed.error.message);
+    }
+    let sentImages = 0;
+    const stand = fakeClaudeClient();
+    const described = await describeShots({
+      ffmpeg: tools.ffmpeg,
+      path: clip,
+      clipName: 'shots.mp4',
+      video,
+      analysis: analysed.value,
+      client: {
+        messages: (body, signal) => {
+          const json = JSON.stringify(body);
+          sentImages += (json.match(/"type":"image"/g) ?? []).length;
+          // Every image is a real JPEG.
+          for (const match of json.matchAll(/"data":"([^"]+)"/g)) {
+            expect(
+              Buffer.from(match[1] ?? '', 'base64')
+                .subarray(0, 2)
+                .toString('hex'),
+            ).toBe('ffd8');
+          }
+          return stand.messages(body, signal);
+        },
+      },
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+    });
+    expect(described.ok && described.value).toEqual([
+      { shot: 0, text: 'test description of shot 0' },
+      { shot: 1, text: 'test description of shot 1' },
+      { shot: 2, text: 'test description of shot 2' },
+    ]);
+    expect(sentImages).toBe(3);
   }, 60_000);
 
   it('puts the key-frame sheet beside the analysis, finished or in progress', () => {
