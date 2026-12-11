@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { FootageAnalysisSchema, shotTags } from '../../../../shared/analysis/shots';
-import type { FootageAnalysis } from '../../../../shared/analysis/shots';
+import {
+  CUT_POINT_HINTS,
+  CUT_POINT_LABELS,
+  cutPoints,
+} from '../../../../shared/analysis/cut-points';
+import { shotTags } from '../../../../shared/analysis/shots';
 import {
   SHEET_PADDING,
   SHEET_TILE_WIDTH,
@@ -16,6 +19,7 @@ import { displaySize } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
 import { formatTimecode } from '../../../../shared/time';
 import { call, showInSource, useAppState } from '../../state/store';
+import { useFootageAnalysis, usePoseMoments } from './analysis-data';
 
 const button =
   'rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-40';
@@ -32,28 +36,9 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
         candidate.label.endsWith(item.fileName),
     ),
   );
-  const [analysis, setAnalysis] = useState<{ version: string; value: FootageAnalysis } | null>(
-    null,
-  );
+  const current = useFootageAnalysis(item);
+  const pose = usePoseMoments(item);
   const version = derived?.status === 'ready' ? derived.version : null;
-  useEffect(() => {
-    if (version === null) {
-      return undefined;
-    }
-    let live = true;
-    void fetch(mediaUrl('shots', item.id, version))
-      .then((response) => response.json())
-      .then((json: unknown) => {
-        const parsed = FootageAnalysisSchema.safeParse(json);
-        if (live && parsed.success) {
-          setAnalysis({ version, value: parsed.data });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [item.id, version]);
 
   const video = item.info.video;
   if (video === null || item.info.durationUs === 0) {
@@ -64,8 +49,8 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
   const analyse = (): void => {
     void call('media:analyseShots', { mediaIds: [item.id] });
   };
-  const current = analysis !== null && analysis.version === version ? analysis.value : null;
   const tc = (frame: number): string => formatTimecode(toFrames(frame), rate);
+  const points = current === null ? [] : cutPoints(current, pose);
 
   // Cutting the key-frame sheet back into tiles (same layout as the sheet was made with).
   const size = displaySize(video);
@@ -146,44 +131,24 @@ export function ShotsSection({ item }: { readonly item: MediaItem }): ReactEleme
               </li>
             ))}
           </ul>
-          {current.wipes.length > 0 || current.shots.some((shot) => shot.motionPeak !== null) ? (
+          {points.length > 0 ? (
             <div className="mt-1.5 text-xs text-neutral-400">
               <h4 className="mb-0.5 text-neutral-500">Cut points</h4>
               <ul aria-label="Cut points" className="flex flex-wrap gap-1">
-                {current.wipes.map((wipe) => (
-                  <li key={`wipe-${String(wipe.frame)}`}>
+                {points.map((point) => (
+                  <li key={`${point.kind}-${String(point.frame)}`}>
                     <button
                       type="button"
                       className={button}
-                      title="The lens is covered here — a hidden cut point"
+                      title={CUT_POINT_HINTS[point.kind]}
                       onClick={() => {
-                        showInSource(item.id, wipe.frame);
+                        showInSource(item.id, point.frame);
                       }}
                     >
-                      Lens covered · {tc(wipe.frame)}
+                      {CUT_POINT_LABELS[point.kind]} · {tc(point.frame)}
                     </button>
                   </li>
                 ))}
-                {current.shots.flatMap((shot) =>
-                  shot.motionPeak === null
-                    ? []
-                    : [
-                        <li key={`peak-${String(shot.motionPeak)}`}>
-                          <button
-                            type="button"
-                            className={button}
-                            title="The camera moves fastest here — cut on the action"
-                            onClick={() => {
-                              if (shot.motionPeak !== null) {
-                                showInSource(item.id, shot.motionPeak);
-                              }
-                            }}
-                          >
-                            Fastest move · {tc(shot.motionPeak)}
-                          </button>
-                        </li>,
-                      ],
-                )}
               </ul>
             </div>
           ) : null}

@@ -238,7 +238,7 @@ export function analyseFootage(stats: readonly FrameStats[], rate: Rational): Fo
 }
 
 /** How the camera moved (the picture moves the other way). */
-const CAMERA: Readonly<Record<Direction, string>> = {
+export const CAMERA_MOVES: Readonly<Record<Direction, string>> = {
   still: 'Still',
   left: 'Pans right',
   right: 'Pans left',
@@ -248,7 +248,7 @@ const CAMERA: Readonly<Record<Direction, string>> = {
 
 /** Plain-language tags for a shot. */
 export function shotTags(shot: Shot): string[] {
-  const tags = [CAMERA[shot.direction]];
+  const tags = [CAMERA_MOVES[shot.direction]];
   tags.push(shot.shake < 0.2 ? 'Steady' : shot.shake < 0.5 ? 'Some shake' : 'Shaky');
   if (shot.brightness < 60) {
     tags.push('Dark');

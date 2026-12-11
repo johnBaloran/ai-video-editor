@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import {
+  dropMedia,
   launchApp,
   makeShotsClip,
   makeTempDir,
@@ -47,5 +48,17 @@ test('footage analysis: shots with key frames and camera moves, and a hidden cut
   // A shot jumps to its key frame (inside the shot).
   await list.nth(1).getByRole('button').click();
   await expect(page.getByTestId('viewer-timecode')).toHaveText(/00:00:0[23]:\d\d/);
+
+  // On the timeline, split inside the pan: the cut between the halves continues the same move.
+  const timeline = page.getByTestId('timeline');
+  await dropMedia(page, 'shots.mp4', 'lane-V1', { x: 4, y: 20 });
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await timeline.getByTestId('timeline-ruler').click({ position: { x: 201, y: 10 } });
+  await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:03:10');
+  await timeline.getByRole('button', { name: 'Split at playhead' }).click();
+  await timeline.getByRole('button', { name: 'Video clip shots.mp4' }).first().click();
+  await expect(page.getByRole('region', { name: 'Cut flow' }).getByTestId('cut-flow')).toHaveText(
+    'Pans right → Pans right · Smooth — both move the same way',
+  );
   await app.close();
 });

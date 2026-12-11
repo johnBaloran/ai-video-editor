@@ -10,6 +10,7 @@ import { withLinked } from '../timeline/edits';
 import { ColourControls } from './ColourControls';
 import { AudioControls } from './AudioControls';
 import { PersonControls } from './PersonControls';
+import { CutFlow } from './CutFlow';
 import { EffectsControls } from './EffectsControls';
 import { LookMatch } from './LookMatch';
 import { SpeedControls } from './SpeedControls';
@@ -166,6 +167,7 @@ function ClipDetails({
   }
 
   const item = media.find((candidate) => candidate.id === clip.mediaId);
+  const mediaById = new Map(media.map((candidate) => [candidate.id, candidate]));
   const track = sequence.tracks.find((candidate) => candidate.id === clip.trackId);
   const facts = item === undefined ? undefined : mediaFacts(item.id, item.info, item.role);
   // Source points shown at the media's own frame rate (or the sequence rate for sound-only media).
@@ -208,6 +210,7 @@ function ClipDetails({
         <>
           <EffectsControls sequence={sequence} clip={clip} />
           <PersonControls sequence={sequence} clip={clip} item={item} />
+          <CutFlow sequence={sequence} clip={clip} items={mediaById} />
         </>
       ) : (
         <AudioControls sequence={sequence} clip={clip} item={item} />
