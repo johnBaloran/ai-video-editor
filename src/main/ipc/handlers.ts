@@ -1,3 +1,4 @@
+import type { ApiKeyStore } from '../ai/api-key-store';
 import { clearExportCache } from '../export/export-cache';
 import type { MaskBridge } from '../media/mask-bridge';
 import { readFile, stat } from 'node:fs/promises';
@@ -40,6 +41,7 @@ interface Deps {
   readonly exports: ExportService;
   readonly lastExport: () => string | null;
   readonly masks: MaskBridge;
+  readonly apiKeys: ApiKeyStore;
 }
 
 function defaultProjectsDir(): string {
@@ -120,6 +122,7 @@ export function createInvokeHandlers({
   exports,
   lastExport,
   masks,
+  apiKeys,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -191,6 +194,9 @@ export function createInvokeHandlers({
       return dir === null ? ok(null) : projects.saveAs(dir);
     },
 
+    'ai:getStatus': async () => ok(await apiKeys.status()),
+    'ai:saveKey': (request) => apiKeys.save(request.key),
+    'ai:removeKey': async () => ok(await apiKeys.remove()),
     'project:close': () => projects.close(),
     'project:clearExportCache': () => {
       const target = projects.currentTarget();

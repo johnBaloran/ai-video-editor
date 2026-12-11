@@ -1,9 +1,10 @@
 import { ExportService } from './export/export-service';
+import { ApiKeyStore } from './ai/api-key-store';
 import { MaskBridge } from './media/mask-bridge';
 import { redIsPerson } from './media/red-key-masks';
 import { join } from 'node:path';
 
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, safeStorage } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 
 import { APP_NAME } from '../shared/app-info';
@@ -88,6 +89,27 @@ app.on('web-contents-created', (_event, contents) => {
 void app.whenReady().then(() => {
   const appStore = AppStore.open(join(app.getPath('userData'), 'app.sqlite'));
   const ffmpeg = new FfmpegTools(() => appStore.getPreference('ffmpegDir') ?? null);
+  const apiKeys = new ApiKeyStore(
+    {
+      available: () => safeStorage.isAsyncEncryptionAvailable(),
+      encrypt: (plain) => safeStorage.encryptStringAsync(plain),
+      decrypt: async (cipher) => (await safeStorage.decryptStringAsync(cipher)).result,
+    },
+    {
+      cipher: () => appStore.getPreference('claudeKeyCipher'),
+      hint: () => appStore.getPreference('claudeKeyHint'),
+      enabled: () => appStore.settings().aiEnabled,
+      save: (cipher, hint) => {
+        if (cipher === null || hint === null) {
+          appStore.removePreference('claudeKeyCipher');
+          appStore.removePreference('claudeKeyHint');
+        } else {
+          appStore.setPreference('claudeKeyCipher', cipher);
+          appStore.setPreference('claudeKeyHint', hint);
+        }
+      },
+    },
+  );
   const jobs = new JobQueue((summaries) => {
     broadcast('jobs:changed', summaries);
   });
@@ -136,6 +158,7 @@ void app.whenReady().then(() => {
       }),
       lastExport: () => lastExport,
       masks: maskBridge,
+      apiKeys,
     }),
     isTrustedSender,
   );

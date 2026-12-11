@@ -51,6 +51,10 @@ const PresetRow = z.object({
 const PREFERENCE_SCHEMAS = {
   ffmpegDir: z.string().min(1).nullable(),
   proxyHeight: ProxyHeightSchema,
+  aiEnabled: z.boolean(),
+  /** The Claude API key, encrypted by safeStorage (base64 ciphertext; never the key). */
+  claudeKeyCipher: z.string().min(1),
+  claudeKeyHint: z.string().max(4),
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;
@@ -212,14 +216,24 @@ export class AppStore {
   }
 
   settings(): AppSettings {
-    return { proxyHeight: this.getPreference('proxyHeight') ?? DEFAULT_APP_SETTINGS.proxyHeight };
+    return {
+      proxyHeight: this.getPreference('proxyHeight') ?? DEFAULT_APP_SETTINGS.proxyHeight,
+      aiEnabled: this.getPreference('aiEnabled') ?? DEFAULT_APP_SETTINGS.aiEnabled,
+    };
   }
 
   updateSettings(update: AppSettingsUpdate): AppSettings {
     if (update.proxyHeight !== undefined) {
       this.setPreference('proxyHeight', update.proxyHeight);
     }
+    if (update.aiEnabled !== undefined) {
+      this.setPreference('aiEnabled', update.aiEnabled);
+    }
     return this.settings();
+  }
+
+  removePreference(key: PreferenceKey): void {
+    this.db.prepare('DELETE FROM preferences WHERE key = ?').run(key);
   }
 
   setPreference<K extends PreferenceKey>(key: K, value: PreferenceValue<K>): void {

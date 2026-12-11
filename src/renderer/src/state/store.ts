@@ -95,6 +95,7 @@ export interface AppState {
   /** Recipe dialogs: the library, or one recipe open in the editor. */
   /** The export dialog is open. */
   readonly exportOpen: boolean;
+  readonly settingsOpen: boolean;
   readonly recipeDialog:
     { readonly kind: 'library' } | { readonly kind: 'editor'; readonly recipeId: string } | null;
 }
@@ -120,6 +121,7 @@ let state: AppState = {
   recipes: [],
   recipeDialog: null,
   exportOpen: false,
+  settingsOpen: false,
   transformPreview: null,
   colourPreview: null,
   opacityPreview: null,
@@ -259,6 +261,10 @@ export function setOpacityPreview(opacityPreview: AppState['opacityPreview']): v
 
 export function setTrimFrames(trimFrames: AppState['trimFrames']): void {
   setState((previous) => ({ ...previous, trimFrames }));
+}
+
+export function setSettingsOpen(settingsOpen: boolean): void {
+  setState((previous) => ({ ...previous, settingsOpen }));
 }
 
 export function setExportOpen(exportOpen: boolean): void {

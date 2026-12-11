@@ -1,6 +1,7 @@
 import { app, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 
+import { APP_NAME } from '../shared/app-info';
 import type { MenuAction } from '../shared/ipc';
 
 /**
@@ -22,7 +23,22 @@ export function installApplicationMenu(send: (action: MenuAction) => void): void
   });
 
   const template: MenuItemConstructorOptions[] = [
-    { role: 'appMenu' },
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        item('app.settings', 'Settings…', 'CmdOrCtrl+,'),
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
     {
       label: 'File',
       submenu: [

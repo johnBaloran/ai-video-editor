@@ -2,7 +2,7 @@
 import type { UserEditCommand } from '../../../shared/commands/edit-command';
 import type { MenuAction } from '../../../shared/ipc';
 import type { MediaRole } from '../../../shared/model/media';
-import { call, getState, inform, setLibrary, setExportOpen } from './store';
+import { call, getState, inform, setLibrary, setExportOpen, setSettingsOpen } from './store';
 
 /** Inputs you type into (⌘Z belongs to their text); checkboxes, sliders etc. aren't. */
 const TYPED_INPUTS = new Set(['text', 'search', 'number', 'email', 'url', 'tel', 'password']);
@@ -137,6 +137,9 @@ export function runMenuAction(action: MenuAction): Promise<void> {
       return importMedia('folder');
     case 'media.importReference':
       return importMedia('files', 'reference');
+    case 'app.settings':
+      setSettingsOpen(true);
+      return Promise.resolve();
     case 'file.clearExportCache':
       return clearExportCache();
     case 'file.export':

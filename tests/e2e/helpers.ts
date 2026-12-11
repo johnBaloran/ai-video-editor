@@ -19,7 +19,8 @@ export function launchApp(
   env: Readonly<Record<string, string>> = {},
 ): Promise<ElectronApplication> {
   return electron.launch({
-    args: ['.'],
+    // A mock Keychain: tests never touch (or prompt for) the real macOS Keychain.
+    args: ['.', '--use-mock-keychain'],
     env: { ...process.env, ...env, AVE_USER_DATA_DIR: userDataDir },
   });
 }

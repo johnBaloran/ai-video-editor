@@ -3,6 +3,7 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
+import { AiStatusSchema, ApiKeySchema } from './ai';
 import { z } from 'zod';
 
 import { ColourParamsSchema } from './colour/grade';
@@ -85,6 +86,11 @@ export const INVOKE_CHANNELS = {
 
   'settings:get': channel(Empty, AppSettingsSchema),
   'settings:update': channel(AppSettingsUpdateSchema, AppSettingsSchema),
+  /** Whether AI is on and a Claude key is saved (never the key itself). */
+  'ai:getStatus': channel(Empty, AiStatusSchema),
+  /** Encrypts and saves a Claude API key (main only ever holds it). */
+  'ai:saveKey': channel(z.object({ key: ApiKeySchema }).strict().readonly(), AiStatusSchema),
+  'ai:removeKey': channel(Empty, AiStatusSchema),
 
   'library:get': channel(Empty, LibrarySnapshotSchema),
   /** Every sequence of the open project (empty when none is open). */
@@ -247,6 +253,7 @@ export const INVOKE_SCHEMAS: {
 } = INVOKE_CHANNELS;
 
 export const MENU_ACTIONS = [
+  'app.settings',
   'project.new',
   'project.open',
   'project.saveAs',
