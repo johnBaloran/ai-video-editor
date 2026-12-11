@@ -49,6 +49,19 @@ test('footage analysis: shots with key frames and camera moves, and a hidden cut
   await list.nth(1).getByRole('button').click();
   await expect(page.getByTestId('viewer-timecode')).toHaveText(/00:00:0[23]:\d\d/);
 
+  // Search finds moments in the footage by what's in them, not just file names.
+  const search = page.getByLabel('Search media');
+  await search.fill('camera pans right');
+  const moments = page.getByRole('region', { name: 'Moments in your footage' });
+  await expect(moments.getByRole('button')).toHaveCount(1);
+  await expect(moments).toContainText('00:00:02:00');
+  await search.fill('lens covered');
+  await expect(moments.getByRole('button')).toHaveCount(1);
+  await moments.getByRole('button').click();
+  await expect(page.getByTestId('viewer-timecode')).toHaveText('00:00:04:20');
+  await search.fill('');
+  await expect(moments).toHaveCount(0);
+
   // On the timeline, split inside the pan: the cut between the halves continues the same move.
   const timeline = page.getByTestId('timeline');
   await dropMedia(page, 'shots.mp4', 'lane-V1', { x: 4, y: 20 });

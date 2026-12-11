@@ -1,3 +1,4 @@
+import { searchNotes } from '../../src/main/search/footage-notes';
 import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
 import { execFileSync } from 'node:child_process';
@@ -325,6 +326,32 @@ describe('proxies', () => {
       readdirSync(join(projectDir, 'cache/proxies')).filter((f) => f.includes('.partial')),
     ).toEqual([]);
     expect(cardClip().derived.proxy?.status).not.toBe('ready');
+  }, 60_000);
+});
+
+describe('footage analysis and search', () => {
+  it('analyses a clip, indexes its shots, and finds moments by everyday words', async () => {
+    const clip = cardClip();
+    unwrap(media.analyseShots([clip.id]));
+    await settle();
+    expect(cardClip().derived.shots?.status).toBe('ready');
+    expect(media.resolveAsset('shots', clip.id)?.contentType).toBe('application/json');
+    expect(media.resolveAsset('shotsheet', clip.id)?.contentType).toBe('image/jpeg');
+    const db = projects.currentTarget()?.db;
+    if (db === undefined) {
+      throw new Error('no project');
+    }
+    // A test pattern on a tripod: one still, steady, sharp shot.
+    const hits = searchNotes(db, 'steady still shots');
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => hit.mediaId === clip.id && hit.source === 'shots')).toBe(true);
+    expect(searchNotes(db, 'shaky')).toEqual([]);
+    // Word endings are stemmed: a plural finds the singular.
+    expect(searchNotes(db, 'tripods').length).toBeGreaterThan(0);
+    // Analysing again replaces the notes instead of adding more.
+    unwrap(media.analyseShots([clip.id]));
+    await settle();
+    expect(searchNotes(db, 'steady still')).toHaveLength(hits.length);
   }, 60_000);
 });
 

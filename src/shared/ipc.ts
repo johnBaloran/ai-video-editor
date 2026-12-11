@@ -3,6 +3,7 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
+import { SearchHitSchema } from './analysis/search';
 import { AiStatusSchema, ApiKeySchema } from './ai';
 import { z } from 'zod';
 
@@ -125,6 +126,14 @@ export const INVOKE_CHANNELS = {
   'media:makeMasks': channel(MediaIdsRequest, Nothing),
   /** Footage analysis: shots, key frames, brightness/blur/shake, movement, wipes. */
   'media:analyseShots': channel(MediaIdsRequest, Nothing),
+  /** Moments in the open project's footage matching what was typed (shots now; more later). */
+  'footage:search': channel(
+    z
+      .object({ query: z.string().max(200) })
+      .strict()
+      .readonly(),
+    z.array(SearchHitSchema).readonly(),
+  ),
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),

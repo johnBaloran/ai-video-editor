@@ -1,3 +1,4 @@
+import { searchNotes } from '../search/footage-notes';
 import type { ApiKeyStore } from '../ai/api-key-store';
 import { clearExportCache } from '../export/export-cache';
 import type { MaskBridge } from '../media/mask-bridge';
@@ -480,6 +481,10 @@ export function createInvokeHandlers({
     'media:denoise': (request) => {
       const result = media.createDenoised(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);
+    },
+    'footage:search': (request) => {
+      const target = projects.currentTarget();
+      return Promise.resolve(ok(target === null ? [] : searchNotes(target.db, request.query)));
     },
     'media:analyseShots': (request) => {
       const result = media.analyseShots(request.mediaIds);

@@ -3,6 +3,10 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import { shotNotes } from '../../shared/analysis/search';
+import type { FootageNote } from '../../shared/analysis/search';
+import { FootageAnalysisSchema } from '../../shared/analysis/shots';
+import { replaceNotes } from '../search/footage-notes';
 import type { FrameMeter } from './frame-meter';
 import { analyseShots, shotSheetPath } from './shots-job';
 import { makeMasks } from './mask-job';
@@ -10,7 +14,7 @@ import type { MaskBatch, MaskBatchResult } from './mask-bridge';
 import { cubeFile, sampleLut } from '../../shared/colour/grade';
 import { hlgToRec709 } from '../../shared/colour/hlg';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
@@ -114,6 +118,7 @@ const PROBE_CONCURRENCY = 4;
 const LIBRARY_NOTIFY_MS = 250;
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.json': 'application/json',
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
   '.mov': 'video/quicktime',
@@ -172,6 +177,16 @@ function writeHlgCube(cacheDir: string): string {
     writeFileSync(path, cubeFile(sampleLut(hlgToRec709)));
   }
   return path;
+}
+
+/** Search notes from a finished analysis file (none if it can't be read). */
+function notesFromAnalysis(path: string): FootageNote[] {
+  try {
+    const parsed = FootageAnalysisSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+    return parsed.success ? shotNotes(parsed.data) : [];
+  } catch {
+    return [];
+  }
 }
 
 export class MediaService {
@@ -571,9 +586,14 @@ export class MediaService {
     }
     renameSync(partial, output);
     const profile = result.value;
+    // Shot analysis feeds footage search.
+    const notes = kind === 'shots' ? notesFromAnalysis(output) : null;
     transaction(after.db, () => {
       if (profile !== null) {
         setStyleProfile(after.db, mediaId, profile);
+      }
+      if (notes !== null) {
+        replaceNotes(after.db, mediaId, 'shots', notes);
       }
       setDerived(after.db, mediaId, kind, 'ready', relative, null);
     });

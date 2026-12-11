@@ -379,6 +379,36 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE derived_assets_v22 RENAME TO derived_assets;
     `,
   },
+  {
+    version: 23,
+    name: 'footage search',
+    sql: `
+      -- Notes about moments in clips (analysis, descriptions, transcripts) and their full-text
+      -- index (porter stemming: "panning" finds "pan").
+      CREATE TABLE footage_notes (
+        id INTEGER PRIMARY KEY,
+        media_id TEXT NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+        source TEXT NOT NULL CHECK (source IN ('shots', 'description', 'transcript')),
+        from_frame INTEGER NOT NULL CHECK (from_frame >= 0),
+        to_frame INTEGER NOT NULL CHECK (to_frame >= from_frame),
+        text TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX footage_notes_media ON footage_notes (media_id, source);
+      CREATE VIRTUAL TABLE footage_search USING fts5(
+        text, content = 'footage_notes', content_rowid = 'id', tokenize = 'porter unicode61'
+      );
+      CREATE TRIGGER footage_notes_ai AFTER INSERT ON footage_notes BEGIN
+        INSERT INTO footage_search (rowid, text) VALUES (new.id, new.text);
+      END;
+      CREATE TRIGGER footage_notes_ad AFTER DELETE ON footage_notes BEGIN
+        INSERT INTO footage_search (footage_search, rowid, text) VALUES ('delete', old.id, old.text);
+      END;
+      CREATE TRIGGER footage_notes_au AFTER UPDATE ON footage_notes BEGIN
+        INSERT INTO footage_search (footage_search, rowid, text) VALUES ('delete', old.id, old.text);
+        INSERT INTO footage_search (rowid, text) VALUES (new.id, new.text);
+      END;
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

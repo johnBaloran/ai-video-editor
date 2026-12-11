@@ -1,3 +1,4 @@
+import { FootageMoments } from './FootageMoments';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef } from 'react';
 import type { DragEvent, KeyboardEvent, MouseEvent, ReactElement } from 'react';
@@ -146,7 +147,7 @@ export function MediaBrowser(): ReactElement {
           <input
             type="search"
             aria-label="Search media"
-            placeholder="Search name, tag, codec…"
+            placeholder="Search names, tags, or what’s in shots…"
             value={browser.search}
             className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-sky-600"
             onChange={(event) => {
@@ -244,6 +245,8 @@ export function MediaBrowser(): ReactElement {
           </button>
         </div>
       ) : null}
+
+      {asReference ? null : <FootageMoments search={browser.search} media={library.media} />}
 
       {items.length === 0 ? (
         asReference ? (
