@@ -43,8 +43,23 @@ test('transcripts: transcribe, read word by word, jump to a word, search speech,
   await text.getByRole('button', { name: 'welcome' }).click();
   await expect(page.getByTestId('viewer-timecode')).toHaveText('00:00:00;17');
 
+  // Correct a misheard word: search follows the correction.
+  await text.getByRole('button', { name: 'Correct sentence 2' }).click();
+  const field = section.getByLabel('Corrected sentence');
+  await expect(field).toHaveValue('Um, today we make coffee.');
+  await field.fill('Um, today we make espresso.');
+  await field.press('Enter');
+  await expect(text).toContainText('today we make espresso.');
+  await page.getByLabel('Search media').fill('espresso');
+  await expect(
+    page.getByRole('region', { name: 'Moments in your footage' }).getByRole('button'),
+  ).toHaveCount(1);
+  await page.getByLabel('Search media').fill('coffee');
+  await expect(page.getByRole('region', { name: 'Moments in your footage' })).toHaveCount(0);
+  await page.getByLabel('Search media').fill('');
+
   // Search finds what was said.
-  await page.getByLabel('Search media').fill('make coffee');
+  await page.getByLabel('Search media').fill('make espresso');
   const moments = page.getByRole('region', { name: 'Moments in your footage' });
   await expect(moments.getByRole('button')).toHaveCount(1);
   await expect(moments).toContainText('DJI_0001.MP4');

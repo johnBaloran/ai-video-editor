@@ -156,6 +156,19 @@ export const INVOKE_CHANNELS = {
   'media:analyseShots': channel(MediaIdsRequest, Nothing),
   /** Transcribes speech, word by word, on this Mac (whisper.cpp). */
   'media:transcribe': channel(MediaIdsRequest, Nothing),
+  /** Replaces some words of a transcript with corrected text (a sentence, typically). */
+  'transcript:correct': channel(
+    z
+      .object({
+        mediaId: z.uuid(),
+        start: z.number().int().min(0),
+        count: z.number().int().min(1).max(500),
+        text: z.string().max(2000),
+      })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
   /** Saves a clip's transcript as text or subtitles where the user chooses (false if cancelled). */
   'transcript:export': channel(
     z

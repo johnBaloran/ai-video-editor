@@ -112,3 +112,54 @@ export function transcriptSrt(transcript: Transcript): string {
     )
     .join('\n');
 }
+
+/**
+ * The transcript with `count` words from `start` replaced by `text` (a corrected sentence).
+ * Same number of words: each keeps its timing. Otherwise the span's time is shared out by word
+ * length. Empty text removes those words. Null if the range or text isn't usable.
+ */
+export function correctWords(
+  transcript: Transcript,
+  start: number,
+  count: number,
+  text: string,
+): Transcript | null {
+  const old = transcript.words.slice(start, start + count);
+  const first = old[0];
+  const last = old[old.length - 1];
+  if (count < 1 || first === undefined || last === undefined || old.length !== count) {
+    return null;
+  }
+  const replacements = text
+    .split(/\s+/)
+    .filter((word) => word.length > 0)
+    .map((word) => word.slice(0, 80));
+  if (replacements.length > 200) {
+    return null;
+  }
+  let words: TranscriptWord[];
+  if (replacements.length === old.length) {
+    words = old.map((word, i) => ({ ...word, text: replacements[i] ?? word.text }));
+  } else {
+    const span = last.to - first.from;
+    const letters = replacements.reduce((sum, word) => sum + word.length, 0);
+    let at = first.from;
+    words = replacements.map((word, i) => {
+      const to =
+        i === replacements.length - 1
+          ? last.to
+          : Math.round(at + (span * word.length) / Math.max(1, letters));
+      const timed = { text: word, from: at, to: Math.max(at, to) };
+      at = timed.to;
+      return timed;
+    });
+  }
+  return {
+    ...transcript,
+    words: [
+      ...transcript.words.slice(0, start),
+      ...words,
+      ...transcript.words.slice(start + count),
+    ],
+  };
+}

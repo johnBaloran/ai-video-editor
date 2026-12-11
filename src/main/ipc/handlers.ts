@@ -542,6 +542,10 @@ export function createInvokeHandlers({
       await writeFile(path, content, 'utf8');
       return ok(true);
     },
+    'transcript:correct': (request) =>
+      Promise.resolve(
+        media.correctTranscript(request.mediaId, request.start, request.count, request.text),
+      ),
     'media:transcribe': (request) => {
       const result = media.transcribe(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);

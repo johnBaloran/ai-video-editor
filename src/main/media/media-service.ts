@@ -4,7 +4,7 @@
  * can be tested in plain Node.
  */
 import type { Rational } from '../../shared/time';
-import { TranscriptSchema, transcriptNotes } from '../../shared/transcript';
+import { correctWords, TranscriptSchema, transcriptNotes } from '../../shared/transcript';
 import type { Transcript } from '../../shared/transcript';
 import { transcribe } from '../transcription/transcribe-job';
 import { shotNotes } from '../../shared/analysis/search';
@@ -397,6 +397,43 @@ export class MediaService {
     } catch {
       return err(appError('INTERNAL', 'The transcript is unreadable — transcribe it again'));
     }
+  }
+
+  /** Saves a corrected sentence (words `start`…`start + count`), keeping timings sensible. */
+  correctTranscript(mediaId: string, start: number, count: number, text: string): Result<null> {
+    const target = this.deps.projects.currentTarget();
+    const record = target === null ? undefined : getMediaRecord(target.db, mediaId);
+    const row = target === null ? undefined : getDerived(target.db, mediaId, 'transcript');
+    const current = this.transcript(mediaId);
+    if (
+      target === null ||
+      record === undefined ||
+      row === undefined ||
+      row.file === null ||
+      !current.ok
+    ) {
+      return current.ok ? err(appError('NOT_FOUND', 'This clip hasn’t been transcribed')) : current;
+    }
+    const corrected = correctWords(current.value.transcript, start, count, text);
+    if (corrected === null) {
+      return err(appError('VALIDATION', 'That part of the transcript has changed — try again'));
+    }
+    const path = join(target.dir, row.file);
+    const partial = partialPath(path);
+    writeFileSync(partial, JSON.stringify(corrected));
+    renameSync(partial, path);
+    const file = row.file;
+    transaction(target.db, () => {
+      replaceNotes(
+        target.db,
+        mediaId,
+        'transcript',
+        transcriptNotes(corrected, this.viewerRate(record)),
+      );
+      setDerived(target.db, mediaId, 'transcript', 'ready', file, null); // new version: panels reload
+    });
+    this.notifyLibrary();
+    return ok(null);
   }
 
   /** Transcribes speech (again, if done before — corrections are replaced). */

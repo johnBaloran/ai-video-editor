@@ -23,6 +23,8 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
     ),
   );
   const [ready, setReady] = useState<boolean | null>(null);
+  /** The sentence being corrected (its first word's index). */
+  const [editing, setEditing] = useState<number | null>(null);
   const settingsOpen = useAppState((state) => state.settingsOpen);
   useEffect(() => {
     if (settingsOpen) {
@@ -96,27 +98,68 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
               className="max-h-64 space-y-1 overflow-y-auto text-xs leading-relaxed text-neutral-200"
               aria-label="Transcript text"
             >
-              {sentences(transcript.words).map((sentence) => (
-                <p key={sentence.from}>
-                  {transcript.words
-                    .slice(sentence.start, sentence.start + sentence.count)
-                    .map((word, index) => (
-                      <span key={`${String(word.from)}-${String(index)}`}>
-                        {index === 0 ? null : ' '}
-                        <button
-                          type="button"
-                          className={`rounded px-0.5 hover:bg-sky-900/60 ${isFiller(word.text) ? 'text-neutral-500' : ''}`}
-                          title="Show this moment in the Source viewer"
-                          onClick={() => {
-                            showInSource(item.id, msToFrame(word.from, rate, 'floor'));
-                          }}
-                        >
-                          {word.text}
-                        </button>
-                      </span>
-                    ))}
-                </p>
-              ))}
+              {sentences(transcript.words).map((sentence, sentenceIndex) =>
+                editing === sentence.start ? (
+                  <input
+                    key={sentence.from}
+                    aria-label="Corrected sentence"
+                    autoFocus
+                    defaultValue={sentence.text}
+                    maxLength={2000}
+                    className="w-full rounded border border-sky-600 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-100"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        setEditing(null);
+                      } else if (event.key === 'Enter') {
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={(event) => {
+                      const text = event.target.value;
+                      setEditing(null);
+                      if (text.trim() !== sentence.text) {
+                        void call('transcript:correct', {
+                          mediaId: item.id,
+                          start: sentence.start,
+                          count: sentence.count,
+                          text,
+                        });
+                      }
+                    }}
+                  />
+                ) : (
+                  <p key={sentence.from} className="group">
+                    {transcript.words
+                      .slice(sentence.start, sentence.start + sentence.count)
+                      .map((word, index) => (
+                        <span key={`${String(word.from)}-${String(index)}`}>
+                          {index === 0 ? null : ' '}
+                          <button
+                            type="button"
+                            className={`rounded px-0.5 hover:bg-sky-900/60 ${isFiller(word.text) ? 'text-neutral-500' : ''}`}
+                            title="Show this moment in the Source viewer"
+                            onClick={() => {
+                              showInSource(item.id, msToFrame(word.from, rate, 'floor'));
+                            }}
+                          >
+                            {word.text}
+                          </button>
+                        </span>
+                      ))}{' '}
+                    <button
+                      type="button"
+                      aria-label={`Correct sentence ${String(sentenceIndex + 1)}`}
+                      title="Correct this sentence"
+                      className="px-0.5 text-neutral-600 opacity-0 group-hover:opacity-100 hover:text-white focus:opacity-100"
+                      onClick={() => {
+                        setEditing(sentence.start);
+                      }}
+                    >
+                      ✎
+                    </button>
+                  </p>
+                ),
+              )}
             </div>
           )}
           <div className="mt-1.5 flex gap-1.5">

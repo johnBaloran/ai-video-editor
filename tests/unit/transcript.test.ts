@@ -6,6 +6,7 @@ import {
 } from '../../src/main/transcription/transcribe-job';
 import type { Transcript } from '../../src/shared/transcript';
 import {
+  correctWords,
   isFiller,
   sentences,
   transcriptNotes,
@@ -84,5 +85,33 @@ describe('reading whisper-cli output', () => {
   it('reads progress lines', () => {
     expect(parseWhisperProgress('whisper_print_progress_callback: progress =  42%')).toBe(0.42);
     expect(parseWhisperProgress('whisper_init: loading model')).toBeNull();
+  });
+});
+
+describe('correcting a transcript', () => {
+  it('keeps each word’s timing when the number of words is the same', () => {
+    const fixed = correctWords(transcript, 0, 2, 'Hello Lisbon.');
+    expect(fixed?.words.slice(0, 2)).toEqual([
+      { text: 'Hello', from: 0, to: 400 },
+      { text: 'Lisbon.', from: 400, to: 900 },
+    ]);
+    expect(fixed?.words.slice(2)).toEqual(transcript.words.slice(2));
+  });
+
+  it('shares the time out by word length when the count changes, and removes on empty text', () => {
+    const fixed = correctWords(transcript, 0, 2, 'Hi there everyone.');
+    expect(fixed?.words.slice(0, 3)).toEqual([
+      { text: 'Hi', from: 0, to: 113 },
+      { text: 'there', from: 113, to: 394 },
+      { text: 'everyone.', from: 394, to: 900 },
+    ]);
+    expect(fixed?.words).toHaveLength(7);
+    expect(correctWords(transcript, 2, 2, '   ')?.words.map((w) => w.text)).toEqual([
+      'Hello',
+      'there.',
+      'coffee',
+      'time',
+    ]);
+    expect(correctWords(transcript, 5, 3, 'out of range')).toBeNull();
   });
 });
