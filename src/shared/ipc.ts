@@ -3,6 +3,7 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
+import { TranscriptionStatusSchema, WhisperModelIdSchema } from './transcription';
 import { NoteSourceSchema, SearchHitSchema, StoredNoteSchema } from './analysis/search';
 import { DESCRIPTION_MAX } from './ai/describe';
 import { AiStatusSchema, ApiKeySchema } from './ai/status';
@@ -93,6 +94,17 @@ export const INVOKE_CHANNELS = {
   /** Encrypts and saves a Claude API key (main only ever holds it). */
   'ai:saveKey': channel(z.object({ key: ApiKeySchema }).strict().readonly(), AiStatusSchema),
   'ai:removeKey': channel(Empty, AiStatusSchema),
+  /** whisper.cpp found? Speech model on this Mac? */
+  'transcription:getStatus': channel(Empty, TranscriptionStatusSchema),
+  'transcription:setModel': channel(
+    z.object({ id: WhisperModelIdSchema }).strict().readonly(),
+    TranscriptionStatusSchema,
+  ),
+  /** Downloads the chosen speech model (the one network call besides Claude; user-clicked). */
+  'transcription:downloadModel': channel(Empty, Nothing),
+  /** Uses a model file the user downloaded themselves (checked against the published one). */
+  'transcription:chooseModelFile': channel(Empty, TranscriptionStatusSchema),
+  'transcription:removeModel': channel(Empty, TranscriptionStatusSchema),
   /** Describes a clip's analysed shots with Claude (sends a few small stills; user-confirmed). */
   'ai:describeShots': channel(z.object({ mediaId: z.uuid() }).strict().readonly(), Nothing),
   /** A clip's notes from one source (e.g. its shot descriptions). */

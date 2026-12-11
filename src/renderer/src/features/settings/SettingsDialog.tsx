@@ -1,3 +1,4 @@
+import { TranscriptionSettings } from './TranscriptionSettings';
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
@@ -55,7 +56,7 @@ export function SettingsDialog(): ReactElement | null {
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        className="w-[30rem] max-w-[calc(100vw-2rem)] rounded-lg border border-neutral-700 bg-neutral-900 p-4 shadow-xl"
+        className="max-h-[calc(100vh-2rem)] w-[30rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 p-4 shadow-xl"
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-neutral-100">Settings</h2>
@@ -169,6 +170,7 @@ export function SettingsDialog(): ReactElement | null {
             </>
           )}
         </section>
+        <TranscriptionSettings />
       </div>
     </div>
   );

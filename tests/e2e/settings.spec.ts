@@ -26,6 +26,17 @@ test('settings: turn AI on, save a Claude key (never shown again), keep it acros
   await expect(dialog.getByTestId('api-key-saved')).toContainText('…WXYZ');
   // The page never holds the key once saved.
   expect(await page.content()).not.toContain(KEY);
+  // Transcription: the speech model isn't here yet, so its one-time download is offered
+  // (not clicked — tests never download it).
+  const transcription = dialog.getByRole('region', { name: 'Transcription' });
+  await expect(transcription.getByTestId('whisper-status')).toContainText('whisper.cpp');
+  await expect(transcription.getByLabel('Speech model')).toHaveValue('large-v3-turbo');
+  await expect(transcription.getByRole('button', { name: 'Download (1.6 GB)' })).toBeVisible();
+  await expect(transcription).toContainText('huggingface.co');
+  await transcription.getByLabel('Speech model').selectOption('base.en');
+  await expect(transcription.getByRole('button', { name: 'Download (148 MB)' })).toBeVisible();
+  await transcription.getByLabel('Speech model').selectOption('large-v3-turbo');
+
   await dialog.getByRole('button', { name: 'Done' }).click();
   await app.close();
 

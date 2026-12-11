@@ -55,6 +55,8 @@ const PREFERENCE_SCHEMAS = {
   /** The Claude API key, encrypted by safeStorage (base64 ciphertext; never the key). */
   claudeKeyCipher: z.string().min(1),
   claudeKeyHint: z.string().max(4),
+  /** The speech model transcription uses (an id from WHISPER_MODELS). */
+  whisperModel: z.string().min(1).max(40),
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;

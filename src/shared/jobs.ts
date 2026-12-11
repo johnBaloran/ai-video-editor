@@ -12,6 +12,8 @@ export const JOB_KINDS = [
   'mask',
   'shots',
   'describe',
+  'model',
+  'transcribe',
   'export',
 ] as const;
 export const JobKindSchema = z.enum(JOB_KINDS);

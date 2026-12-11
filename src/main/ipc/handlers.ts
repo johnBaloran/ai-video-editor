@@ -1,3 +1,4 @@
+import type { TranscriptionService } from '../transcription/transcription-service';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiService } from '../ai/ai-service';
 import type { ApiKeyStore } from '../ai/api-key-store';
@@ -45,6 +46,7 @@ interface Deps {
   readonly masks: MaskBridge;
   readonly apiKeys: ApiKeyStore;
   readonly ai: AiService;
+  readonly transcription: TranscriptionService;
 }
 
 function defaultProjectsDir(): string {
@@ -127,6 +129,7 @@ export function createInvokeHandlers({
   masks,
   apiKeys,
   ai,
+  transcription,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -202,6 +205,22 @@ export function createInvokeHandlers({
     'ai:saveKey': (request) => apiKeys.save(request.key),
     'ai:removeKey': async () => ok(await apiKeys.remove()),
     'ai:describeShots': (request) => ai.describeShots(request.mediaId),
+    'transcription:getStatus': async () => ok(await transcription.status()),
+    'transcription:setModel': async (request) => ok(await transcription.setModel(request.id)),
+    'transcription:downloadModel': () => {
+      transcription.download();
+      return Promise.resolve(ok(null));
+    },
+    'transcription:chooseModelFile': async (_request, event) => {
+      const selected = await chooseOne(event, {
+        title: 'Choose a speech model',
+        buttonLabel: 'Use This Model',
+        filters: [{ name: 'whisper.cpp model', extensions: ['bin'] }],
+        properties: ['openFile'],
+      });
+      return selected === null ? ok(await transcription.status()) : transcription.adopt(selected);
+    },
+    'transcription:removeModel': async () => ok(await transcription.remove()),
     'footage:notes': (request) => {
       const target = projects.currentTarget();
       return Promise.resolve(

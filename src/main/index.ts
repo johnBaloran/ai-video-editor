@@ -1,5 +1,7 @@
 import { ExportService } from './export/export-service';
 import { AiService } from './ai/ai-service';
+import { ModelStore } from './transcription/model-store';
+import { TranscriptionService } from './transcription/transcription-service';
 import { ApiKeyStore } from './ai/api-key-store';
 import { fakeClaudeClient, httpClaudeClient } from './ai/claude-client';
 import { workerFrameMeter } from './media/frame-meter-worker';
@@ -116,6 +118,14 @@ void app.whenReady().then(() => {
   const jobs = new JobQueue((summaries) => {
     broadcast('jobs:changed', summaries);
   });
+  const transcription = new TranscriptionService({
+    models: new ModelStore(join(app.getPath('userData'), 'models')),
+    jobs,
+    modelId: () => appStore.getPreference('whisperModel'),
+    setModelId: (id) => {
+      appStore.setPreference('whisperModel', id);
+    },
+  });
 
   // ProjectService and MediaService reference each other through these callbacks.
   let media: MediaService | null = null;
@@ -163,6 +173,7 @@ void app.whenReady().then(() => {
       lastExport: () => lastExport,
       masks: maskBridge,
       apiKeys,
+      transcription,
       ai: new AiService({
         projects,
         jobs,
