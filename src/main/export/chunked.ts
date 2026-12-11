@@ -46,6 +46,8 @@ export interface ChunkedInput {
   readonly luts?: LutSource;
   /** Each text item's ffconcat list (from writeTextFrames). */
   readonly texts: ReadonlyMap<string, string>;
+  /** Person-mask videos by maskKey. */
+  readonly masks?: ReadonlyMap<string, string>;
   readonly run: RunStep;
   readonly onProgress: (fraction: number) => void;
 }
@@ -141,6 +143,7 @@ export async function renderChunked(input: ChunkedInput): Promise<Result<Chunked
         texts: input.texts,
         textOffsets: chunk.window.textOffsets,
         parts: 'video',
+        ...(input.masks === undefined ? {} : { masks: input.masks }),
         ...(input.luts === undefined ? {} : { luts: input.luts }),
       });
       writeFiles(graph.files);

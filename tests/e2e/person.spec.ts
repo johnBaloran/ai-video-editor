@@ -6,10 +6,12 @@ import type { Page } from '@playwright/test';
 
 import {
   dropMedia,
+  gridOfFrame,
   launchApp,
   makeCard,
   makeRedBlock,
   makeTempDir,
+  previewGrid,
   sendMenuAction,
   stubOpenDialog,
   stubSaveDialog,
@@ -88,6 +90,22 @@ test('text behind a person, and a white silhouette, from the clip’s person mas
   // A white silhouette: the person (and the middle of the frame) turns white.
   await person.getByRole('combobox', { name: 'Person fill' }).selectOption({ label: 'White' });
   await expect.poll(() => whiteInMiddle(page)).toBeGreaterThan(2000);
+
+  // Export: the person in front of the title, filled white, as the preview shows it.
+  const output = join(makeTempDir('ave-e2e-export-'), 'Person.mp4');
+  await stubSaveDialog(app, output);
+  await timeline.getByRole('button', { name: 'Export…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Export' })
+    .getByRole('button', { name: 'Export…' })
+    .click();
+  await expect(page.getByTestId('export-finished')).toBeVisible({ timeout: 90_000 });
+  const exported = gridOfFrame(output, 30, 16, 9);
+
+  const preview = await previewGrid(page.getByTestId('program-canvas'), 16, 9);
+  const difference =
+    preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
+  expect(difference).toBeLessThan(10);
 
   // A bad frame: hiding the mask there shows the title again.
   await person.getByRole('button', { name: 'Hide mask here' }).click();

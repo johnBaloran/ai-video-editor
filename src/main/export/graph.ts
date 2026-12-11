@@ -3,6 +3,8 @@
  * draws with (placement, the compiled grade LUT, transition and effect maths, the sound mix).
  * No I/O here — it returns the arguments and the LUT files the command needs.
  */
+import { GREY_FILL, isNeutralPerson } from '../../shared/masks/person';
+import { maskKey } from './mask-video';
 import { compileLut, cubeFile, isNeutral, sampleLut } from '../../shared/colour/grade';
 import type { LutSource } from '../../shared/colour/grade';
 import { hlgToRec709 } from '../../shared/colour/hlg';
@@ -48,6 +50,8 @@ export interface GraphInput {
   readonly textOffsets?: ReadonlyMap<string, number>;
   /** Render the picture, the sound, or both (chunked export renders them separately). */
   readonly parts?: 'both' | 'video' | 'audio';
+  /** Person-mask videos by maskKey (see mask-video.ts). */
+  readonly masks?: ReadonlyMap<string, string>;
 }
 
 export interface ExportGraph {
@@ -139,6 +143,9 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
     let hlgWritten = false;
     const gradeCubes = new Map<string, string>();
 
+    /** People kept in front: drawn over everything once all the tracks are composited. */
+    const fronts: string[] = [];
+
     const videoTracks = sequence.tracks
       .filter((track) => track.kind === 'video' && !track.hidden)
       .sort((a, b) => a.index - b.index);
@@ -198,6 +205,12 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
         filters.push(`[${composite}][${text}]overlay=eof_action=pass:format=gbrp[${next}]`);
         composite = next;
       }
+    }
+
+    for (const front of fronts) {
+      const next = label('comp');
+      filters.push(`[${composite}][${front}]overlay=eof_action=pass:format=gbrp[${next}]`);
+      composite = next;
     }
 
     // To the output size (letterboxed if the shape differs) and Rec.709 4:2:0.
@@ -302,7 +315,68 @@ export function buildExportGraph(input: GraphInput): ExportGraph {
       filters.push(
         `[${canvas}][${picture}]overlay=x=${num(rect.left)}:y=${num(rect.top)}:format=gbrp:eof_action=pass,trim=end_frame=${String(length)}${zoomEffects(clip.effects, pre, W, H, fps)},fps=${fps},setpts=N/(${fps})/TB[${placedClip}]`,
       );
-      return placedClip;
+      const person = clip.person;
+      const maskVideo =
+        person === undefined || still ? undefined : input.masks?.get(maskKey(clip.mediaId, person));
+      if (person === undefined || maskVideo === undefined || isNeutralPerson(person)) {
+        return placedClip;
+      }
+      // The person mask, through exactly the same seek, speed, trim, placement and zoom.
+      const maskInput = addInput([
+        '-ss',
+        num(Math.max(0, startSeconds)),
+        '-t',
+        num(spanSeconds),
+        '-i',
+        maskVideo,
+      ]);
+      const maskPicture = label('mpic');
+      filters.push(
+        `[${String(maskInput)}:v]${speedFilter(clip, pre, length)},fps=${fps}:round=down,trim=end_frame=${String(length)},setpts=N/(${fps})/TB,format=gbrp,scale=${String(Math.max(2, Math.round(rect.width)))}:${String(Math.max(2, Math.round(rect.height)))}:flags=bilinear[${maskPicture}]`,
+      );
+      const maskCanvas = label('mcv');
+      filters.push(
+        `color=c=black:s=${String(W)}x${String(H)}:r=${fps}:d=${num(seconds(length))},format=gbrp[${maskCanvas}]`,
+      );
+      const uses = (person.fill === 'none' ? 0 : 1) + (person.front ? 1 : 0);
+      const masks = Array.from({ length: uses }, () => label('mask'));
+      filters.push(
+        `[${maskCanvas}][${maskPicture}]overlay=x=${num(rect.left)}:y=${num(rect.top)}:format=gbrp:eof_action=pass,trim=end_frame=${String(length)}${zoomEffects(clip.effects, pre, W, H, fps)},fps=${fps},setpts=N/(${fps})/TB,format=gray${uses > 1 ? `,split=${String(uses)}` : ''}${masks.map((m) => `[${m}]`).join('')}`,
+      );
+      let result = placedClip;
+      const [fillMask, frontMask] = person.fill === 'none' ? [undefined, masks[0]] : masks;
+      if (person.fill !== 'none' && fillMask !== undefined) {
+        // Silhouette: white, or see-through grey, where the person is.
+        const colour =
+          person.fill === 'white' ? 'white' : `0x${GREY_FILL.level.toString(16).repeat(3)}`;
+        const alpha = (person.fill === 'white' ? 1 : GREY_FILL.alpha) * (clip.opacity ?? 1);
+        const fillCanvas = label('fcv');
+        filters.push(
+          `color=c=${colour}:s=${String(W)}x${String(H)}:r=${fps}:d=${num(seconds(length))},format=gbrap[${fillCanvas}]`,
+        );
+        const fill = label('fill');
+        filters.push(
+          `[${fillCanvas}][${fillMask}]alphamerge,colorchannelmixer=aa=${num(alpha)}[${fill}]`,
+        );
+        const filled = label('clip');
+        filters.push(
+          `[${result}][${fill}]overlay=format=gbrp:eof_action=pass,trim=end_frame=${String(length)}[${filled}]`,
+        );
+        result = filled;
+      }
+      if (person.front && frontMask !== undefined) {
+        // The person again, cut out, over whatever is above this track (only the clip's own frames).
+        const kept = label('clip');
+        const copy = label('fsrc');
+        filters.push(`[${result}]split[${kept}][${copy}]`);
+        const front = label('front');
+        filters.push(
+          `[${copy}][${frontMask}]alphamerge,colorchannelmixer=aa=${num(clip.opacity ?? 1)},trim=start_frame=${String(pre)}:end_frame=${String(pre + clip.duration)},setpts=PTS-STARTPTS+${num(seconds(clip.start))}/TB[${front}]`,
+        );
+        fronts.push(front);
+        result = kept;
+      }
+      return result;
     }
 
     /** Speed: constant → scaled timestamps; a ramp → the inverse of its played-frames curve. */

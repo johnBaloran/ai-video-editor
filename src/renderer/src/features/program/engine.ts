@@ -978,12 +978,11 @@ export class PlaybackEngine {
       }
     }
     // A person kept in front: their picture again, cut out by the mask, over everything above.
-    entries.forEach((entry, index) => {
+    entries.forEach((entry) => {
       if (
         entry.kind === 'layer' &&
         entry.layer.mask !== null &&
-        entry.layer.clip?.person?.front === true &&
-        index < entries.length - 1
+        entry.layer.clip?.person?.front === true
       ) {
         this.drawPersonInFront(context, box, entry.layer, entry.layer.mask, graded);
       }

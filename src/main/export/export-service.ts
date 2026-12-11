@@ -3,6 +3,7 @@
  * cancel, and only ever writes the chosen output (via a `.partial` file renamed on success) and
  * LUT files in the project's cache. Source media is only read.
  */
+import { prepareMaskVideos } from './mask-video';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 
@@ -94,6 +95,7 @@ export class ExportService {
       return err(appError('VALIDATION', 'The sequence is empty — there is nothing to export'));
     }
     const media = new Map<string, ExportMedia & { readonly fingerprint: string }>();
+    const maskFiles = new Map<string, { path: string; version: string }>();
     for (const clip of sequence.clips) {
       if (media.has(clip.mediaId)) {
         continue;
@@ -110,9 +112,13 @@ export class ExportService {
         );
       }
       const denoised = getDerived(target.db, record.id, 'denoised');
+      const mask = getDerived(target.db, record.id, 'mask');
+      if (mask?.status === 'ready' && mask.file !== null) {
+        maskFiles.set(record.id, { path: join(target.dir, mask.file), version: mask.updated_at });
+      }
       media.set(record.id, {
-        // Changes whenever the file does, so cached chunks of it are re-rendered.
-        fingerprint: `${record.contentHash}:${String(record.sizeBytes)}:${String(record.mtimeMs)}`,
+        // Changes whenever the file (or its person masks) do, so cached chunks are re-rendered.
+        fingerprint: `${record.contentHash}:${String(record.sizeBytes)}:${String(record.mtimeMs)}:${maskFiles.get(record.id)?.version ?? ''}`,
         path: record.path,
         denoisedPath:
           denoised?.status === 'ready' && denoised.file !== null
@@ -142,6 +148,16 @@ export class ExportService {
           rate.num / rate.den,
         );
         try {
+          const masks = await prepareMaskVideos({
+            ffmpeg: tools.value.ffmpeg,
+            sequence,
+            maskFiles,
+            cacheDir: join(dir, 'cache', 'export-masks'),
+            signal: context.signal,
+          });
+          if (!masks.ok) {
+            return masks;
+          }
           // Picture in cached chunks (only changed ones re-render), sound in one pass, joined.
           const result = await renderChunked({
             sequence,
@@ -152,6 +168,7 @@ export class ExportService {
             workDir: lutDir,
             luts: (lutId) => getLut(db, lutId),
             texts: textLists,
+            masks: masks.value,
             run: (args, durationSeconds, onProgress) =>
               runFfmpeg(tools.value.ffmpeg, args, 'Export', {
                 signal: context.signal,

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { _electron as electron, expect } from '@playwright/test';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 
 import type { MenuAction } from '../../src/shared/ipc';
 
@@ -226,4 +226,52 @@ export async function dropMedia(
     }
   }
   throw new Error(`Dropping ${mediaName} on ${laneTestId} never landed`);
+}
+
+/** Mean RGB of a columns × rows grid over the program canvas's 16:9 frame (see gridOfFrame). */
+export function previewGrid(canvas: Locator, columns: number, rows: number): Promise<number[]> {
+  return canvas.evaluate(
+    (element: HTMLCanvasElement, [gridColumns = 1, gridRows = 1]: number[]) => {
+      const boxWidth = Math.min(element.width, (element.height * 16) / 9);
+      const boxHeight = (boxWidth * 9) / 16;
+      const data = element
+        .getContext('2d')
+        ?.getImageData(
+          Math.round((element.width - boxWidth) / 2),
+          Math.round((element.height - boxHeight) / 2),
+          Math.round(boxWidth),
+          Math.round(boxHeight),
+        );
+      const cells: number[] = [];
+      if (data === undefined) {
+        return cells;
+      }
+      for (let gy = 0; gy < gridRows; gy++) {
+        for (let gx = 0; gx < gridColumns; gx++) {
+          const sum = [0, 0, 0];
+          let n = 0;
+          for (
+            let y = Math.floor((gy * data.height) / gridRows);
+            y < Math.floor(((gy + 1) * data.height) / gridRows);
+            y += 2
+          ) {
+            for (
+              let x = Math.floor((gx * data.width) / gridColumns);
+              x < Math.floor(((gx + 1) * data.width) / gridColumns);
+              x += 2
+            ) {
+              const at = (y * data.width + x) * 4;
+              sum[0] = (sum[0] ?? 0) + (data.data[at] ?? 0);
+              sum[1] = (sum[1] ?? 0) + (data.data[at + 1] ?? 0);
+              sum[2] = (sum[2] ?? 0) + (data.data[at + 2] ?? 0);
+              n++;
+            }
+          }
+          cells.push(...sum.map((v) => v / Math.max(1, n)));
+        }
+      }
+      return cells;
+    },
+    [columns, rows],
+  );
 }

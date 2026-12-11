@@ -1,3 +1,8 @@
+import { makeMasks } from '../../src/main/media/mask-job';
+import { redIsPerson } from '../../src/main/media/red-key-masks';
+import { prepareMaskVideos } from '../../src/main/export/mask-video';
+import { DEFAULT_PERSON } from '../../src/shared/masks/person';
+import type { PersonParams } from '../../src/shared/masks/person';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -132,7 +137,11 @@ function clip(
 }
 
 /** Renders a timeline (software encoder, so results don't depend on the machine). */
-function render(state: SequenceTimeline, name: string): string {
+function render(
+  state: SequenceTimeline,
+  name: string,
+  masks?: ReadonlyMap<string, string>,
+): string {
   const output = join(temp, `${name}.mp4`);
   const lutDir = join(temp, `${name}-luts`);
   const settings: ExportSettings = {
@@ -152,6 +161,7 @@ function render(state: SequenceTimeline, name: string): string {
     output,
     lutDir,
     encoder: 'software',
+    ...(masks === undefined ? {} : { masks }),
   });
   for (const file of graph.files) {
     mkdirSync(dirname(file.path), { recursive: true });
@@ -446,6 +456,99 @@ describe('export through FFmpeg', () => {
     expect(sample(output, 20)[0]).toBeGreaterThan(200); // first picture: red
     expect(sample(output, 32)[1]).toBeGreaterThan(200); // from item frame 15: green
     expect(sample(output, 45)[2]).toBeGreaterThan(200); // after it: blue again
+  }, 60_000);
+});
+
+describe('person masks in export', () => {
+  const BLOCK = uuid(15);
+  let masks: Map<string, string>;
+  const person = (extra: Partial<PersonParams>): PersonParams => ({ ...DEFAULT_PERSON, ...extra });
+
+  /** Mask videos for these clips (the red block is the "person"). */
+  async function prepare(clips: readonly Clip[]): Promise<Map<string, string>> {
+    const prepared = await prepareMaskVideos({
+      ffmpeg: tools.ffmpeg,
+      sequence: sequence([...clips]),
+      maskFiles: new Map([[BLOCK, { path: join(temp, 'block.mask'), version: '1' }]]),
+      cacheDir: join(temp, 'export-masks'),
+      signal: new AbortController().signal,
+    });
+    if (!prepared.ok) {
+      throw new Error(prepared.error.message);
+    }
+    return prepared.value;
+  }
+
+  beforeAll(async () => {
+    // 320×180, 30 fps: a red block over x 96–224, y 36–144 on blue.
+    const path = join(temp, 'block.mp4');
+    ffmpeg([
+      ...['-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=4'],
+      ...['-vf', 'drawbox=x=96:y=36:w=128:h=108:color=red:t=fill'],
+      ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '10', '-y', path],
+    ]);
+    await addMedia(BLOCK, path);
+    const video = media.get(BLOCK)?.info.video;
+    if (video === undefined || video === null) {
+      throw new Error('no video');
+    }
+    const made = await makeMasks({
+      ffmpeg: tools.ffmpeg,
+      path,
+      video,
+      durationUs: media.get(BLOCK)?.info.durationUs ?? 0,
+      output: join(temp, 'block.mask'),
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+      segment: redIsPerson,
+    });
+    if (!made.ok) {
+      throw new Error(made.error.message);
+    }
+    masks = new Map();
+  }, 60_000);
+
+  const isRed = ([r = 0, g = 0, b = 0]: number[]): boolean => r > 180 && g < 70 && b < 70;
+  const isWhite = (rgb: number[]): boolean => rgb.every((v) => v > 225);
+  const isTan = ([r = 0, g = 0, b = 0]: number[]): boolean =>
+    Math.abs(r - 0x8a) < 20 && Math.abs(g - 0x6a) < 20 && Math.abs(b - 0x4a) < 20;
+  const middle = { x0: 0.42, x1: 0.58, y0: 0.4, y1: 0.6 };
+  const corner = { x0: 0.02, x1: 0.15, y0: 0.05, y1: 0.2 };
+
+  it('keeps the person in front of the track above', async () => {
+    const clips = [
+      clip(BLOCK, V1, 0, 30, { person: person({ front: true, soften: 0 }) }),
+      clip(TAN, V2, 0, 30),
+    ];
+    masks = await prepare(clips);
+    const out = render(sequence(clips), 'person-front', masks);
+    expect(isRed(sample(out, 10, middle))).toBe(true);
+    expect(isTan(sample(out, 10, corner))).toBe(true);
+    // Without the mask videos the tan clip covers everything.
+    expect(isTan(sample(render(sequence(clips), 'person-none'), 10, middle))).toBe(true);
+  }, 60_000);
+
+  it('fills a silhouette, with the same edge as the preview, and hides fixed frames exactly', async () => {
+    // Shrunk by 6 mask pixels (the mask is 320×180 here, one mask pixel per frame pixel); the
+    // first 15 frames of the clip (source 30–44) hidden.
+    const settings = person({
+      fill: 'white',
+      soften: 0,
+      grow: -6,
+      fixes: [{ from: 30, to: 44, action: 'hide' }],
+    });
+    const clips = [clip(BLOCK, V1, 0, 40, { person: settings })];
+    masks = await prepare(clips);
+    const out = render(sequence(clips), 'person-fill', masks);
+    expect(isWhite(sample(out, 20, middle))).toBe(true);
+    expect(isRed(sample(out, 14, middle))).toBe(true);
+    expect(isWhite(sample(out, 15, middle))).toBe(true);
+    // The shrunk edge: red just inside the block, white past the shrink.
+    const rim = { x0: 98 / 320, x1: 101 / 320, y0: 0.4, y1: 0.6 };
+    const inside = { x0: 106 / 320, x1: 112 / 320, y0: 0.4, y1: 0.6 };
+    expect(isRed(sample(out, 20, rim))).toBe(true);
+    expect(isWhite(sample(out, 20, inside))).toBe(true);
+    expect(sample(out, 20, corner)[2]).toBeGreaterThan(180); // blue background untouched
   }, 60_000);
 });
 

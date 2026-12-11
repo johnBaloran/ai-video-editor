@@ -12,6 +12,7 @@ import {
   makeSticker,
   probeStreams,
   gridOfFrame,
+  previewGrid,
   makeTempDir,
   sendMenuAction,
   stubOpenDialog,
@@ -1340,49 +1341,7 @@ test('export: a graded clip renders to a file that matches the preview', async (
   await expect(timeline.getByTestId('timeline-timecode')).toHaveText('00:00:01:00');
   await page.waitForTimeout(800);
   const canvas = page.getByTestId('program-canvas');
-  const preview = await canvas.evaluate((element: HTMLCanvasElement) => {
-    const boxWidth = Math.min(element.width, (element.height * 16) / 9);
-    const boxHeight = (boxWidth * 9) / 16;
-    const left = (element.width - boxWidth) / 2;
-    const top = (element.height - boxHeight) / 2;
-    const data = element
-      .getContext('2d')
-      ?.getImageData(
-        Math.round(left),
-        Math.round(top),
-        Math.round(boxWidth),
-        Math.round(boxHeight),
-      );
-    const cells: number[] = [];
-    if (data === undefined) {
-      return cells;
-    }
-    for (let gy = 0; gy < 4; gy++) {
-      for (let gx = 0; gx < 8; gx++) {
-        const sum = [0, 0, 0];
-        let n = 0;
-        for (
-          let y = Math.floor((gy * data.height) / 4);
-          y < Math.floor(((gy + 1) * data.height) / 4);
-          y += 3
-        ) {
-          for (
-            let x = Math.floor((gx * data.width) / 8);
-            x < Math.floor(((gx + 1) * data.width) / 8);
-            x += 3
-          ) {
-            const at = (y * data.width + x) * 4;
-            sum[0] = (sum[0] ?? 0) + (data.data[at] ?? 0);
-            sum[1] = (sum[1] ?? 0) + (data.data[at + 1] ?? 0);
-            sum[2] = (sum[2] ?? 0) + (data.data[at + 2] ?? 0);
-            n++;
-          }
-        }
-        cells.push(...sum.map((v) => v / Math.max(1, n)));
-      }
-    }
-    return cells;
-  });
+  const preview = await previewGrid(canvas, 8, 4);
   const exported = gridOfFrame(output, 30, 8, 4);
   const difference =
     preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
@@ -1489,47 +1448,7 @@ test('text: add a title, style it, import captions, and export it as the preview
     .click();
   await expect(page.getByTestId('export-finished')).toBeVisible({ timeout: 90_000 });
   const exported = gridOfFrame(output, 30, 16, 9);
-  const preview = await canvas.evaluate((element: HTMLCanvasElement) => {
-    const boxWidth = Math.min(element.width, (element.height * 16) / 9);
-    const boxHeight = (boxWidth * 9) / 16;
-    const data = element
-      .getContext('2d')
-      ?.getImageData(
-        Math.round((element.width - boxWidth) / 2),
-        Math.round((element.height - boxHeight) / 2),
-        Math.round(boxWidth),
-        Math.round(boxHeight),
-      );
-    const cells: number[] = [];
-    if (data === undefined) {
-      return cells;
-    }
-    for (let gy = 0; gy < 9; gy++) {
-      for (let gx = 0; gx < 16; gx++) {
-        const sum = [0, 0, 0];
-        let n = 0;
-        for (
-          let y = Math.floor((gy * data.height) / 9);
-          y < Math.floor(((gy + 1) * data.height) / 9);
-          y += 2
-        ) {
-          for (
-            let x = Math.floor((gx * data.width) / 16);
-            x < Math.floor(((gx + 1) * data.width) / 16);
-            x += 2
-          ) {
-            const at = (y * data.width + x) * 4;
-            sum[0] = (sum[0] ?? 0) + (data.data[at] ?? 0);
-            sum[1] = (sum[1] ?? 0) + (data.data[at + 1] ?? 0);
-            sum[2] = (sum[2] ?? 0) + (data.data[at + 2] ?? 0);
-            n++;
-          }
-        }
-        cells.push(...sum.map((v) => v / Math.max(1, n)));
-      }
-    }
-    return cells;
-  });
+  const preview = await previewGrid(canvas, 16, 9);
   const difference =
     preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
   expect(difference).toBeLessThan(10);
