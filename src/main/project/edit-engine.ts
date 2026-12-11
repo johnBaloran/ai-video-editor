@@ -101,6 +101,7 @@ function handlersFor(target: EditTarget): HandlerTable {
     'timeline.trim': timelineHandler(),
     'timeline.split': timelineHandler(),
     'timeline.delete': timelineHandler(),
+    'timeline.cutRanges': timelineHandler(),
     'timeline.setLink': timelineHandler(),
     'track.add': timelineHandler(),
     'track.remove': timelineHandler(),

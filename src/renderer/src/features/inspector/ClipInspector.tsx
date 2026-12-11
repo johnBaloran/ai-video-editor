@@ -11,6 +11,7 @@ import { ColourControls } from './ColourControls';
 import { AudioControls } from './AudioControls';
 import { PersonControls } from './PersonControls';
 import { CutFlow } from './CutFlow';
+import { TightenSpeech } from './TightenSpeech';
 import { EffectsControls } from './EffectsControls';
 import { LookMatch } from './LookMatch';
 import { SpeedControls } from './SpeedControls';
@@ -211,6 +212,7 @@ function ClipDetails({
           <EffectsControls sequence={sequence} clip={clip} />
           <PersonControls sequence={sequence} clip={clip} item={item} />
           <CutFlow sequence={sequence} clip={clip} items={mediaById} />
+          <TightenSpeech sequence={sequence} clip={clip} item={item} />
         </>
       ) : (
         <AudioControls sequence={sequence} clip={clip} item={item} />

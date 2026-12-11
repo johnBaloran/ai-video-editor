@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { fakeWhisperPath } from '../support/fake-whisper';
 import {
+  dropMedia,
   launchApp,
   makeCard,
   makeTempDir,
@@ -57,5 +58,21 @@ test('transcripts: transcribe, read word by word, jump to a word, search speech,
   expect(readFileSync(srt, 'utf8')).toContain(
     '00:00:00,100 --> 00:00:01,400\nHello and welcome back.',
   );
+
+  // Tighten speech on the timeline: the 1.6 s of silence after "back." goes (a breath is kept).
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
+  const timeline = page.getByTestId('timeline');
+  await timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' }).click();
+  const inspector = page.getByTestId('clip-inspector');
+  await expect(inspector).toContainText('00:00:03:00'); // the whole 3 s clip
+  const tighten = inspector.getByRole('region', { name: 'Tighten speech' });
+  await expect(tighten.getByTestId('tighten-summary')).toHaveText(
+    /^Removes 1 pause — 1\.\d s shorter\.$/,
+  );
+  await tighten.getByRole('button', { name: 'Tighten' }).click();
+  await expect(inspector).toContainText('00:00:01:17'); // ends 0.15 s after "back."
+  await expect(timeline.getByRole('button', { name: 'Audio clip DJI_0001.MP4' })).toHaveCount(1);
+  await sendMenuAction(app, 'edit.undo');
+  await expect(inspector).toContainText('00:00:03:00');
   await app.close();
 });

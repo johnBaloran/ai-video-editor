@@ -59,6 +59,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'timeline.trim':
     case 'timeline.split':
     case 'timeline.delete':
+    case 'timeline.cutRanges':
     case 'timeline.setLink':
     case 'track.add':
     case 'track.remove':

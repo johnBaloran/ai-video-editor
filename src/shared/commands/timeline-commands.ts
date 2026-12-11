@@ -272,6 +272,29 @@ export const SplitClipsCommandSchema = z
   })
   .readonly();
 
+/**
+ * Removes ranges (sequence frames) from a clip and its linked clips, closing each gap — e.g. the
+ * pauses and "um"s of a transcript rough cut — as one edit.
+ */
+export const CutRangesCommandSchema = z
+  .object({
+    type: z.literal('timeline.cutRanges'),
+    sequenceId: z.uuid(),
+    clipId: z.uuid(),
+    ranges: z
+      .array(
+        z
+          .object({ start: FramesSchema, end: FramesSchema })
+          .readonly()
+          .refine((range) => range.end > range.start, 'A range must be at least one frame'),
+      )
+      .min(1)
+      .max(2_000)
+      .readonly(),
+    newIds: NewIds,
+  })
+  .readonly();
+
 export const DeleteClipsCommandSchema = z
   .object({
     type: z.literal('timeline.delete'),
@@ -462,6 +485,7 @@ export const USER_TIMELINE_COMMAND_SCHEMAS = [
   RollCommandSchema,
   SlipCommandSchema,
   SplitClipsCommandSchema,
+  CutRangesCommandSchema,
   DeleteClipsCommandSchema,
   SetLinkCommandSchema,
   AddTrackCommandSchema,

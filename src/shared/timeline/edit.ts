@@ -786,6 +786,88 @@ function mergeIntervals(intervals: readonly Interval[]): Interval[] {
   return merged;
 }
 
+/**
+ * Removes ranges from a clip (and its linked clips), closing each gap: split at each range's
+ * end and start, then ripple-delete what's between — last range first, so earlier positions
+ * still hold.
+ */
+function cutRanges(
+  context: Context,
+  command: TimelineCommandOf<'timeline.cutRanges'>,
+  ids: IdPool,
+): Clip[] {
+  requireClips(context, [command.clipId]);
+  const clip = context.state.clips.find((candidate) => candidate.id === command.clipId);
+  if (clip === undefined) {
+    return fail('That clip is no longer in the sequence');
+  }
+  const ranges = [...command.ranges].sort((a, b) => a.start - b.start);
+  if (
+    ranges.some(
+      (range, i) =>
+        range.start < clip.start ||
+        range.end > clipEnd(clip) ||
+        (i > 0 && range.start < (ranges[i - 1]?.end ?? 0)),
+    )
+  ) {
+    return fail('The ranges must be inside the clip and not overlap');
+  }
+  if (ranges.reduce((sum, range) => sum + range.end - range.start, 0) >= clip.duration) {
+    return fail('That would remove the whole clip');
+  }
+  let state = context.state;
+  const pieceAt = (frame: number): Clip | undefined =>
+    state.clips.find(
+      (candidate) =>
+        candidate.trackId === clip.trackId &&
+        candidate.start <= frame &&
+        clipEnd(candidate) > frame,
+    );
+  const split = (at: number, piece: Clip): void => {
+    state = withClips(
+      state,
+      splitClips(
+        { ...context, state },
+        {
+          type: 'timeline.split',
+          sequenceId: command.sequenceId,
+          at: toFrames(at),
+          clipIds: [piece.id],
+          newIds: [],
+        },
+        ids,
+      ),
+    );
+  };
+  for (const range of ranges.reverse()) {
+    const atEnd = pieceAt(range.start);
+    if (atEnd !== undefined && range.end < clipEnd(atEnd)) {
+      split(range.end, atEnd);
+    }
+    const atStart = pieceAt(range.start);
+    if (atStart !== undefined && range.start > atStart.start) {
+      split(range.start, atStart);
+    }
+    const middle = pieceAt(range.start);
+    if (middle === undefined) {
+      return fail('Couldn’t find the part of the clip to remove');
+    }
+    state = withClips(
+      state,
+      deleteClips(
+        { ...context, state },
+        {
+          type: 'timeline.delete',
+          sequenceId: command.sequenceId,
+          clipIds: [middle.id],
+          ripple: true,
+        },
+      ),
+    );
+  }
+  return [...state.clips];
+}
+
 function deleteClips(context: Context, command: TimelineCommandOf<'timeline.delete'>): Clip[] {
   requireClips(context, command.clipIds);
   const { clips } = context.state;
@@ -1021,6 +1103,8 @@ function run(context: Context, command: TimelineCommand): SequenceTimeline {
       return withClips(state, splitClips(context, command, pool(command.newIds)));
     case 'timeline.delete':
       return withClips(state, deleteClips(context, command));
+    case 'timeline.cutRanges':
+      return withClips(state, cutRanges(context, command, pool(command.newIds)));
     case 'timeline.setLink':
       return withClips(state, setLink(context, command));
     case 'track.add':

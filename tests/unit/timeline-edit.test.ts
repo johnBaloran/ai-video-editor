@@ -775,6 +775,66 @@ describe('clip.person', () => {
   });
 });
 
+describe('timeline.cutRanges', () => {
+  it('removes ranges from a clip and its sound, closing each gap and pulling later clips in', () => {
+    let state = add(emptySequence(), 0, AV, 0, 100);
+    state = add(state, 100, AV, 0, 30, { idFrom: 3000 });
+    const picture = clipAt(state, V1, 0).id;
+    state = apply(state, {
+      type: 'timeline.cutRanges',
+      sequenceId: SEQ,
+      clipId: picture,
+      ranges: [
+        { start: toFrames(50), end: toFrames(60) },
+        { start: toFrames(10), end: toFrames(20) },
+      ],
+      newIds: ids(9000, 16),
+    });
+    const on = (track: string): [number, number, number][] =>
+      state.clips
+        .filter((clip) => clip.trackId === track)
+        .sort((a, b) => a.start - b.start)
+        .map((clip) => [clip.start, clip.duration, clip.sourceIn]);
+    // Kept: source 0–10, 20–50, 60–100, butted together; the next clip moves 20 frames earlier.
+    expect(on(V1)).toEqual([
+      [0, 10, 0],
+      [10, 30, 20],
+      [40, 40, 60],
+      [80, 30, 0],
+    ]);
+    expect(on(A1).map(([start, duration]) => [start, duration])).toEqual([
+      [0, 10],
+      [10, 30],
+      [40, 40],
+      [80, 30],
+    ]);
+    // Each piece of picture stays linked to its piece of sound.
+    const links = state.clips.filter((clip) => clip.trackId === V1).map((clip) => clip.linkId);
+    expect(new Set(links).size).toBe(4);
+  });
+
+  it('refuses ranges outside the clip, overlapping ranges, or removing everything', () => {
+    const state = add(emptySequence(), 0, VID, 0, 100, { audio: null });
+    const clipId = clipAt(state, V1, 0).id;
+    const cut = (ranges: { start: number; end: number }[]): string =>
+      failure(state, {
+        type: 'timeline.cutRanges',
+        sequenceId: SEQ,
+        clipId,
+        ranges: ranges.map((range) => ({ start: toFrames(range.start), end: toFrames(range.end) })),
+        newIds: ids(9100, 8),
+      });
+    expect(cut([{ start: 90, end: 110 }])).toMatch(/inside the clip/);
+    expect(
+      cut([
+        { start: 10, end: 30 },
+        { start: 20, end: 40 },
+      ]),
+    ).toMatch(/not overlap/);
+    expect(cut([{ start: 0, end: 100 }])).toMatch(/whole clip/);
+  });
+});
+
 describe('roll and slip', () => {
   /** A [0,40) plays source 0–40; B [40,80) plays source 50–90 (VID is 100 frames). */
   function butted(): SequenceTimeline {
@@ -1434,7 +1494,7 @@ describe('undo is exact (seeded random edits)', () => {
     const clips = state.clips;
     const anyClip = clips[pick(Math.max(1, clips.length))];
     const pool = Array.from({ length: 12 }, () => uuid(nextId()));
-    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(22);
+    const choice = clips.length === 0 ? (pick(2) === 0 ? 0 : 8) : pick(23);
     const anyMarker = state.markers[pick(Math.max(1, state.markers.length))];
     const media = [AV, VID, SND][pick(3)] ?? AV;
     const facts = MEDIA.get(media);
@@ -1526,6 +1586,16 @@ describe('undo is exact (seeded random edits)', () => {
         };
       case 20:
         return { type: 'timeline.slip', sequenceId: SEQ, clipId, delta: pick(21) - 10 };
+      case 22: {
+        const from = (anyClip?.start ?? 0) + pick(Math.max(1, (anyClip?.duration ?? 2) - 1));
+        return {
+          type: 'timeline.cutRanges',
+          sequenceId: SEQ,
+          clipId,
+          ranges: [{ start: toFrames(from), end: toFrames(from + 1 + pick(5)) }],
+          newIds: pool,
+        };
+      }
       case 21:
         return {
           type: 'clip.person',
