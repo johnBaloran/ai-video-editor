@@ -35,7 +35,7 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 - **Match it closely or loosely:** keep the reel's exact slot pattern, or keep its feel and let it repeat on the bar lines of your song.
 - **Get a shot list** for a shoot: how many shots, how long each is at your song's tempo, and whether to hold the camera steady or move it, measured from how much each reference shot moves. Copy it as text.
 - **Match the look:** a starting grade that brings a clip's colour to the reel's — or to one of its shots — measured and fitted with no AI, then yours to fine-tune.
-- **Fill the slots** by dropping clips in, or automatically from your favourites, then **compare** your cut with the reel side by side, shot by shot. Landscape clips fill a vertical frame automatically.
+- **Fill the slots** by dropping clips in, automatically by content (each slot's note and camera hint matched against your analysed shots), or from your favourites, then **compare** your cut with the reel side by side, shot by shot. Landscape clips fill a vertical frame automatically.
 
 ### Export, text and captions
 
@@ -43,6 +43,19 @@ Editing short-form video is mostly repetitive judgement: matching a pace, landin
 - **What you see is what you export.** The export is one FFmpeg render built from the same maths as the preview — framing, grades, transitions, speed, effects and the sound mix — and tests compare exported frames with the live preview.
 - **Fast re-exports:** the picture renders in cached chunks, so after a small change only the affected seconds are rendered again.
 - **Text and captions:** titles in six styles (or your own saved ones), fade / slide / pop / typewriter animation, `.srt` caption import, and corner-pinned text that follows a surface between keyframes. Text is drawn by the app, so it looks identical in the preview and the file.
+
+### Find the good bits in your footage
+
+- **Shot analysis, on your Mac:** every clip split into shots, each with a key frame and plain tags — _Pans right_, _Steady_, _Shaky_, _Dark_, _Soft_ — in about 3 seconds for 20 seconds of 4K.
+- **Hidden cut points:** where a hand covers the lens, where the camera moves fastest, and (with person masks) the top of a jump — click to jump there.
+- **Cut flow:** see whether the cut into the next clip carries the eye (both moving the same way) or jars.
+- **Search what's in your footage:** "steady shots that pan right", "lens covered", a spoken phrase, or — with optional Claude shot descriptions — "coffee pour at sunset". Results are moments, not just files.
+- **Describe shots with Claude (optional):** one small still per shot, shown to you before anything is sent; descriptions are editable and searchable offline afterwards.
+
+### Transcripts and talking-head edits
+
+- **Transcribe on your Mac** with whisper.cpp — your audio never leaves the machine. Every word is timed: click a word to jump there, search what was said, export text or `.srt` subtitles, and correct misheard words.
+- **Tighten speech:** remove long pauses and "um"s from a clip in one undoable edit, keeping a breath either side.
 
 ### People: text behind them, silhouettes
 
@@ -99,6 +112,17 @@ The app checks each command against the project before applying it: media exists
 
 **Requirements:** macOS 13+ on Apple Silicon, Node.js 24+, and FFmpeg (`brew install ffmpeg`).
 
+**Optional, for transcription:** whisper.cpp's `whisper-cli`. On macOS 14+: `brew install whisper-cpp`. On macOS 13 (no Homebrew build), build it from source with Apple's compiler and put the one file where the app looks:
+
+```bash
+git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git ~/whisper.cpp-src
+cd ~/whisper.cpp-src && cmake -B build -DBUILD_SHARED_LIBS=OFF -DGGML_METAL_EMBED_LIBRARY=ON
+cmake --build build -j 8 --config Release --target whisper-cli
+mkdir -p ~/.local/bin && cp build/bin/whisper-cli ~/.local/bin/
+```
+
+Then download a speech model from **Settings › Transcription** (once; checked by SHA-256).
+
 ```bash
 git clone https://github.com/johnBaloran/ai-video-editor.git
 cd ai-video-editor
@@ -119,14 +143,16 @@ Press **?** in the timeline toolbar for every keyboard shortcut.
 
 ## Built with
 
-|       |                                                                                                                |
-| ----- | -------------------------------------------------------------------------------------------------------------- |
-| App   | Electron, React 19, TypeScript at maximum strictness (no `any`, no casts, zod validation at every boundary)    |
-| Media | FFmpeg / FFprobe as child processes, VideoToolbox hardware encoding                                            |
-| Masks | MediaPipe Pose Landmarker in a Web Worker on the GPU — person masks and body pose, bundled, nothing downloaded |
-| Data  | SQLite (Node's built-in `node:sqlite`), one database per project                                               |
-| Time  | Integer frames and rational frame rates — never floating-point seconds on the timeline                         |
-| Tests | Vitest (unit + integration against real FFmpeg) and Playwright driving the real app — all test media generated |
+|        |                                                                                                                |
+| ------ | -------------------------------------------------------------------------------------------------------------- |
+| App    | Electron, React 19, TypeScript at maximum strictness (no `any`, no casts, zod validation at every boundary)    |
+| Media  | FFmpeg / FFprobe as child processes, VideoToolbox hardware encoding                                            |
+| Masks  | MediaPipe Pose Landmarker in a Web Worker on the GPU — person masks and body pose, bundled, nothing downloaded |
+| Speech | whisper.cpp (Metal) as a child process; models downloaded once, on request, and checked by SHA-256             |
+| Search | SQLite FTS5 over shot analysis, descriptions and transcripts                                                   |
+| Data   | SQLite (Node's built-in `node:sqlite`), one database per project                                               |
+| Time   | Integer frames and rational frame rates — never floating-point seconds on the timeline                         |
+| Tests  | Vitest (unit + integration against real FFmpeg) and Playwright driving the real app — all test media generated |
 
 The main process owns the project; the sandboxed UI sends validated commands over a typed bridge. Editing logic is pure shared code, so drag previews, undo and LLM proposals all run the same functions.
 
@@ -149,7 +175,8 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Export: presets for YouTube, Shorts, Reels and TikTok, hardware encoding, a render cache, preview-matched output
 - [x] Text and captions: styles, animation, `.srt` import, corner-pin
 - [x] Person masks: text behind people, silhouette effects, body pose
-- [ ] Transcription, footage search and hidden-cut detection
+- [x] Footage analysis, search, hidden cut points, optional Claude shot descriptions, content-aware slot filling
+- [x] Local transcription, transcript search and corrections, subtitle export, tighten-speech rough cuts
 - [ ] **Prompt editing via MCP: Claude Code or any LLM drives the editor**
 
 ## Licence
