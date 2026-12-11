@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import {
+  stableBox,
   launchApp,
   makeCard,
   makeClickTrack,
@@ -277,18 +278,26 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
   // Drag the clip into slot 2: it fills exactly that slot's range on V1.
   await scope.selectOption('all');
   const clip = page.getByRole('option', { name: 'DJI_0001.MP4' });
-  const slot2 = await slots.nth(1).boundingBox();
   const lane = timeline.getByTestId('lane-V1');
-  const laneBox = await lane.boundingBox();
-  if (slot2 === null || laneBox === null) {
-    throw new Error('not laid out');
-  }
-  await waitForBackgroundTasks(page);
-  await clip.dragTo(lane, {
-    targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 },
-    steps: 10,
-  });
   const placed = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+  await waitForBackgroundTasks(page);
+  // Aim only once the layout has settled (zoom to fit can still be applying on a slow
+  // machine), and drag again with fresh measurements if the drop didn't register.
+  let slot2 = await stableBox(slots.nth(1));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    slot2 = await stableBox(slots.nth(1));
+    const laneBox = await stableBox(lane);
+    await clip.dragTo(lane, {
+      targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 },
+      steps: 10,
+    });
+    try {
+      await expect(placed).toHaveCount(1, { timeout: 4_000 });
+      break;
+    } catch {
+      // The drop didn't land: measure and drag again.
+    }
+  }
   await expect(placed).toHaveCount(1);
   const placedBox = await placed.boundingBox();
   expect(Math.abs((placedBox?.x ?? 0) - slot2.x)).toBeLessThan(2);

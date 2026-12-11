@@ -302,3 +302,27 @@ export function previewGrid(canvas: Locator, columns: number, rows: number): Pro
     [columns, rows],
   );
 }
+
+/** An element's box once it has stopped moving (two reads 100 ms apart agree). */
+export async function stableBox(
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  let last = await locator.boundingBox();
+  for (let i = 0; i < 50; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const next = await locator.boundingBox();
+    if (
+      next !== null &&
+      last !== null &&
+      Math.abs(next.x - last.x) < 0.5 &&
+      Math.abs(next.width - last.width) < 0.5
+    ) {
+      return next;
+    }
+    last = next;
+  }
+  if (last === null) {
+    throw new Error('Element never laid out');
+  }
+  return last;
+}
