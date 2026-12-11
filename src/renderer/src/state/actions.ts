@@ -102,6 +102,21 @@ export async function checkMissingMedia(): Promise<void> {
   }
 }
 
+/** Frees the open project's export caches (only the next export takes longer). */
+async function clearExportCache(): Promise<void> {
+  if (getState().project === null) {
+    return;
+  }
+  const result = await call('project:clearExportCache', {});
+  if (!result.ok) {
+    return;
+  }
+  const megabytes = result.value.freedBytes / 1_000_000;
+  inform(
+    `Cleared the export cache (${megabytes < 1 ? 'under 1' : String(Math.round(megabytes))} MB). The next export rebuilds what it needs.`,
+  );
+}
+
 export function runMenuAction(action: MenuAction): Promise<void> {
   switch (action) {
     case 'project.new':
@@ -122,6 +137,8 @@ export function runMenuAction(action: MenuAction): Promise<void> {
       return importMedia('folder');
     case 'media.importReference':
       return importMedia('files', 'reference');
+    case 'file.clearExportCache':
+      return clearExportCache();
     case 'file.export':
       if (getState().project !== null) {
         setExportOpen(true);

@@ -8,8 +8,9 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test';
 
 import type { MenuAction } from '../../src/shared/ipc';
 
+/** A new temporary folder inside this run's folder (deleted when the run ends). */
 export function makeTempDir(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix));
+  return mkdtempSync(join(process.env['AVE_E2E_TMP'] ?? tmpdir(), prefix));
 }
 
 /** Launches the built app with an isolated userData folder. */

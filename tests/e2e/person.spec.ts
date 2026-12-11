@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -48,7 +48,8 @@ test('text behind a person, and a white silhouette, from the clip’s person mas
   const app = await launchApp(makeTempDir('ave-e2e-userdata-'), { AVE_TEST_MASKS: 'red' });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1600, height: 1100 });
-  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Person'));
+  const projectDir = join(makeTempDir('ave-e2e-projects-'), 'Person');
+  await stubSaveDialog(app, projectDir);
   await page.getByRole('button', { name: 'New Project…' }).click();
   await stubOpenDialog(app, [card]);
   await sendMenuAction(app, 'media.importFolder');
@@ -106,6 +107,14 @@ test('text behind a person, and a white silhouette, from the clip’s person mas
   const difference =
     preview.reduce((sum, v, i) => sum + Math.abs(v - (exported[i] ?? 0)), 0) / preview.length;
   expect(difference).toBeLessThan(10);
+
+  // File › Clear Export Cache frees the rendered chunks and mask videos (rebuilt on demand).
+  expect(existsSync(join(projectDir, 'cache', 'render'))).toBe(true);
+  expect(existsSync(join(projectDir, 'cache', 'export-masks'))).toBe(true);
+  await sendMenuAction(app, 'file.clearExportCache');
+  await expect(page.getByText(/Cleared the export cache/)).toBeVisible();
+  expect(existsSync(join(projectDir, 'cache', 'render'))).toBe(false);
+  expect(existsSync(join(projectDir, 'cache', 'export-masks'))).toBe(false);
 
   // A bad frame: hiding the mask there shows the title again.
   await person.getByRole('button', { name: 'Hide mask here' }).click();

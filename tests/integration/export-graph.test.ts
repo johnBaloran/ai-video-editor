@@ -1,10 +1,10 @@
 import { makeMasks } from '../../src/main/media/mask-job';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
-import { prepareMaskVideos } from '../../src/main/export/mask-video';
+import { prepareMaskVideos, pruneMaskVideos } from '../../src/main/export/mask-video';
 import { DEFAULT_PERSON } from '../../src/shared/masks/person';
 import type { PersonParams } from '../../src/shared/masks/person';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -550,6 +550,28 @@ describe('person masks in export', () => {
     expect(isWhite(sample(out, 20, inside))).toBe(true);
     expect(sample(out, 20, corner)[2]).toBeGreaterThan(180); // blue background untouched
   }, 60_000);
+});
+
+describe('mask video cache', () => {
+  it('keeps the newest mask videos and never one in use', () => {
+    const dir = join(temp, 'mask-prune');
+    mkdirSync(dir, { recursive: true });
+    const paths = Array.from({ length: 30 }, (_, i) =>
+      join(dir, `${String(i).padStart(2, '0')}.mkv`),
+    );
+    paths.forEach((path, i) => {
+      writeFileSync(path, 'x');
+      const at = new Date(Date.UTC(2026, 0, 1, 0, 0, i));
+      utimesSync(path, at, at);
+    });
+    const oldest = paths[0] ?? '';
+    pruneMaskVideos(dir, new Set([oldest]));
+    const left = readdirSync(dir).sort();
+    expect(left).toHaveLength(24);
+    expect(left).toContain('00.mkv'); // in use, though oldest
+    expect(left).toContain('29.mkv'); // newest
+    expect(left).not.toContain('06.mkv');
+  });
 });
 
 describe('chunked export with a render cache', () => {

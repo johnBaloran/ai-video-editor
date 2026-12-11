@@ -11,11 +11,11 @@ export function installApplicationMenu(send: (action: MenuAction) => void): void
   const item = (
     id: MenuAction,
     label: string,
-    accelerator: string,
+    accelerator?: string,
   ): MenuItemConstructorOptions => ({
     id,
     label,
-    accelerator,
+    ...(accelerator === undefined ? {} : { accelerator }),
     click: () => {
       send(id);
     },
@@ -34,6 +34,7 @@ export function installApplicationMenu(send: (action: MenuAction) => void): void
         item('media.importReference', 'Import Reference…', 'Alt+CmdOrCtrl+I'),
         { type: 'separator' },
         item('file.export', 'Export…', 'CmdOrCtrl+E'),
+        item('file.clearExportCache', 'Clear Export Cache'),
         { type: 'separator' },
         item('project.saveAs', 'Save Project As…', 'Shift+CmdOrCtrl+S'),
         item('project.close', 'Close Project', 'Shift+CmdOrCtrl+W'),

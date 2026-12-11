@@ -63,6 +63,11 @@ export const INVOKE_CHANNELS = {
   ),
   'project:saveAs': channel(Empty, SnapshotOrNull),
   'project:close': channel(Empty, Nothing),
+  /** Deletes the open project's export caches (rebuilt on the next export). */
+  'project:clearExportCache': channel(
+    Empty,
+    z.object({ freedBytes: z.number().int().nonnegative() }).readonly(),
+  ),
 
   'recents:list': channel(Empty, z.array(RecentProjectSchema).readonly()),
   'recents:remove': channel(z.object({ path: z.string().min(1) }).readonly(), Nothing),
@@ -252,6 +257,7 @@ export const MENU_ACTIONS = [
   'media.importFolder',
   'media.importReference',
   'file.export',
+  'file.clearExportCache',
 ] as const;
 export const MenuActionSchema = z.enum(MENU_ACTIONS);
 export type MenuAction = z.infer<typeof MenuActionSchema>;

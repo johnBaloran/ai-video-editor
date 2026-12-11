@@ -1,3 +1,4 @@
+import { clearExportCache } from '../export/export-cache';
 import type { MaskBridge } from '../media/mask-bridge';
 import { readFile, stat } from 'node:fs/promises';
 
@@ -191,6 +192,23 @@ export function createInvokeHandlers({
     },
 
     'project:close': () => projects.close(),
+    'project:clearExportCache': () => {
+      const target = projects.currentTarget();
+      if (target === null) {
+        return Promise.resolve(err(appError('VALIDATION', 'No project is open')));
+      }
+      const exporting = jobs
+        .list()
+        .some(
+          (job) => job.kind === 'export' && (job.status === 'running' || job.status === 'queued'),
+        );
+      if (exporting) {
+        return Promise.resolve(
+          err(appError('VALIDATION', 'Wait for the export to finish before clearing its cache')),
+        );
+      }
+      return Promise.resolve(ok({ freedBytes: clearExportCache(target.dir) }));
+    },
 
     'recents:list': () => Promise.resolve(ok(appStore.listRecents())),
 

@@ -5,7 +5,16 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
@@ -16,6 +25,9 @@ import type { PersonParams } from '../../shared/masks/person';
 import type { SequenceTimeline } from '../../shared/model/timeline';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
+
+/** Mask videos kept between exports (the most recently used); older ones are deleted. */
+const KEEP_MASK_VIDEOS = 24;
 
 /** Clips share a mask video when they use the same media, edges and fixes. */
 export function maskKey(mediaId: string, person: PersonParams): string {
@@ -118,7 +130,11 @@ export async function prepareMaskVideos(options: {
     }
     const name = createHash('sha256').update(`${file.version}|${key}`).digest('hex');
     const output = join(options.cacheDir, `${name}.mkv`);
-    if (!existsSync(output)) {
+    if (existsSync(output)) {
+      // Reused: counts as recently used, so pruning keeps it.
+      const now = new Date();
+      utimesSync(output, now, now);
+    } else {
       const written = await writeMaskVideo({
         ffmpeg: options.ffmpeg,
         maskFile: file.path,
@@ -132,5 +148,19 @@ export async function prepareMaskVideos(options: {
     }
     videos.set(key, output);
   }
+  pruneMaskVideos(options.cacheDir, new Set(videos.values()));
   return ok(videos);
+}
+
+/** Keeps the newest mask videos (never one this export uses). */
+export function pruneMaskVideos(cacheDir: string, inUse: ReadonlySet<string>): void {
+  const files = readdirSync(cacheDir)
+    .filter((name) => name.endsWith('.mkv') && !name.includes('.partial'))
+    .map((name) => join(cacheDir, name))
+    .filter((path) => !inUse.has(path))
+    .map((path) => ({ path, time: statSync(path).mtimeMs }))
+    .sort((a, b) => b.time - a.time);
+  for (const file of files.slice(Math.max(0, KEEP_MASK_VIDEOS - inUse.size))) {
+    rmSync(file.path, { force: true });
+  }
 }
