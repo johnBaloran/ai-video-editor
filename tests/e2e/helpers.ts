@@ -239,7 +239,12 @@ export async function dropMedia(
   for (let attempt = 0; attempt < 3; attempt++) {
     await page
       .getByRole('option', { name: mediaName })
-      .dragTo(page.getByTestId('timeline').getByTestId(laneTestId), { targetPosition: position });
+      // Several pointer moves, like a hand: a slow machine then sees a drag-over at the target,
+      // not only at the start, so the drop lands where it's aimed.
+      .dragTo(page.getByTestId('timeline').getByTestId(laneTestId), {
+        targetPosition: position,
+        steps: 10,
+      });
     try {
       await expect.poll(() => clips.count(), { timeout: 4_000 }).toBeGreaterThan(before);
       return;

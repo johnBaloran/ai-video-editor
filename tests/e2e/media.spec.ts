@@ -284,7 +284,10 @@ test('filling slots: drop a clip into a slot, auto-fill the rest, undo', async (
     throw new Error('not laid out');
   }
   await waitForBackgroundTasks(page);
-  await clip.dragTo(lane, { targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 } });
+  await clip.dragTo(lane, {
+    targetPosition: { x: slot2.x - laneBox.x + slot2.width / 2, y: 20 },
+    steps: 10,
+  });
   const placed = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
   await expect(placed).toHaveCount(1);
   const placedBox = await placed.boundingBox();
