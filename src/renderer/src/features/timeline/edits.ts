@@ -319,9 +319,11 @@ export function slotFill(
   marks: SourceMarks | undefined,
   projectRate: Rational,
   sequenceRate: Rational,
+  /** Where to start in the source (e.g. a matched shot), instead of the in-mark. */
+  startAt?: number,
 ): { readonly sourceIn: Frames; readonly duration: Frames } | null {
   const needed = convertFrames(slot.duration, sequenceRate, facts.rate, 'ceil');
-  const preferred = sourceRange(item, facts, marks, projectRate).sourceIn;
+  const preferred = startAt ?? sourceRange(item, facts, marks, projectRate).sourceIn;
   const sourceIn = Math.max(0, Math.min(preferred, facts.length - needed));
   const available = facts.length - sourceIn;
   const duration =
@@ -345,10 +347,39 @@ export function fillCommand(
     const facts = lookup(item.id);
     return facts !== undefined && facts.hasVideo && !facts.reference;
   });
-  const placements = slots.slice(0, usable.length).flatMap((slot, index) => {
-    const item = usable[index];
-    const facts = item === undefined ? undefined : lookup(item.id);
-    if (item === undefined || facts === undefined) {
+  return placeCommand(
+    state,
+    slots.slice(0, usable.length).map((slot, index) => {
+      const item = usable[index];
+      return item === undefined ? null : { slot, item, startAt: undefined };
+    }),
+    trackId,
+    lookup,
+    marksFor,
+    projectRate,
+  );
+}
+
+/** Fills each slot with its chosen item (from a start frame, or its in-mark); null skips it. */
+export function placeCommand(
+  state: SequenceTimeline,
+  picks: readonly ({
+    readonly slot: Marker;
+    readonly item: MediaItem;
+    readonly startAt: number | undefined;
+  } | null)[],
+  trackId: string,
+  lookup: MediaLookup,
+  marksFor: (mediaId: string) => SourceMarks | undefined,
+  projectRate: Rational,
+): TimelineCommandOf<'timeline.place'> | null {
+  const placements = picks.flatMap((pick) => {
+    if (pick === null) {
+      return [];
+    }
+    const { slot, item } = pick;
+    const facts = lookup(item.id);
+    if (facts === undefined) {
       return [];
     }
     const fill = slotFill(
@@ -358,6 +389,7 @@ export function fillCommand(
       marksFor(item.id),
       projectRate,
       state.sequence.frameRate,
+      pick.startAt,
     );
     if (fill === null) {
       return [];

@@ -74,5 +74,34 @@ test('shot descriptions: only with AI on, shown before sending, then editable an
   await expect(moments.getByRole('button')).toHaveCount(1);
   await moments.getByRole('button').click();
   await expect(page.getByTestId('viewer-timecode')).toHaveText('00:00:04:00');
+  await search.fill('');
+
+  // Fill slots by content: two one-second slots; the first asks for the television.
+  await page.getByRole('option', { name: 'shots.mp4' }).click({ modifiers: ['Meta'] }); // deselect
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const timeline = page.getByTestId('timeline');
+  const ruler = timeline.getByTestId('timeline-ruler');
+  const note = page.getByLabel('Marker note');
+  await ruler.click({ position: { x: 1, y: 10 } });
+  await page.keyboard.press('Shift+M');
+  await note.fill('a television, steady');
+  await note.blur();
+  await ruler.click({ position: { x: 81, y: 10 } });
+  await page.keyboard.press('Shift+M');
+  await note.fill('anything');
+  await note.blur();
+  await expect(timeline.getByTestId('timeline-marker')).toHaveCount(2);
+  await timeline.getByRole('button', { name: /Fill empty slots/ }).click();
+  await expect(
+    page.getByText(/Filled 2 of 2 slots by content — slot 1: .*matches “television”/),
+  ).toBeVisible();
+  const placed = timeline.getByRole('button', { name: 'Video clip shots.mp4' });
+  await expect(placed).toHaveCount(2);
+  // Slot 1 holds the middle of the bars shot (frames 120–180): it starts at frame 135.
+  await placed.first().click();
+  await expect(page.getByTestId('clip-inspector')).toContainText('00:00:04:15');
+  // One undoable edit.
+  await sendMenuAction(app, 'edit.undo');
+  await expect(placed).toHaveCount(0);
   await app.close();
 });

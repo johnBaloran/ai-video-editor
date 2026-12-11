@@ -17,7 +17,8 @@ import type { MediaItem } from '../../../../shared/model/media';
 const analyses = new Map<string, Promise<FootageAnalysis | null>>();
 const poses = new Map<string, Promise<readonly PoseMoment[]>>();
 
-function loadAnalysis(mediaId: string, version: string): Promise<FootageAnalysis | null> {
+/** A clip's footage analysis (cached per version). */
+export function loadAnalysis(mediaId: string, version: string): Promise<FootageAnalysis | null> {
   const key = `${mediaId}|${version}`;
   let pending = analyses.get(key);
   if (pending === undefined) {

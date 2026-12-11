@@ -3,6 +3,7 @@
  * A1 (starting on its first beat) and one range marker per slot, snapped to the beat grid. Pure,
  * so the result can be previewed, unit-tested, and applied as one exact, undoable edit.
  */
+import { cameraWords } from '../model/recipe';
 import { toFrames } from '../brand';
 import type { Recipe, RecipeSlot } from '../model/recipe';
 import type { Rhythm } from '../model/rhythm';
@@ -116,7 +117,10 @@ export function planSequence(input: PlanInput): SequenceTimeline {
       sequenceId,
       start: toFrames(start),
       duration: toFrames(Math.max(1, end - start)),
-      note: `${String(index + 1)}${slot.note === '' ? '' : ` · ${slot.note}`}`,
+      // The note says what to put there, and how the camera should move (when known).
+      note: [String(index + 1), slot.note, slot.camera === null ? '' : cameraWords(slot.camera)]
+        .filter((part) => part !== '')
+        .join(' · '),
       colour: COLOURS[index % COLOURS.length] ?? 'sky',
     });
   });

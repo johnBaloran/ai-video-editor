@@ -3,6 +3,12 @@
  * mirror. Every change to the project goes through an edit command; playhead, selection, zoom
  * and snapping are UI state.
  */
+import { matchSlots } from '../../../../shared/analysis/slot-match';
+import type { Footage } from '../../../../shared/analysis/slot-match';
+import type { MediaItem } from '../../../../shared/model/media';
+import type { Marker } from '../../../../shared/model/timeline';
+import type { Rational } from '../../../../shared/time';
+import { loadAnalysis } from '../inspector/analysis-data';
 import { toFrames } from '../../../../shared/brand';
 import type { UserEditCommand } from '../../../../shared/commands/edit-command';
 import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
@@ -24,6 +30,7 @@ import {
   editPoints,
   emptySlots,
   fillCommand,
+  placeCommand,
   freshIds,
   libraryLookup,
   moveCommand,
@@ -160,6 +167,18 @@ function fillSlots(sequence: SequenceTimeline, state: AppState): void {
     const item = byId.get(id);
     return item === undefined ? [] : [item];
   });
+  // Nothing picked by hand: choose by content from analysed footage, when there is some.
+  const analysed = state.library.media.filter(
+    (item) =>
+      item.role === 'footage' &&
+      item.status === 'online' &&
+      item.info.video !== null &&
+      item.derived.shots?.status === 'ready',
+  );
+  if (selected.length === 0 && analysed.length > 0) {
+    void fillByContent(sequence, state, slots, analysed, v1.id, projectRate);
+    return;
+  }
   const items =
     selected.length > 0
       ? selected
@@ -178,7 +197,9 @@ function fillSlots(sequence: SequenceTimeline, state: AppState): void {
     projectRate,
   );
   if (command === null) {
-    inform('Select clips in Media (or mark favourites) to fill the slots with.');
+    inform(
+      'Select clips in Media (or mark favourites) to fill the slots with — or analyse your shots to fill them by content.',
+    );
     return;
   }
   sendTimelineCommand(command);
@@ -187,6 +208,67 @@ function fillSlots(sequence: SequenceTimeline, state: AppState): void {
       `Filled ${String(command.placements.length)} of ${String(slots.length)} slots — select more clips to fill the rest.`,
     );
   }
+}
+
+/** Fills empty slots with the analysed shots that best match each slot (see slot-match.ts). */
+async function fillByContent(
+  sequence: SequenceTimeline,
+  state: AppState,
+  slots: readonly Marker[],
+  analysed: readonly MediaItem[],
+  trackId: string,
+  projectRate: Rational,
+): Promise<void> {
+  const footage = (
+    await Promise.all(
+      analysed.map(async (item): Promise<Footage | null> => {
+        const version = item.derived.shots?.version;
+        const analysis = version === undefined ? null : await loadAnalysis(item.id, version);
+        if (analysis === null) {
+          return null;
+        }
+        const notes = await window.api.invoke('footage:notes', {
+          mediaId: item.id,
+          source: 'description',
+        });
+        const tags = item.tags.join(' ');
+        const words = new Map(analysis.shots.map((shot) => [shot.from, tags]));
+        for (const note of notes.ok ? notes.value : []) {
+          words.set(note.from, `${words.get(note.from) ?? ''} ${note.text}`);
+        }
+        return { mediaId: item.id, favourite: item.favourite, analysis, words };
+      }),
+    )
+  ).flatMap((clip) => (clip === null ? [] : [clip]));
+  const matches = matchSlots(slots, footage, sequence.sequence.frameRate);
+  const byId = new Map(analysed.map((item) => [item.id, item]));
+  const command = placeCommand(
+    sequence,
+    matches.map((match, index) => {
+      const slot = slots[index];
+      const item = match === null ? undefined : byId.get(match.mediaId);
+      return match === null || slot === undefined || item === undefined
+        ? null
+        : { slot, item, startAt: match.sourceIn };
+    }),
+    trackId,
+    libraryLookup(state.library.media),
+    (id) => state.sourceMarks[id],
+    projectRate,
+  );
+  if (command === null) {
+    inform('None of your analysed shots fit these slots — analyse more clips, or select some.');
+    return;
+  }
+  sendTimelineCommand(command);
+  const example = matches.findIndex((match) => match !== null && match.reasons.length > 0);
+  const why =
+    example === -1
+      ? ''
+      : ` — slot ${String(example + 1)}: ${matches[example]?.reasons.join(', ') ?? ''}`;
+  inform(
+    `Filled ${String(command.placements.length)} of ${String(slots.length)} slots by content${why}.`,
+  );
 }
 
 export function runTimelineAction(action: TimelineAction, fit: () => void): void {
