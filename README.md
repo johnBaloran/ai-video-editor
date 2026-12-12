@@ -106,7 +106,7 @@ Every change to a project — trimming a clip, filling a slot, generating a sequ
 
 The app checks each command against the project before applying it: media exists, clips don't overlap, references never reach a timeline. Then it stores the exact inverse for undo. That's what makes prompting safe: an LLM can't corrupt your project, run shell commands or touch your files. It can only propose edits the app understands, and you can undo any of them.
 
-**Planned:** a local bridge (an MCP server) so **Claude Code — or any MCP-capable LLM client —** can read your project and send these commands. You'll prompt in your terminal or chat and watch the edits land on the timeline. It will stay local, with no API key stored in the app unless you want the built-in assistant.
+**Prompt with Claude Code:** a local bridge (an MCP server) lets **Claude Code — or any MCP-capable LLM client —** read your project (footage analysis, transcripts, references, recipes, music sections, your timeline notes and preferences) and propose edits. Proposals land in the app's Assistant panel, where you approve, reject or tweak each change, preview the result, and apply it as one undoable step. It's off by default, local only (a private socket plus a token), and the bridge can never apply anything itself. Turn it on in **Settings › Claude Code** and run the command it shows once.
 
 ## Getting started
 
@@ -177,7 +177,7 @@ npm run test:e2e    # build, then drive the real Electron app with Playwright
 - [x] Person masks: text behind people, silhouette effects, body pose
 - [x] Footage analysis, search, hidden cut points, optional Claude shot descriptions, content-aware slot filling
 - [x] Local transcription, transcript search and corrections, subtitle export, tighten-speech rough cuts
-- [ ] **Prompt editing via MCP: Claude Code or any LLM drives the editor**
+- [x] **Prompt editing via MCP: Claude Code or any LLM drives the editor**, with every change approved in the app
 
 ## Licence
 
