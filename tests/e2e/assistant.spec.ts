@@ -185,6 +185,14 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     const inspector = page.getByTestId('clip-inspector');
     await expect(inspector).toContainText('00:00:03:00');
 
+    // Change the proposed value before approving: trim half as much.
+    await card1.getByRole('button', { name: 'Edit change 1' }).click();
+    const editor = card1.getByRole('group', { name: 'Edit change 1' });
+    await expect(editor.getByLabel('Change (frames)')).toHaveValue('-30');
+    await editor.getByLabel('Change (frames)').fill('-15');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toHaveCount(0);
+
     // Approve, preview (not saved), apply (one undo step).
     await card1.getByRole('button', { name: 'Approve change 1' }).click();
     await card1.getByRole('button', { name: 'Preview' }).click();
@@ -195,7 +203,7 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     await card1.getByRole('button', { name: 'Apply 1 change' }).click();
     await expect(page.getByText('Applied “Tighten the clip” — undo with ⌘Z.')).toBeVisible();
     await clip.first().click();
-    await expect(inspector).toContainText('00:00:02:00');
+    await expect(inspector).toContainText('00:00:02:15');
     await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
       'Applied · Tighten the clip',
     );

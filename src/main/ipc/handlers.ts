@@ -222,6 +222,8 @@ export function createInvokeHandlers({
     'assistant:setItem': (request) =>
       Promise.resolve(proposals.setItem(request.proposalId, request.itemId, request.state)),
     'assistant:approveAll': (request) => Promise.resolve(proposals.approveAll(request.proposalId)),
+    'assistant:editItem': (request) =>
+      Promise.resolve(proposals.editItem(request.proposalId, request.itemId, request.command)),
     'assistant:reject': (request) => Promise.resolve(proposals.reject(request.proposalId)),
     'assistant:apply': (request) => proposals.apply(request.proposalId),
     'assistant:preview': (request) => Promise.resolve(proposals.preview(request.proposalId)),

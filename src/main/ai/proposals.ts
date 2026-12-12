@@ -150,6 +150,46 @@ export class ProposalService {
     }));
   }
 
+  /** Replaces one change's command (the user edited a value); the whole proposal is re-checked. */
+  editItem(proposalId: string, itemId: string, command: unknown): Result<null> {
+    const proposal = this.get(proposalId);
+    if (proposal?.status !== 'pending') {
+      return err(appError('NOT_FOUND', 'That proposal is no longer waiting'));
+    }
+    const parsed = ProposableCommandSchema.safeParse(command);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return err(
+        appError(
+          'VALIDATION',
+          `Not a valid edit${issue === undefined ? '' : ` (${issue.path.join('.')}: ${issue.message})`}`,
+        ),
+      );
+    }
+    if (sequenceOf(parsed.data) !== proposal.sequenceId) {
+      return err(appError('VALIDATION', 'A change can’t move to another sequence'));
+    }
+    const items = proposal.items.map((item) =>
+      item.id === itemId
+        ? { ...item, command: parsed.data, affects: this.affects(proposal.sequenceId, parsed.data) }
+        : item,
+    );
+    let state = this.deps.sequence(proposal.sequenceId);
+    if (state === null) {
+      return err(appError('NOT_FOUND', 'That sequence no longer exists'));
+    }
+    for (const item of items) {
+      const after = applyTimelineCommand(state, item.command, this.deps.media());
+      if (!after.ok) {
+        return err(
+          appError('VALIDATION', `Change ${item.id} wouldn’t fit: ${after.error.message}`),
+        );
+      }
+      state = after.value;
+    }
+    return this.update(proposalId, (current) => ({ ...current, items }));
+  }
+
   approveAll(proposalId: string): Result<null> {
     return this.update(proposalId, (proposal) => ({
       ...proposal,

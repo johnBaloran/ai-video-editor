@@ -129,6 +129,14 @@ export const INVOKE_CHANNELS = {
     Nothing,
   ),
   'assistant:approveAll': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
+  /** The user changed a proposed value: the command is re-checked with the rest of the proposal. */
+  'assistant:editItem': channel(
+    z
+      .object({ proposalId: z.uuid(), itemId: z.string().max(10), command: z.unknown() })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
   'assistant:reject': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
   /** Applies a proposal's approved items as one undoable edit. */
   'assistant:apply': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),

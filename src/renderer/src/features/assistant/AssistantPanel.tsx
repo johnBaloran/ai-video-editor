@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 
 import type { Proposal, ProposalItem } from '../../../../shared/ai/proposal';
 import { call, inform, setAssistantPreview, setSettingsOpen, useAppState } from '../../state/store';
+import { ChangeEditor } from './ChangeEditor';
 
 const button =
   'rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-40';
@@ -129,6 +130,7 @@ function ProposalCard({
   readonly previewing: boolean;
 }): ReactElement {
   const approved = proposal.items.filter((item) => item.state === 'approved').length;
+  const [editing, setEditing] = useState<string | null>(null);
   const setItem = (item: ProposalItem, state: 'pending' | 'approved' | 'rejected'): void => {
     void call('assistant:setItem', { proposalId: proposal.id, itemId: item.id, state });
   };
@@ -151,8 +153,28 @@ function ProposalCard({
                 <span className="text-neutral-400"> · {item.affects}</span>
               )}
               {item.why === '' ? null : <span className="block text-neutral-500">{item.why}</span>}
+              {editing === item.id ? (
+                <ChangeEditor
+                  proposalId={proposal.id}
+                  item={item}
+                  onDone={() => {
+                    setEditing(null);
+                  }}
+                />
+              ) : null}
             </span>
             <span className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                aria-label={`Edit change ${item.id}`}
+                title="Change a value before approving"
+                className="rounded px-1.5 py-0.5 text-neutral-400 hover:bg-neutral-800"
+                onClick={() => {
+                  setEditing(editing === item.id ? null : item.id);
+                }}
+              >
+                ✎
+              </button>
               <button
                 type="button"
                 aria-label={`Approve change ${item.id}`}

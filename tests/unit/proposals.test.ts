@@ -197,4 +197,39 @@ describe('assistant proposals', () => {
     proposals.reject(second);
     expect(proposals.get(second)?.status).toBe('rejected');
   });
+
+  it('lets the user change a proposed value, re-checking the whole proposal', async () => {
+    const { proposals, applied } = service();
+    const result = proposals.propose({
+      title: 't',
+      explanation: '',
+      items: [
+        { command: trim(A, -10), why: '' },
+        { command: trim(A, -10), why: '' },
+      ],
+    });
+    const id = result.ok ? result.value.id : '';
+    expect(proposals.editItem(id, '1', trim(A, -5)).ok).toBe(true);
+    expect(proposals.get(id)?.items[0]?.command).toMatchObject({ delta: -5 });
+    // Malformed, another sequence, or making a later change impossible: refused, nothing changes.
+    expect(proposals.editItem(id, '1', { type: 'timeline.trim' }).ok).toBe(false);
+    expect(
+      proposals.editItem(id, '1', {
+        type: 'timeline.trim',
+        sequenceId: OTHER_SEQ,
+        clipId: A,
+        edge: 'end',
+        delta: -5,
+        ripple: false,
+      }).ok,
+    ).toBe(false);
+    const tooMuch = proposals.editItem(id, '1', trim(A, -39)); // 50 → 11 frames, then 1: still fits
+    expect(tooMuch.ok).toBe(true);
+    const impossible = proposals.editItem(id, '1', trim(A, -41)); // leaves 9: the second -10 can't
+    expect(impossible.ok ? '' : impossible.error.message).toMatch(/Change 2 wouldn’t fit/);
+    expect(proposals.get(id)?.items[0]?.command).toMatchObject({ delta: -39 });
+    proposals.approveAll(id);
+    expect((await proposals.apply(id)).ok).toBe(true);
+    expect(applied).toHaveLength(1);
+  });
 });
