@@ -3,6 +3,7 @@
  * descriptions, transcripts, timelines, search) and propose edits into the approval queue.
  * Nothing here changes the project.
  */
+import type { Rhythm } from '../../shared/model/rhythm';
 import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import { sequenceDuration } from '../../shared/timeline/invariants';
 import { msToFrame, sentences } from '../../shared/transcript';
 import type { MediaService } from '../media/media-service';
 import type { ProjectService } from '../project/project-service';
+import { getRhythm, getStyleProfile } from '../media/media-repository';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiDecision } from '../app-store';
 import type { ProposalService } from './proposals';
@@ -28,6 +30,11 @@ export interface AssistantApiDeps {
   readonly proposals: ProposalService;
   /** The user's preferences and what they did with past proposals. */
   readonly style: () => { preferences: string; decisions: readonly AiDecision[] };
+}
+
+/** A reference's tempo, without the full beat list. */
+function tempoOf(rhythm: Rhythm | undefined): { bpm: number | null; confidence: number } | null {
+  return rhythm === undefined ? null : { bpm: rhythm.bpm, confidence: rhythm.confidence };
 }
 
 const TIME_UNITS =
@@ -157,6 +164,34 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
     }
     case 'search':
       return ok(searchNotes(target.db, request.query, 40));
+    case 'references':
+      return ok(
+        library.media
+          .filter((item) => item.role === 'reference')
+          .map((item) => {
+            const profile = getStyleProfile(target.db, item.id);
+            return {
+              id: item.id,
+              fileName: item.fileName,
+              analysed: profile !== undefined,
+              ...(profile === undefined
+                ? {}
+                : {
+                    frameRate: profile.frameRate,
+                    size: `${String(profile.width)}×${String(profile.height)}`,
+                    pacing: profile.pacing,
+                    tempo: tempoOf(getRhythm(target.db, item.id)),
+                    audio: profile.audio,
+                    shots: profile.shots,
+                  }),
+            };
+          }),
+      );
+    case 'recipes':
+      return ok({
+        note: 'Change a recipe with recipe.update (the whole recipe), or make one with recipe.create (a fresh recipeId). Slot notes are the shot list: what to film or place in each slot. Lengths are in beats of the music (or seconds when beats is null).',
+        recipes: deps.projects.recipes(),
+      });
     case 'style': {
       const { preferences, decisions } = deps.style();
       const byKind = new Map<string, { applied: number; rejected: number }>();

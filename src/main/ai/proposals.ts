@@ -1,18 +1,20 @@
 /**
- * The approval queue for assistant proposals. A proposal is checked before it's queued (each
- * command against the allowed schemas, then dry-run in order on the current timeline); nothing
- * changes until the user approves. Applying turns the approved items into one undoable edit,
- * recorded as an AI operation.
+ * The approval queue for assistant proposals. A proposal is checked before it's queued: each
+ * command against the allowed schemas, then timeline edits are dry-run in order on the current
+ * timeline and recipe changes are validated by the edit engine. Nothing changes until the user
+ * approves. Timeline edits apply as one undoable edit; recipe changes one by one. All are
+ * recorded as AI operations.
  */
 import type { AiDecision } from '../app-store';
 import { randomUUID } from 'node:crypto';
 
-import { ProposableCommandSchema } from '../../shared/ai/proposal';
+import { isRecipeCommand, ProposableCommandSchema } from '../../shared/ai/proposal';
 import type {
   Proposal,
   ProposalInput,
   ProposalItem,
   ProposableCommand,
+  TimelineProposable,
 } from '../../shared/ai/proposal';
 import { describeCommand } from '../../shared/commands/edit-command';
 import { appError } from '../../shared/errors';
@@ -29,8 +31,12 @@ export interface ProposalDeps {
   readonly media: () => MediaLookup;
   /** Names for clips, for "which clips it touches". */
   readonly clipName: (sequenceId: string, clipId: string) => string | null;
-  /** Applies one timeline restore as an AI edit with a history label. */
+  /** Applies one command as an AI edit with a history label. */
   readonly applyAi: (command: unknown, label: string) => Promise<Result<unknown>>;
+  /** Checks a project command (e.g. a recipe change) against the project as it is now. */
+  readonly validate: (command: unknown) => Result<void>;
+  /** A recipe's name, for saying what a change touches. */
+  readonly recipeName: (recipeId: string) => string | null;
   readonly onChanged: (proposals: readonly Proposal[]) => void;
   /** What the user decided (style memory). */
   readonly onDecision: (decision: AiDecision) => void;
@@ -44,6 +50,10 @@ export interface ProposalProblem {
 
 const KEEP = 30;
 
+function notValid(issue: { path: PropertyKey[]; message: string } | undefined): string {
+  return `Not a valid edit${issue === undefined ? '' : ` (${issue.path.map(String).join('.')}: ${issue.message})`}`;
+}
+
 function decision(proposal: Proposal, outcome: 'applied' | 'rejected'): AiDecision {
   return {
     title: proposal.title,
@@ -54,12 +64,8 @@ function decision(proposal: Proposal, outcome: 'applied' | 'rejected'): AiDecisi
   };
 }
 
-function sequenceOf(command: ProposableCommand): string {
-  return command.sequenceId;
-}
-
 /** Clip ids a command names (to say which clips it touches). */
-function clipIdsOf(command: ProposableCommand): string[] {
+function clipIdsOf(command: TimelineProposable): string[] {
   const ids: string[] = [];
   if ('clipId' in command) {
     ids.push(command.clipId);
@@ -93,41 +99,28 @@ export class ProposalService {
         commands.push(parsed.data);
       } else {
         const issue = parsed.error.issues[0];
-        problems.push({
-          item: index,
-          message: `Not a valid edit${issue === undefined ? '' : ` (${issue.path.join('.')}: ${issue.message})`}`,
-        });
+        problems.push({ item: index, message: notValid(issue) });
       }
     });
     if (problems.length > 0) {
       return err(problems);
     }
-    const sequenceId = commands[0] === undefined ? '' : sequenceOf(commands[0]);
-    commands.forEach((command, index) => {
-      if (sequenceOf(command) !== sequenceId) {
-        problems.push({
-          item: index,
-          message: 'All items of a proposal must edit the same sequence',
-        });
-      }
-    });
-    const before = this.deps.sequence(sequenceId);
-    if (before === null) {
-      return err([{ item: 0, message: 'That sequence doesn’t exist' }]);
+    const recipes = commands.filter(isRecipeCommand);
+    if (recipes.length > 0 && recipes.length < commands.length) {
+      return err([
+        { item: 0, message: 'Keep recipe changes and timeline edits in separate proposals' },
+      ]);
     }
-    // Dry run, in order, as they'd be applied.
-    let state = before;
-    commands.forEach((command, index) => {
-      if (problems.length > 0) {
-        return;
-      }
-      const after = applyTimelineCommand(state, command, this.deps.media());
-      if (after.ok) {
-        state = after.value;
-      } else {
-        problems.push({ item: index, message: after.error.message });
-      }
-    });
+    const kind = recipes.length > 0 ? 'recipe' : 'timeline';
+    const sequenceId = kind === 'timeline' ? this.timelineProblems(commands, problems) : null;
+    if (kind === 'recipe') {
+      commands.forEach((command, index) => {
+        const valid = this.deps.validate(command);
+        if (!valid.ok) {
+          problems.push({ item: index, message: valid.error.message });
+        }
+      });
+    }
     if (problems.length > 0) {
       return err(problems);
     }
@@ -136,6 +129,7 @@ export class ProposalService {
       title: input.title,
       explanation: input.explanation,
       group: input.group ?? null,
+      kind,
       sequenceId,
       createdAt: new Date().toISOString(),
       status: 'pending',
@@ -172,34 +166,37 @@ export class ProposalService {
     }
     const parsed = ProposableCommandSchema.safeParse(command);
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return err(
-        appError(
-          'VALIDATION',
-          `Not a valid edit${issue === undefined ? '' : ` (${issue.path.join('.')}: ${issue.message})`}`,
-        ),
-      );
+      return err(appError('VALIDATION', notValid(parsed.error.issues[0])));
     }
-    if (sequenceOf(parsed.data) !== proposal.sequenceId) {
-      return err(appError('VALIDATION', 'A change can’t move to another sequence'));
+    const edited = parsed.data;
+    if (isRecipeCommand(edited) !== (proposal.kind === 'recipe')) {
+      return err(appError('VALIDATION', 'A change can’t switch between a recipe and the timeline'));
     }
     const items = proposal.items.map((item) =>
       item.id === itemId
-        ? { ...item, command: parsed.data, affects: this.affects(proposal.sequenceId, parsed.data) }
+        ? { ...item, command: edited, affects: this.affects(proposal.sequenceId, edited) }
         : item,
     );
-    let state = this.deps.sequence(proposal.sequenceId);
-    if (state === null) {
-      return err(appError('NOT_FOUND', 'That sequence no longer exists'));
-    }
-    for (const item of items) {
-      const after = applyTimelineCommand(state, item.command, this.deps.media());
-      if (!after.ok) {
+    if (proposal.kind === 'recipe') {
+      const valid = this.deps.validate(edited);
+      if (!valid.ok) {
+        return valid;
+      }
+    } else {
+      const problems: ProposalProblem[] = [];
+      const sequenceId = this.timelineProblems(
+        items.map((item) => item.command),
+        problems,
+      );
+      if (sequenceId !== proposal.sequenceId) {
+        return err(appError('VALIDATION', 'A change can’t move to another sequence'));
+      }
+      const first = problems[0];
+      if (first !== undefined) {
         return err(
-          appError('VALIDATION', `Change ${item.id} wouldn’t fit: ${after.error.message}`),
+          appError('VALIDATION', `Change ${String(first.item + 1)} wouldn’t fit: ${first.message}`),
         );
       }
-      state = after.value;
     }
     return this.update(proposalId, (current) => ({ ...current, items }));
   }
@@ -232,6 +229,14 @@ export class ProposalService {
     if (proposal === undefined) {
       return err(appError('NOT_FOUND', 'That proposal is gone'));
     }
+    if (proposal.kind === 'recipe') {
+      return err(
+        appError(
+          'VALIDATION',
+          'Recipe changes don’t change the timeline, so there’s nothing to preview',
+        ),
+      );
+    }
     return this.outcome(proposal);
   }
 
@@ -244,19 +249,31 @@ export class ProposalService {
     if (!proposal.items.some((item) => item.state === 'approved')) {
       return err(appError('VALIDATION', 'Approve at least one change first'));
     }
-    const before = this.deps.sequence(proposal.sequenceId);
-    const after = this.outcome(proposal);
-    if (before === null || !after.ok) {
-      return after.ok ? err(appError('NOT_FOUND', 'That sequence no longer exists')) : after;
-    }
-    const patch = diffTimeline(before, after.value);
-    if (!isEmptyPatch(patch)) {
-      const applied = await this.deps.applyAi(
-        { type: 'timeline.restore', sequenceId: proposal.sequenceId, patch },
-        `AI: ${proposal.title}`,
-      );
-      if (!applied.ok) {
-        return applied;
+    if (proposal.kind === 'recipe') {
+      for (const item of proposal.items) {
+        if (item.state !== 'approved') {
+          continue;
+        }
+        const applied = await this.deps.applyAi(item.command, `AI: ${proposal.title}`);
+        if (!applied.ok) {
+          return err(appError(applied.error.code, `Change ${item.id}: ${applied.error.message}`));
+        }
+      }
+    } else {
+      const before = proposal.sequenceId === null ? null : this.deps.sequence(proposal.sequenceId);
+      const after = this.outcome(proposal);
+      if (before === null || !after.ok) {
+        return after.ok ? err(appError('NOT_FOUND', 'That sequence no longer exists')) : after;
+      }
+      const patch = diffTimeline(before, after.value);
+      if (!isEmptyPatch(patch)) {
+        const applied = await this.deps.applyAi(
+          { type: 'timeline.restore', sequenceId: before.sequence.id, patch },
+          `AI: ${proposal.title}`,
+        );
+        if (!applied.ok) {
+          return applied;
+        }
       }
     }
     this.deps.onDecision(decision(proposal, 'applied'));
@@ -286,13 +303,13 @@ export class ProposalService {
 
   /** The approved items applied in order to the sequence as it is now (re-checked). */
   private outcome(proposal: Proposal): Result<SequenceTimeline> {
-    const before = this.deps.sequence(proposal.sequenceId);
+    const before = proposal.sequenceId === null ? null : this.deps.sequence(proposal.sequenceId);
     if (before === null) {
       return err(appError('NOT_FOUND', 'That sequence no longer exists'));
     }
     let state = before;
     for (const item of proposal.items) {
-      if (item.state !== 'approved') {
+      if (item.state !== 'approved' || isRecipeCommand(item.command)) {
         continue;
       }
       const after = applyTimelineCommand(state, item.command, this.deps.media());
@@ -309,7 +326,57 @@ export class ProposalService {
     return ok(state);
   }
 
-  private affects(sequenceId: string, command: ProposableCommand): string {
+  /**
+   * Timeline edits: all to one sequence, dry-run in order on it as it is now. Records problems;
+   * returns the sequence id (null if there isn't one).
+   */
+  private timelineProblems(
+    commands: readonly ProposableCommand[],
+    problems: ProposalProblem[],
+  ): string | null {
+    const timeline = commands.filter(
+      (command): command is TimelineProposable => !isRecipeCommand(command),
+    );
+    const sequenceId = timeline[0]?.sequenceId ?? null;
+    timeline.forEach((command, index) => {
+      if (command.sequenceId !== sequenceId) {
+        problems.push({
+          item: index,
+          message: 'All items of a proposal must edit the same sequence',
+        });
+      }
+    });
+    const before = sequenceId === null ? null : this.deps.sequence(sequenceId);
+    if (before === null) {
+      problems.push({ item: 0, message: 'That sequence doesn’t exist' });
+      return sequenceId;
+    }
+    let state = before;
+    for (const [index, command] of timeline.entries()) {
+      if (problems.length > 0) {
+        break;
+      }
+      const after = applyTimelineCommand(state, command, this.deps.media());
+      if (after.ok) {
+        state = after.value;
+      } else {
+        problems.push({ item: index, message: after.error.message });
+      }
+    }
+    return sequenceId;
+  }
+
+  private affects(sequenceId: string | null, command: ProposableCommand): string {
+    if (isRecipeCommand(command)) {
+      const before =
+        command.type === 'recipe.update' ? this.deps.recipeName(command.recipeId) : null;
+      return before === null || before === command.recipe.name
+        ? `recipe “${command.recipe.name}”`
+        : `recipe “${before}” → “${command.recipe.name}”`;
+    }
+    if (sequenceId === null) {
+      return '';
+    }
     const names = [
       ...new Set(clipIdsOf(command).map((id) => this.deps.clipName(sequenceId, id) ?? 'a clip')),
     ];

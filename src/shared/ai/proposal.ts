@@ -5,11 +5,25 @@
  */
 import { z } from 'zod';
 
+import { CreateRecipeCommandSchema, UpdateRecipeCommandSchema } from '../commands/edit-command';
 import { USER_TIMELINE_COMMAND_SCHEMAS } from '../commands/timeline-commands';
 
-/** The timeline commands an assistant may propose (never internal ones like timeline.restore). */
-export const ProposableCommandSchema = z.discriminatedUnion('type', USER_TIMELINE_COMMAND_SCHEMAS);
+/**
+ * What an assistant may propose: the user's timeline commands, and creating or changing a recipe
+ * (pacing, shot lists). Never internal commands like timeline.restore, deletions, or files.
+ */
+export const ProposableCommandSchema = z.discriminatedUnion('type', [
+  ...USER_TIMELINE_COMMAND_SCHEMAS,
+  CreateRecipeCommandSchema,
+  UpdateRecipeCommandSchema,
+]);
 export type ProposableCommand = z.infer<typeof ProposableCommandSchema>;
+export type RecipeCommand = Extract<ProposableCommand, { type: 'recipe.create' | 'recipe.update' }>;
+export type TimelineProposable = Exclude<ProposableCommand, RecipeCommand>;
+
+export function isRecipeCommand(command: ProposableCommand): command is RecipeCommand {
+  return command.type === 'recipe.create' || command.type === 'recipe.update';
+}
 
 export const ProposalInputSchema = z
   .object({
@@ -55,7 +69,10 @@ export const ProposalSchema = z
     title: z.string(),
     explanation: z.string(),
     group: z.string().nullable(),
-    sequenceId: z.uuid(),
+    /** Timeline edits to one sequence, or recipe changes (applied one by one). */
+    kind: z.enum(['timeline', 'recipe']),
+    /** The sequence a timeline proposal edits (null for recipe changes). */
+    sequenceId: z.uuid().nullable(),
     createdAt: z.string(),
     /** `superseded`: another option in its group was applied. */
     status: z.enum(['pending', 'applied', 'rejected', 'superseded']),

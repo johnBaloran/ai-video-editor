@@ -134,6 +134,15 @@ function execute(target: EditTarget, command: EditCommand): void {
   handlerFor(handlersFor(target), command.type).execute(target.db, command);
 }
 
+/** Checks a command against the project as it is now, without applying it. */
+export function validateEdit(target: EditTarget, input: unknown): Result<void> {
+  const parsed = EditCommandSchema.safeParse(input);
+  if (!parsed.success) {
+    return err(appError('VALIDATION', parsed.error.issues[0]?.message ?? 'Invalid edit'));
+  }
+  return validate(target, parsed.data);
+}
+
 /** Validates and applies a command (from the user or, later, an approved AI proposal). */
 export function applyEdit(
   target: EditTarget,

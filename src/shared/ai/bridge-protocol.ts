@@ -19,6 +19,8 @@ export const BridgeRequestSchema = z.discriminatedUnion('method', [
     .strict(),
   z.object({ id: Id, token: Token, method: z.literal('commands') }).strict(),
   z.object({ id: Id, token: Token, method: z.literal('style') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('references') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('recipes') }).strict(),
   z.object({ id: Id, token: Token, method: z.literal('notes'), sequenceId: z.uuid() }).strict(),
   z
     .object({ id: Id, token: Token, method: z.literal('propose'), proposal: ProposalInputSchema })

@@ -5,7 +5,8 @@ import { ProposalService } from '../../src/main/ai/proposals';
 import type { Proposal } from '../../src/shared/ai/proposal';
 import { toFrames } from '../../src/shared/brand';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
-import { ok } from '../../src/shared/result';
+import { appError } from '../../src/shared/errors';
+import { err, ok } from '../../src/shared/result';
 import type { MediaFacts } from '../../src/shared/timeline/media-facts';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -15,6 +16,7 @@ const V1 = uuid(2);
 const VID = uuid(3);
 const A = uuid(10);
 const B = uuid(11);
+const RECIPE = uuid(20);
 
 const facts: MediaFacts = {
   id: VID,
@@ -78,6 +80,17 @@ function service(): {
     },
     onChanged: (list) => notified.push(list),
     onDecision: (made) => decisions.push(made),
+    // Stand-in for the edit engine: one recipe exists.
+    validate: (command) =>
+      typeof command === 'object' &&
+      command !== null &&
+      'type' in command &&
+      command.type === 'recipe.update' &&
+      'recipeId' in command &&
+      command.recipeId !== RECIPE
+        ? err(appError('NOT_FOUND', 'That recipe no longer exists'))
+        : ok(undefined),
+    recipeName: (id) => (id === RECIPE ? 'Beach reel' : null),
   });
   return { proposals, applied, notified, decisions };
 }
@@ -265,5 +278,74 @@ describe('assistant proposals', () => {
       { title: 'Short ending', labels: ['Trim'], outcome: 'applied', approved: 1, rejected: 0 },
       { title: 'Other', labels: ['Trim'], outcome: 'rejected', approved: 0, rejected: 0 },
     ]);
+  });
+
+  it('proposes recipe changes (e.g. a shot list): checked by the edit engine, applied one by one', async () => {
+    const { proposals, applied } = service();
+    const recipe = {
+      version: 1,
+      name: 'Beach reel, slower start',
+      width: 1080,
+      height: 1920,
+      sourceBpm: 120,
+      match: 'close',
+      slots: [
+        {
+          beats: 4,
+          seconds: 2,
+          transition: 'cut',
+          note: 'wide of the bay, steady',
+          camera: 'steady',
+          colour: null,
+        },
+        {
+          beats: 2,
+          seconds: 1,
+          transition: 'cut',
+          note: 'hand over the lens',
+          camera: 'fast',
+          colour: null,
+        },
+      ],
+    };
+    const result = proposals.propose({
+      title: 'Slower start',
+      explanation: 'Doubles the first shot.',
+      items: [
+        {
+          command: { type: 'recipe.update', recipeId: RECIPE, recipe },
+          why: 'Let the opening breathe',
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const id = result.ok ? result.value.id : '';
+    expect(proposals.get(id)).toMatchObject({ kind: 'recipe', sequenceId: null });
+    expect(proposals.get(id)?.items[0]?.affects).toBe(
+      'recipe “Beach reel” → “Beach reel, slower start”',
+    );
+    expect(proposals.preview(id).ok).toBe(false); // nothing on the timeline to preview
+    proposals.approveAll(id);
+    expect((await proposals.apply(id)).ok).toBe(true);
+    expect(applied).toEqual([
+      { command: { type: 'recipe.update', recipeId: RECIPE, recipe }, label: 'AI: Slower start' },
+    ]);
+
+    // A recipe that doesn't exist, and mixing recipes with timeline edits, are refused.
+    const missing = proposals.propose({
+      title: 'x',
+      explanation: '',
+      items: [{ command: { type: 'recipe.update', recipeId: uuid(99), recipe }, why: '' }],
+    });
+    expect(missing.ok ? '' : missing.error[0]?.message).toMatch(/no longer exists/);
+    const mixed = proposals.propose({
+      title: 'x',
+      explanation: '',
+      items: [
+        { command: { type: 'recipe.update', recipeId: RECIPE, recipe }, why: '' },
+        { command: trim(A, -1), why: '' },
+      ],
+    });
+    expect(mixed.ok ? '' : mixed.error[0]?.message).toMatch(/separate proposals/);
   });
 });

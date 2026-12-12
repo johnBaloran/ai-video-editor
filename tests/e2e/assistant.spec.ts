@@ -274,6 +274,64 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
       'Not chosen · Short ending',
     );
+
+    // Recipes: Claude writes a shot list as a new recipe; applied, it's in the project.
+    const recipeId = '00000000-0000-4000-8000-0000000000aa';
+    const recipe = {
+      version: 1,
+      name: 'Beach morning',
+      width: 1080,
+      height: 1920,
+      sourceBpm: 120,
+      match: 'close',
+      slots: [
+        {
+          beats: 4,
+          seconds: 2,
+          transition: 'cut',
+          note: 'wide of the bay, steady',
+          camera: 'steady',
+          colour: null,
+        },
+        {
+          beats: 2,
+          seconds: 1,
+          transition: 'cut',
+          note: 'hand over the lens',
+          camera: 'fast',
+          colour: null,
+        },
+      ],
+    };
+    const recipeReply = toolText(
+      await client.request('tools/call', {
+        name: 'propose_edits',
+        arguments: {
+          title: 'Shot list for the beach',
+          explanation: 'Two shots to film.',
+          items: [
+            {
+              command: { type: 'recipe.create', recipeId, recipe },
+              why: 'Matches the reference’s opening',
+            },
+          ],
+        },
+      }),
+    );
+    expect(recipeReply.isError).toBe(false);
+    const recipeCard = page.getByRole('article', { name: 'Proposal: Shot list for the beach' });
+    await expect(recipeCard).toContainText('Recipe change');
+    await expect(recipeCard).toContainText('recipe “Beach morning”');
+    await expect(recipeCard.getByRole('button', { name: 'Preview' })).toHaveCount(0);
+    await recipeCard.getByRole('button', { name: 'Approve all' }).click();
+    await recipeCard.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
+      'Applied · Shot list for the beach',
+    );
+    const recipes = toolText(
+      await client.request('tools/call', { name: 'get_recipes', arguments: {} }),
+    ).text;
+    expect(recipes).toContain('hand over the lens');
   } finally {
     bridge.kill();
     await app.close();

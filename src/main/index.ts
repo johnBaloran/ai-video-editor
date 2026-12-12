@@ -1,3 +1,4 @@
+import { validateEdit } from './project/edit-engine';
 import type { BridgeStatus } from '../shared/ai/status';
 import { appError } from '../shared/errors';
 import { err, ok } from '../shared/result';
@@ -160,6 +161,14 @@ void app.whenReady().then(() => {
         : (getMediaRecord(target.db, clip.mediaId)?.fileName ?? null);
     },
     applyAi: (command, label) => projects.applyEdit(command, 'ai', label),
+    validate: (command) => {
+      const target = projects.currentTarget();
+      return target === null
+        ? err(appError('VALIDATION', 'No project is open'))
+        : validateEdit(target, command);
+    },
+    recipeName: (recipeId) =>
+      projects.recipes().find((stored) => stored.id === recipeId)?.recipe.name ?? null,
     onChanged: (list) => {
       broadcast('assistant:changed', list);
     },

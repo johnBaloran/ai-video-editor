@@ -144,9 +144,14 @@ function ProposalCard({
       aria-label={`Proposal: ${proposal.title}`}
       className="mb-2 rounded border border-neutral-700 bg-neutral-900 p-2"
     >
-      {proposal.group === null ? null : (
+      {proposal.group === null && proposal.kind === 'timeline' ? null : (
         <p className="text-[10px] tracking-wide text-sky-400 uppercase">
-          Option · {proposal.group}
+          {[
+            proposal.kind === 'recipe' ? 'Recipe change' : null,
+            proposal.group === null ? null : `Option · ${proposal.group}`,
+          ]
+            .filter((part) => part !== null)
+            .join(' · ')}
         </p>
       )}
       <h3 className="text-sm font-semibold text-neutral-100">{proposal.title}</h3>
@@ -220,24 +225,26 @@ function ProposalCard({
         >
           Approve all
         </button>
-        <button
-          type="button"
-          className={button}
-          disabled={approved === 0}
-          onClick={() => {
-            if (previewing) {
-              setAssistantPreview(null);
-              return;
-            }
-            void call('assistant:preview', { proposalId: proposal.id }).then((result) => {
-              if (result.ok) {
-                setAssistantPreview({ proposalId: proposal.id, sequence: result.value });
+        {proposal.kind === 'recipe' ? null : (
+          <button
+            type="button"
+            className={button}
+            disabled={approved === 0}
+            onClick={() => {
+              if (previewing) {
+                setAssistantPreview(null);
+                return;
               }
-            });
-          }}
-        >
-          {previewing ? 'Stop preview' : 'Preview'}
-        </button>
+              void call('assistant:preview', { proposalId: proposal.id }).then((result) => {
+                if (result.ok) {
+                  setAssistantPreview({ proposalId: proposal.id, sequence: result.value });
+                }
+              });
+            }}
+          >
+            {previewing ? 'Stop preview' : 'Preview'}
+          </button>
+        )}
         <button
           type="button"
           className={button}

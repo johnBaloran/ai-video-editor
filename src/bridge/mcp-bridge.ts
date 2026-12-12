@@ -171,6 +171,26 @@ server.registerTool(
 );
 
 server.registerTool(
+  'get_references',
+  {
+    description:
+      'Reference reels the user imported to copy a style from, as measured by the app: every shot (length, motion, colour), pacing, tempo and cuts on the beat, loudness. References are for comparison and never go on a timeline.',
+    inputSchema: z.object({}),
+  },
+  () => tool('references'),
+);
+
+server.registerTool(
+  'get_recipes',
+  {
+    description:
+      'The project’s recipes: a reel’s structure as slots (length in beats, transition, note = what to film or place, camera hint). Propose recipe.update or recipe.create to change pacing or write a shot list; the user generates a sequence from a recipe in the app.',
+    inputSchema: z.object({}),
+  },
+  () => tool('recipes'),
+);
+
+server.registerTool(
   'get_style_memory',
   {
     description:
