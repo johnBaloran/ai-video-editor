@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react';
+import type { ReactElement } from 'react';
+
+import type { BridgeStatus } from '../../../../shared/ai/status';
+import { call, inform } from '../../state/store';
+
+const button =
+  'rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-40';
+
+/** Settings › Claude Code: let Claude Code propose edits through a private, local connection. */
+export function ClaudeCodeSettings(): ReactElement | null {
+  const [status, setStatus] = useState<BridgeStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    void call('assistant:bridgeStatus', {}).then((result) => {
+      if (live && result.ok) {
+        setStatus(result.value);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (status === null) {
+    return null;
+  }
+  return (
+    <section aria-label="Claude Code" className="mt-4 text-xs text-neutral-300">
+      <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+        Claude Code
+      </h3>
+      <label className="flex items-center gap-2 py-0.5">
+        <input
+          type="checkbox"
+          checked={status.enabled}
+          onChange={(event) => {
+            const enabled = event.target.checked;
+            setStatus({ ...status, enabled });
+            void call('assistant:setBridge', { enabled }).then((result) => {
+              if (result.ok) {
+                setStatus(result.value);
+              }
+            });
+          }}
+        />
+        Allow Claude Code to connect
+      </label>
+      <p className="mt-0.5 text-neutral-500" data-testid="bridge-status">
+        {status.listening
+          ? 'Listening on a private connection only this Mac account can use. Claude Code can read this project and propose edits; nothing changes until you approve them in the Assistant panel.'
+          : 'Off. Claude Code can’t see or change anything.'}
+      </p>
+      {status.enabled ? (
+        <div className="mt-1.5">
+          <p className="text-neutral-400">Register it with Claude Code once, in a terminal:</p>
+          <pre
+            className="mt-1 max-h-24 overflow-auto rounded bg-neutral-950 p-1.5 font-mono text-[10px] break-all whitespace-pre-wrap text-neutral-300 select-text"
+            data-testid="bridge-command"
+          >
+            {status.command}
+          </pre>
+          <button
+            type="button"
+            className={`${button} mt-1`}
+            onClick={() => {
+              void call('app:copyText', { text: status.command }).then((result) => {
+                if (result.ok) {
+                  inform('Copied the command.');
+                }
+              });
+            }}
+          >
+            Copy command
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

@@ -3,10 +3,12 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
+import { SequenceTimelineSchema } from './model/timeline';
+import { ProposalSchema } from './ai/proposal';
 import { TranscriptionStatusSchema, WhisperModelIdSchema } from './transcription';
 import { NoteSourceSchema, SearchHitSchema, StoredNoteSchema } from './analysis/search';
 import { DESCRIPTION_MAX } from './ai/describe';
-import { AiStatusSchema, ApiKeySchema } from './ai/status';
+import { AiStatusSchema, ApiKeySchema, BridgeStatusSchema } from './ai/status';
 import { z } from 'zod';
 
 import { ColourParamsSchema } from './colour/grade';
@@ -107,6 +109,34 @@ export const INVOKE_CHANNELS = {
   'transcription:removeModel': channel(Empty, TranscriptionStatusSchema),
   /** Describes a clip's analysed shots with Claude (sends a few small stills; user-confirmed). */
   'ai:describeShots': channel(z.object({ mediaId: z.uuid() }).strict().readonly(), Nothing),
+  /** Assistant proposals waiting for (or past) the user's decision. */
+  'assistant:list': channel(Empty, z.array(ProposalSchema).readonly()),
+  /** Whether Claude Code may connect, and the command that registers the bridge. */
+  'assistant:bridgeStatus': channel(Empty, BridgeStatusSchema),
+  'assistant:setBridge': channel(
+    z.object({ enabled: z.boolean() }).strict().readonly(),
+    BridgeStatusSchema,
+  ),
+  'assistant:setItem': channel(
+    z
+      .object({
+        proposalId: z.uuid(),
+        itemId: z.string().max(10),
+        state: z.enum(['pending', 'approved', 'rejected']),
+      })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
+  'assistant:approveAll': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
+  'assistant:reject': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
+  /** Applies a proposal's approved items as one undoable edit. */
+  'assistant:apply': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
+  /** The sequence with a proposal's approved items applied (shown, not saved). */
+  'assistant:preview': channel(
+    z.object({ proposalId: z.uuid() }).strict().readonly(),
+    SequenceTimelineSchema,
+  ),
   /** A clip's notes from one source (e.g. its shot descriptions). */
   'footage:notes': channel(
     z.object({ mediaId: z.uuid(), source: NoteSourceSchema }).strict().readonly(),
@@ -340,6 +370,7 @@ export const EVENT_CHANNELS = {
   'jobs:changed': z.array(JobSummarySchema).readonly(),
   /** A clip's notes changed (e.g. new or edited shot descriptions). */
   'footage:notesChanged': z.object({ mediaId: z.uuid() }).readonly(),
+  'assistant:changed': z.array(ProposalSchema).readonly(),
   /** A batch of frames for the renderer's person-mask worker (RGBA, width × height). */
   'masks:process': z
     .object({

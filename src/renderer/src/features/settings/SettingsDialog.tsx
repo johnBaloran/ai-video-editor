@@ -1,3 +1,4 @@
+import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { TranscriptionSettings } from './TranscriptionSettings';
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
@@ -170,6 +171,7 @@ export function SettingsDialog(): ReactElement | null {
             </>
           )}
         </section>
+        <ClaudeCodeSettings />
         <TranscriptionSettings />
       </div>
     </div>

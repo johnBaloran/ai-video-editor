@@ -1,0 +1,209 @@
+/**
+ * Claude Code's way into the editor: an MCP server on stdio that forwards each tool call to the
+ * running app over its private socket. It can read the project and propose edits; the user
+ * approves them in the app. Started by Claude Code with --socket <assistant.sock> --token <file>.
+ * (stdout carries the MCP protocol, so nothing else is printed there.)
+ */
+import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import type { Socket } from 'node:net';
+
+import { McpServer } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { z } from 'zod';
+
+import { BridgeResponseSchema } from '../shared/ai/bridge-protocol';
+
+const argument = (name: string): string | undefined => {
+  const at = process.argv.indexOf(name);
+  return at === -1 ? undefined : process.argv[at + 1];
+};
+const socketPath = argument('--socket');
+const tokenPath = argument('--token');
+if (socketPath === undefined || tokenPath === undefined) {
+  process.stderr.write('Usage: mcp-bridge --socket <assistant.sock> --token <token file>\n');
+  process.exit(2);
+}
+
+let connection: Socket | null = null;
+let nextId = 1;
+const waiting = new Map<
+  number,
+  (response: { ok: boolean; value?: unknown; message?: string }) => void
+>();
+
+function open(path: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(path, () => {
+      resolve(socket);
+    });
+    socket.once('error', reject);
+    let buffered = '';
+    socket.on('data', (chunk: Buffer) => {
+      buffered += chunk.toString('utf8');
+      let newline = buffered.indexOf('\n');
+      while (newline !== -1) {
+        const parsed = BridgeResponseSchema.safeParse(JSON.parse(buffered.slice(0, newline)));
+        buffered = buffered.slice(newline + 1);
+        if (parsed.success) {
+          const reply = parsed.data;
+          waiting.get(reply.id)?.(
+            reply.ok
+              ? { ok: true, value: reply.value }
+              : { ok: false, message: reply.error.message },
+          );
+          waiting.delete(reply.id);
+        }
+        newline = buffered.indexOf('\n');
+      }
+    });
+    socket.on('close', () => {
+      connection = null;
+      for (const [id, resolveWaiting] of waiting) {
+        resolveWaiting({ ok: false, message: 'The app closed the connection' });
+        waiting.delete(id);
+      }
+    });
+  });
+}
+
+/** One request to the app; a readable error if it isn't running or the bridge isn't allowed. */
+async function ask(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<{ ok: boolean; value?: unknown; message?: string }> {
+  if (socketPath === undefined || tokenPath === undefined) {
+    return { ok: false, message: 'No socket or token path' };
+  }
+  try {
+    connection ??= await open(socketPath);
+  } catch {
+    return {
+      ok: false,
+      message:
+        'Can’t reach AI Video Editor. Open the app, then turn on Settings › Claude Code › “Allow Claude Code to connect”.',
+    };
+  }
+  let token: string;
+  try {
+    token = readFileSync(tokenPath, 'utf8').trim();
+  } catch {
+    return {
+      ok: false,
+      message: 'The app’s access token is missing — turn the connection off and on in Settings.',
+    };
+  }
+  const id = nextId++;
+  const socket = connection;
+  return new Promise((resolve) => {
+    waiting.set(id, resolve);
+    socket.write(`${JSON.stringify({ id, token, method, ...params })}\n`);
+  });
+}
+
+const text = (value: unknown): { content: { type: 'text'; text: string }[] } => ({
+  content: [
+    { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) },
+  ],
+});
+
+async function tool(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<{
+  content: { type: 'text'; text: string }[];
+  isError?: boolean;
+}> {
+  const reply = await ask(method, params);
+  return reply.ok ? text(reply.value) : { ...text(reply.message ?? 'Failed'), isError: true };
+}
+
+const server = new McpServer({ name: 'ai-video-editor', version: '1.0.0' });
+
+server.registerTool(
+  'get_project',
+  {
+    description:
+      'The project open in AI Video Editor: its sequences (ids, size, frame rate, length, tracks) and how time is counted. Start here.',
+    inputSchema: z.object({}),
+  },
+  () => tool('project'),
+);
+
+server.registerTool(
+  'list_media',
+  {
+    description:
+      'The footage and sound in the project: ids, names, lengths, tags, favourites, and whether shots are analysed or speech transcribed. References are for comparison only and never go on a timeline.',
+    inputSchema: z.object({}),
+  },
+  () => tool('media'),
+);
+
+server.registerTool(
+  'get_media_details',
+  {
+    description:
+      'One clip in depth: its shots (frame ranges, plain tags like "Pans right" or "Shaky", descriptions), suggested cut points, and its transcript with frame times.',
+    inputSchema: z.object({ mediaId: z.uuid() }),
+  },
+  ({ mediaId }) => tool('mediaDetails', { mediaId }),
+);
+
+server.registerTool(
+  'get_timeline',
+  {
+    description:
+      'A sequence as it is now: tracks, clips (with file names), markers (recipe slots) and text items.',
+    inputSchema: z.object({ sequenceId: z.uuid() }),
+  },
+  ({ sequenceId }) => tool('timeline', { sequenceId }),
+);
+
+server.registerTool(
+  'search_footage',
+  {
+    description:
+      'Finds moments in the footage by what is in them or said in them (shot tags, descriptions, transcripts), e.g. "steady sunset" or a spoken phrase.',
+    inputSchema: z.object({ query: z.string().max(200) }),
+  },
+  ({ query }) => tool('search', { query }),
+);
+
+server.registerTool(
+  'get_command_reference',
+  {
+    description:
+      'The exact JSON schema of the timeline edit commands propose_edits accepts (trim, move, split, place, colour, speed, transitions, text, markers…). Read it before proposing.',
+    inputSchema: z.object({}),
+  },
+  () => tool('commands'),
+);
+
+server.registerTool(
+  'propose_edits',
+  {
+    description:
+      'Proposes edits for the user to review in the app’s Assistant panel. Nothing changes until they approve. Give a short title, an explanation of the intent and expected result (say when unsure), and items: each a command (see get_command_reference) and why. Items apply in order to one sequence. If any item is invalid, nothing is queued and the reasons come back.',
+    inputSchema: z.object({
+      title: z.string().min(1).max(120),
+      explanation: z.string().max(2000),
+      items: z
+        .array(z.object({ command: z.record(z.string(), z.unknown()), why: z.string().max(500) }))
+        .min(1)
+        .max(50),
+    }),
+  },
+  (proposal) => tool('propose', { proposal }),
+);
+
+server.registerTool(
+  'get_proposal',
+  {
+    description: 'Whether the user approved, rejected or applied a proposal (and which items).',
+    inputSchema: z.object({ proposalId: z.uuid() }),
+  },
+  ({ proposalId }) => tool('proposal', { proposalId }),
+);
+
+void server.connect(new StdioServerTransport());

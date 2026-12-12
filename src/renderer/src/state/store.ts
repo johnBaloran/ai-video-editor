@@ -81,6 +81,11 @@ export interface AppState {
   readonly timelineView: TimelineView;
   /** The sequence shown in the timeline (null: the first one). */
   readonly activeSequenceId: string | null;
+  /** An assistant proposal being previewed: shown in place of its sequence, not saved. */
+  readonly assistantPreview: {
+    readonly proposalId: string;
+    readonly sequence: SequenceTimeline;
+  } | null;
   /** The project's recipes, mirrored from main. */
   readonly recipes: readonly StoredRecipe[];
   /** A transform being adjusted (slider or viewer drag), shown live before it's committed. */
@@ -121,6 +126,7 @@ let state: AppState = {
   browser: DEFAULT_BROWSER_STATE,
   timelineView: DEFAULT_TIMELINE_VIEW,
   activeSequenceId: null,
+  assistantPreview: null,
   recipes: [],
   recipeDialog: null,
   exportOpen: false,
@@ -196,6 +202,8 @@ export function setLibrary(library: LibrarySnapshot): void {
 }
 
 export function setTimeline(timeline: TimelineSnapshot): void {
+  // A real change makes any preview out of date.
+  setState((previous) => ({ ...previous, assistantPreview: null }));
   setState((previous) => {
     // Clips and text can be selected; anything else is gone.
     const ids = new Set(
@@ -219,7 +227,22 @@ export function setTimeline(timeline: TimelineSnapshot): void {
 /** The sequence the timeline shows: the chosen one, or the first if it's gone. */
 export function activeSequence(state: AppState): SequenceTimeline | undefined {
   const { sequences } = state.timeline;
-  return sequences.find((s) => s.sequence.id === state.activeSequenceId) ?? sequences[0];
+  const active = sequences.find((s) => s.sequence.id === state.activeSequenceId) ?? sequences[0];
+  const preview = state.assistantPreview;
+  return preview !== null && preview.sequence.sequence.id === active?.sequence.id
+    ? preview.sequence
+    : active;
+}
+
+/** Shows a proposal's outcome in place of its sequence (null stops previewing). */
+export function setAssistantPreview(
+  preview: { readonly proposalId: string; readonly sequence: SequenceTimeline } | null,
+): void {
+  setState((previous) => ({
+    ...previous,
+    assistantPreview: preview,
+    activeSequenceId: preview === null ? previous.activeSequenceId : preview.sequence.sequence.id,
+  }));
 }
 
 /** Switches the timeline to another sequence (playhead back to the start, nothing selected). */

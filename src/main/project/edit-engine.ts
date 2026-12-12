@@ -139,6 +139,8 @@ export function applyEdit(
   target: EditTarget,
   input: unknown,
   origin: EditOrigin,
+  /** History label, instead of the command's own (e.g. "AI: Tighten the intro"). */
+  label?: string,
 ): Result<ApplyOutcome> {
   const parsed = EditCommandSchema.safeParse(input);
   if (!parsed.success) {
@@ -146,7 +148,7 @@ export function applyEdit(
   }
   const command = parsed.data;
   const handler = handlerFor(handlersFor(target), command.type);
-  return applyWith(target, handler, command, origin);
+  return applyWith(target, handler, command, origin, label);
 }
 
 function applyWith<T extends EditCommandType>(
@@ -154,6 +156,7 @@ function applyWith<T extends EditCommandType>(
   handler: CommandHandler<T>,
   command: EditCommandOf<T>,
   origin: EditOrigin,
+  label?: string,
 ): Result<ApplyOutcome> {
   const valid = handler.validate(target.db, command);
   if (!valid.ok) {
@@ -165,7 +168,7 @@ function applyWith<T extends EditCommandType>(
   transaction(target.db, () => {
     const inverse = handler.invert(target.db, command);
     handler.execute(target.db, command);
-    pushHistory(target.db, { command, inverse, label: describeCommand(command) }, origin);
+    pushHistory(target.db, { command, inverse, label: label ?? describeCommand(command) }, origin);
   });
   return ok('applied');
 }

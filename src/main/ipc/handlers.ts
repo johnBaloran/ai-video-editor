@@ -1,3 +1,6 @@
+import type { Result } from '../../shared/result';
+import type { BridgeStatus } from '../../shared/ai/status';
+import type { ProposalService } from '../ai/proposals';
 import { transcriptSrt, transcriptText } from '../../shared/transcript';
 import type { TranscriptionService } from '../transcription/transcription-service';
 import { listNotes, searchNotes } from '../search/footage-notes';
@@ -48,6 +51,11 @@ interface Deps {
   readonly apiKeys: ApiKeyStore;
   readonly ai: AiService;
   readonly transcription: TranscriptionService;
+  readonly proposals: ProposalService;
+  readonly bridge: {
+    readonly status: () => BridgeStatus;
+    readonly set: (enabled: boolean) => Promise<Result<BridgeStatus>>;
+  };
 }
 
 function defaultProjectsDir(): string {
@@ -131,6 +139,8 @@ export function createInvokeHandlers({
   apiKeys,
   ai,
   transcription,
+  proposals,
+  bridge,
 }: Deps): InvokeHandlers {
   return {
     'app:getInfo': () =>
@@ -206,6 +216,15 @@ export function createInvokeHandlers({
     'ai:saveKey': (request) => apiKeys.save(request.key),
     'ai:removeKey': async () => ok(await apiKeys.remove()),
     'ai:describeShots': (request) => ai.describeShots(request.mediaId),
+    'assistant:list': () => Promise.resolve(ok(proposals.list())),
+    'assistant:bridgeStatus': () => Promise.resolve(ok(bridge.status())),
+    'assistant:setBridge': (request) => bridge.set(request.enabled),
+    'assistant:setItem': (request) =>
+      Promise.resolve(proposals.setItem(request.proposalId, request.itemId, request.state)),
+    'assistant:approveAll': (request) => Promise.resolve(proposals.approveAll(request.proposalId)),
+    'assistant:reject': (request) => Promise.resolve(proposals.reject(request.proposalId)),
+    'assistant:apply': (request) => proposals.apply(request.proposalId),
+    'assistant:preview': (request) => Promise.resolve(proposals.preview(request.proposalId)),
     'transcription:getStatus': async () => ok(await transcription.status()),
     'transcription:setModel': async (request) => ok(await transcription.setModel(request.id)),
     'transcription:downloadModel': () => {

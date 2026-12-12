@@ -1,5 +1,13 @@
+import type { BridgeStatus } from '../shared/ai/status';
+import { appError } from '../shared/errors';
+import { err, ok } from '../shared/result';
 import { ExportService } from './export/export-service';
 import { AiService } from './ai/ai-service';
+import { assistantHandler } from './ai/assistant-api';
+import { AssistantSocket, bridgeCommand } from './ai/assistant-socket';
+import { ProposalService } from './ai/proposals';
+import { getMediaRecord } from './media/media-repository';
+import { mediaLookupFor } from './timeline/timeline-handlers';
 import { ModelStore } from './transcription/model-store';
 import { TranscriptionService } from './transcription/transcription-service';
 import { ApiKeyStore } from './ai/api-key-store';
@@ -133,7 +141,36 @@ void app.whenReady().then(() => {
 
   // ProjectService and MediaService reference each other through these callbacks.
   let media: MediaService | null = null;
+  const proposals = new ProposalService({
+    sequence: (sequenceId) =>
+      projects.timeline().sequences.find((candidate) => candidate.sequence.id === sequenceId) ??
+      null,
+    media: () => {
+      const target = projects.currentTarget();
+      return target === null ? () => undefined : mediaLookupFor(target.db);
+    },
+    clipName: (sequenceId, clipId) => {
+      const target = projects.currentTarget();
+      const clip = projects
+        .timeline()
+        .sequences.find((candidate) => candidate.sequence.id === sequenceId)
+        ?.clips.find((candidate) => candidate.id === clipId);
+      return target === null || clip === undefined
+        ? null
+        : (getMediaRecord(target.db, clip.mediaId)?.fileName ?? null);
+    },
+    applyAi: (command, label) => projects.applyEdit(command, 'ai', label),
+    onChanged: (list) => {
+      broadcast('assistant:changed', list);
+    },
+  });
+  let projectPath: string | null = null;
   const projects = new ProjectService(appStore, (snapshot) => {
+    // Proposals belong to the project they were made for.
+    if ((snapshot?.path ?? null) !== projectPath) {
+      projectPath = snapshot?.path ?? null;
+      proposals.clear();
+    }
     broadcast('project:changed', snapshot);
     broadcast('timeline:changed', projects.timeline());
     broadcast('recipes:changed', projects.recipes());
@@ -158,6 +195,23 @@ void app.whenReady().then(() => {
     transcriber: () => transcription.tools(),
   });
   const mediaService = media;
+  const assistantSocket = new AssistantSocket(
+    join(app.getPath('userData'), 'assistant'),
+    assistantHandler({ projects, media: mediaService, proposals }),
+  );
+  const bridgeStatus = (): BridgeStatus => ({
+    enabled: appStore.getPreference('claudeCodeBridge') ?? false,
+    listening: assistantSocket.listening(),
+    command: bridgeCommand(
+      process.execPath,
+      join(app.getAppPath(), 'out', 'main', 'mcp-bridge.js'),
+      assistantSocket.socketPath,
+      assistantSocket.tokenPath,
+    ),
+  });
+  if (appStore.getPreference('claudeCodeBridge') === true) {
+    void assistantSocket.start().catch(() => undefined);
+  }
 
   handleMediaScheme((request) => mediaService.resolveAsset(request.asset, request.mediaId));
   registerInvokeHandlers(
@@ -179,6 +233,19 @@ void app.whenReady().then(() => {
       masks: maskBridge,
       apiKeys,
       transcription,
+      proposals,
+      bridge: {
+        status: bridgeStatus,
+        set: async (enabled) => {
+          appStore.setPreference('claudeCodeBridge', enabled);
+          try {
+            await (enabled ? assistantSocket.start() : assistantSocket.stop());
+          } catch {
+            return err(appError('INTERNAL', 'Couldn’t open the connection for Claude Code'));
+          }
+          return ok(bridgeStatus());
+        },
+      },
       ai: new AiService({
         projects,
         jobs,
@@ -211,6 +278,7 @@ void app.whenReady().then(() => {
   });
 
   app.on('will-quit', () => {
+    void assistantSocket.stop();
     jobs.cancelAll();
     projects.shutdown();
     appStore.close();

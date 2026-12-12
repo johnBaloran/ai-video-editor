@@ -6,6 +6,7 @@ import { EmptyState, Panel } from '../../components/Panel';
 import { activeSequence, useAppState } from '../../state/store';
 import type { Rational } from '../../../../shared/time';
 import { ClipInspector } from '../inspector/ClipInspector';
+import { AssistantPanel } from '../assistant/AssistantPanel';
 import { ExportDialog } from '../export/ExportDialog';
 import { ExportWatcher } from '../export/ExportWatcher';
 import { RecipeDialogs } from '../recipes/RecipeDialogs';
@@ -114,10 +115,7 @@ export function EditorShell({ project }: { readonly project: ProjectSnapshot }):
                 className="shrink-0"
                 style={{ height: sizes.assistantHeight }}
               >
-                <EmptyState
-                  title="AI assistant is off"
-                  detail="Coming later — optional, with your own Claude API key."
-                />
+                <AssistantPanel />
               </Panel>
             </div>
           </div>

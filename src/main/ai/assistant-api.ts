@@ -1,0 +1,196 @@
+/**
+ * What the Claude Code bridge can ask the app: read the project (summaries, footage analysis,
+ * descriptions, transcripts, timelines, search) and propose edits into the approval queue.
+ * Nothing here changes the project.
+ */
+import { readFileSync } from 'node:fs';
+
+import { z } from 'zod';
+
+import type { BridgeRequest } from '../../shared/ai/bridge-protocol';
+import { ProposableCommandSchema } from '../../shared/ai/proposal';
+import { cutPoints, CUT_POINT_LABELS } from '../../shared/analysis/cut-points';
+import { FootageAnalysisSchema, shotTags } from '../../shared/analysis/shots';
+import { appError } from '../../shared/errors';
+import { err, ok } from '../../shared/result';
+import type { Result } from '../../shared/result';
+import { sequenceDuration } from '../../shared/timeline/invariants';
+import { msToFrame, sentences } from '../../shared/transcript';
+import type { MediaService } from '../media/media-service';
+import type { ProjectService } from '../project/project-service';
+import { listNotes, searchNotes } from '../search/footage-notes';
+import type { ProposalService } from './proposals';
+
+export interface AssistantApiDeps {
+  readonly projects: ProjectService;
+  readonly media: MediaService;
+  readonly proposals: ProposalService;
+}
+
+const TIME_UNITS =
+  'Timeline positions and lengths (start, duration, at, delta) are integer frames at the sequence frame rate. ' +
+  'sourceIn is in frames of the media’s own rate. Shot and transcript times below are in the media’s frames.';
+
+export function assistantHandler(
+  deps: AssistantApiDeps,
+): (request: BridgeRequest) => Promise<Result<unknown>> {
+  return (request) => Promise.resolve(answer(deps, request));
+}
+
+function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown> {
+  const target = deps.projects.currentTarget();
+  const snapshot = deps.projects.snapshot();
+  if (target === null || snapshot === null) {
+    return err(appError('NOT_FOUND', 'No project is open in the app'));
+  }
+  const library = deps.media.library();
+  switch (request.method) {
+    case 'project':
+      return ok({
+        name: snapshot.name,
+        timeUnits: TIME_UNITS,
+        sequences: deps.projects.timeline().sequences.map((sequence) => ({
+          id: sequence.sequence.id,
+          name: sequence.sequence.name,
+          width: sequence.sequence.width,
+          height: sequence.sequence.height,
+          frameRate: sequence.sequence.frameRate,
+          lengthFrames: sequenceDuration(sequence),
+          clips: sequence.clips.length,
+          tracks: sequence.tracks.map((track) => ({
+            id: track.id,
+            kind: track.kind,
+            index: track.index,
+            name: track.name,
+          })),
+        })),
+        mediaCount: library.media.length,
+      });
+    case 'media':
+      return ok(
+        library.media.map((item) => ({
+          id: item.id,
+          fileName: item.fileName,
+          kind: item.kind,
+          role: item.role,
+          seconds: Number((item.info.durationUs / 1_000_000).toFixed(2)),
+          frameRate: item.info.video?.frameRate ?? null,
+          size:
+            item.info.video === null
+              ? null
+              : `${String(item.info.video.width)}×${String(item.info.video.height)}`,
+          favourite: item.favourite,
+          tags: item.tags,
+          shotsAnalysed: item.derived.shots?.status === 'ready',
+          transcribed: item.derived.transcript?.status === 'ready',
+          ...(item.role === 'reference' ? { note: 'A reference: never placed on a timeline' } : {}),
+        })),
+      );
+    case 'mediaDetails': {
+      const item = library.media.find((candidate) => candidate.id === request.mediaId);
+      if (item === undefined) {
+        return err(appError('NOT_FOUND', 'No media with that id'));
+      }
+      const shotsFile = deps.media.resolveAsset('shots', item.id);
+      let analysis = null;
+      if (shotsFile !== null) {
+        try {
+          const parsed = FootageAnalysisSchema.safeParse(
+            JSON.parse(readFileSync(shotsFile.path, 'utf8')),
+          );
+          analysis = parsed.success ? parsed.data : null;
+        } catch {
+          analysis = null;
+        }
+      }
+      const descriptions = listNotes(target.db, item.id, 'description');
+      const transcript = deps.media.transcript(item.id);
+      const rate = item.info.video?.frameRate ?? snapshot.settings.frameRate;
+      return ok({
+        id: item.id,
+        fileName: item.fileName,
+        frameRate: rate,
+        lengthFrames: msToFrame(item.info.durationUs / 1000, rate, 'floor'),
+        shots:
+          analysis?.shots.map((shot) => ({
+            from: shot.from,
+            to: shot.to,
+            keyFrame: shot.keyFrame,
+            tags: shotTags(shot),
+            description: descriptions.find((note) => note.from === shot.from)?.text ?? null,
+          })) ?? 'not analysed yet (the user can click Analyse shots)',
+        cutPoints:
+          analysis === null
+            ? []
+            : cutPoints(analysis, []).map((point) => ({
+                frame: point.frame,
+                kind: CUT_POINT_LABELS[point.kind],
+              })),
+        transcript: transcript.ok
+          ? sentences(transcript.value.transcript.words).map((sentence) => ({
+              from: msToFrame(sentence.from, rate, 'floor'),
+              to: msToFrame(sentence.to, rate, 'ceil'),
+              text: sentence.text,
+            }))
+          : 'not transcribed',
+      });
+    }
+    case 'timeline': {
+      const sequence = deps.projects
+        .timeline()
+        .sequences.find((candidate) => candidate.sequence.id === request.sequenceId);
+      if (sequence === undefined) {
+        return err(appError('NOT_FOUND', 'No sequence with that id'));
+      }
+      const names = new Map(library.media.map((item) => [item.id, item.fileName]));
+      return ok({
+        ...sequence,
+        timeUnits: TIME_UNITS,
+        clips: sequence.clips.map((clip) => ({
+          ...clip,
+          fileName: names.get(clip.mediaId) ?? null,
+        })),
+      });
+    }
+    case 'search':
+      return ok(searchNotes(target.db, request.query, 40));
+    case 'commands':
+      return ok({
+        timeUnits: TIME_UNITS,
+        note: 'Every proposed command must match this schema; new ids (newIds) must be fresh UUIDs.',
+        schema: z.toJSONSchema(ProposableCommandSchema, { unrepresentable: 'any' }),
+      });
+    case 'propose': {
+      const result = deps.proposals.propose(request.proposal);
+      if (!result.ok) {
+        return err(
+          appError(
+            'VALIDATION',
+            `Not queued — fix these and propose again: ${result.error
+              .map((problem) => `item ${String(problem.item + 1)}: ${problem.message}`)
+              .join('; ')}`,
+          ),
+        );
+      }
+      return ok({
+        proposalId: result.value.id,
+        status:
+          'Waiting for the user to approve it in the app’s Assistant panel. Nothing has changed yet.',
+      });
+    }
+    case 'proposal': {
+      const proposal = deps.proposals.get(request.proposalId);
+      return proposal === undefined
+        ? err(appError('NOT_FOUND', 'No proposal with that id'))
+        : ok({
+            title: proposal.title,
+            status: proposal.status,
+            items: proposal.items.map((item) => ({
+              id: item.id,
+              label: item.label,
+              state: item.state,
+            })),
+          });
+    }
+  }
+}

@@ -19,3 +19,15 @@ export const AiStatusSchema = z
   })
   .readonly();
 export type AiStatus = z.infer<typeof AiStatusSchema>;
+
+export const BridgeStatusSchema = z
+  .object({
+    /** The user allows Claude Code to connect (off by default). */
+    enabled: z.boolean(),
+    /** The app's private socket is open. */
+    listening: z.boolean(),
+    /** The command that registers the bridge with Claude Code. */
+    command: z.string(),
+  })
+  .readonly();
+export type BridgeStatus = z.infer<typeof BridgeStatusSchema>;

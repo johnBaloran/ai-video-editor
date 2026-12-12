@@ -1,0 +1,40 @@
+/**
+ * The local protocol between the app and its Claude Code bridge: one JSON object per line over a
+ * private Unix socket. Every request carries the access token and is validated by the app.
+ */
+import { z } from 'zod';
+
+import { ProposalInputSchema } from './proposal';
+
+const Token = z.string().length(64);
+const Id = z.number().int().min(0);
+
+export const BridgeRequestSchema = z.discriminatedUnion('method', [
+  z.object({ id: Id, token: Token, method: z.literal('project') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('media') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('mediaDetails'), mediaId: z.uuid() }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('timeline'), sequenceId: z.uuid() }).strict(),
+  z
+    .object({ id: Id, token: Token, method: z.literal('search'), query: z.string().max(200) })
+    .strict(),
+  z.object({ id: Id, token: Token, method: z.literal('commands') }).strict(),
+  z
+    .object({ id: Id, token: Token, method: z.literal('propose'), proposal: ProposalInputSchema })
+    .strict(),
+  z.object({ id: Id, token: Token, method: z.literal('proposal'), proposalId: z.uuid() }).strict(),
+]);
+export type BridgeRequest = z.infer<typeof BridgeRequestSchema>;
+export type BridgeMethod = BridgeRequest['method'];
+
+export const BridgeResponseSchema = z.union([
+  z.object({ id: Id, ok: z.literal(true), value: z.unknown() }),
+  z.object({
+    id: Id,
+    ok: z.literal(false),
+    error: z.object({ code: z.string(), message: z.string() }),
+  }),
+]);
+export type BridgeResponse = z.infer<typeof BridgeResponseSchema>;
+
+/** Largest request line accepted (a proposal of 50 commands fits easily). */
+export const MAX_LINE_BYTES = 1_000_000;

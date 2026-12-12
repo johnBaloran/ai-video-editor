@@ -45,6 +45,10 @@ import type { TimelineAction } from './keymap';
 
 /** Sends a timeline command from the UI (errors appear as notices). */
 export function sendTimelineCommand(command: TimelineCommand): void {
+  if (getState().assistantPreview !== null) {
+    inform('Stop the preview to edit — the timeline is showing a proposal.');
+    return;
+  }
   // The renderer only builds user commands; restore never comes from here.
   if (command.type !== 'timeline.restore') {
     const user: UserEditCommand = command;

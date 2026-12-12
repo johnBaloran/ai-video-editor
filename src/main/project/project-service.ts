@@ -214,8 +214,12 @@ export class ProjectService {
     this.current = null;
   }
 
-  applyEdit(command: unknown, origin: EditOrigin): Promise<Result<ProjectSnapshot>> {
-    return this.mutate((target) => applyEdit(target, command, origin));
+  applyEdit(
+    command: unknown,
+    origin: EditOrigin,
+    label?: string,
+  ): Promise<Result<ProjectSnapshot>> {
+    return this.mutate((target) => applyEdit(target, command, origin, label));
   }
 
   undo(): Promise<Result<ProjectSnapshot>> {

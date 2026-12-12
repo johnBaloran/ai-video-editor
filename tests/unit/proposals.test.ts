@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+
+import { ProposalService } from '../../src/main/ai/proposals';
+import type { Proposal } from '../../src/shared/ai/proposal';
+import { toFrames } from '../../src/shared/brand';
+import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
+import { ok } from '../../src/shared/result';
+import type { MediaFacts } from '../../src/shared/timeline/media-facts';
+
+const uuid = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+const SEQ = uuid(1);
+const OTHER_SEQ = uuid(9);
+const V1 = uuid(2);
+const VID = uuid(3);
+const A = uuid(10);
+const B = uuid(11);
+
+const facts: MediaFacts = {
+  id: VID,
+  hasVideo: true,
+  hasAudio: false,
+  rate: { num: 25, den: 1 },
+  length: toFrames(500),
+  reference: false,
+};
+const track: Track = {
+  id: V1,
+  sequenceId: SEQ,
+  kind: 'video',
+  index: 0,
+  name: 'V1',
+  locked: false,
+  hidden: false,
+  muted: false,
+};
+const clip = (id: string, start: number): Clip => ({
+  id,
+  trackId: V1,
+  mediaId: VID,
+  start: toFrames(start),
+  duration: toFrames(50),
+  sourceIn: toFrames(0),
+  linkId: null,
+});
+const sequence: SequenceTimeline = {
+  sequence: {
+    id: SEQ,
+    name: 'Reel',
+    width: 1080,
+    height: 1920,
+    frameRate: { num: 25, den: 1 },
+    sampleRate: 48_000,
+    createdAt: '2026-12-12T00:00:00.000Z',
+  },
+  tracks: [track],
+  clips: [clip(A, 0), clip(B, 50)],
+  markers: [],
+  texts: [],
+};
+
+function service(): {
+  proposals: ProposalService;
+  applied: { command: unknown; label: string }[];
+  notified: (readonly Proposal[])[];
+} {
+  const applied: { command: unknown; label: string }[] = [];
+  const notified: (readonly Proposal[])[] = [];
+  const proposals = new ProposalService({
+    sequence: (id) => (id === SEQ ? sequence : null),
+    media: () => (id) => (id === VID ? facts : undefined),
+    clipName: (_seq, id) => (id === A ? 'beach.mp4' : id === B ? 'pour.mp4' : null),
+    applyAi: (command, label) => {
+      applied.push({ command, label });
+      return Promise.resolve(ok(null));
+    },
+    onChanged: (list) => notified.push(list),
+  });
+  return { proposals, applied, notified };
+}
+
+const trim = (clipId: string, delta: number): unknown => ({
+  type: 'timeline.trim',
+  sequenceId: SEQ,
+  clipId,
+  edge: 'end',
+  delta,
+  ripple: false,
+});
+
+describe('assistant proposals', () => {
+  it('queues a checked proposal, saying what each change is and which clips it touches', () => {
+    const { proposals, notified } = service();
+    const result = proposals.propose({
+      title: 'Tighten the opening',
+      explanation: 'The first two shots linger.',
+      items: [
+        { command: trim(A, -10), why: 'Cut on the wave crest' },
+        { command: trim(B, -20), why: 'End before the cup is set down' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const [queued] = proposals.list();
+    expect(queued?.items.map((item) => [item.label, item.affects, item.state])).toEqual([
+      ['Trim', 'beach.mp4', 'pending'],
+      ['Trim', 'pour.mp4', 'pending'],
+    ]);
+    expect(notified).toHaveLength(1);
+  });
+
+  it('refuses invalid items with reasons, and queues nothing', () => {
+    const { proposals } = service();
+    const check = (items: { command: unknown; why: string }[]): string[] => {
+      const result = proposals.propose({ title: 'x', explanation: '', items });
+      return result.ok
+        ? []
+        : result.error.map((problem) => `${String(problem.item)}: ${problem.message}`);
+    };
+    // Not a command the assistant may send (internal), and nonsense.
+    expect(
+      check([{ command: { type: 'timeline.restore', sequenceId: SEQ, patch: {} }, why: '' }])[0],
+    ).toMatch(/^0: Not a valid edit/);
+    expect(check([{ command: { type: 'shell', run: 'rm -rf ~' }, why: '' }])[0]).toMatch(
+      /^0: Not a valid edit/,
+    );
+    // A clip that doesn't exist, and a second item that only fails after the first one.
+    expect(check([{ command: trim(uuid(77), -5), why: '' }])[0]).toMatch(/^0: /);
+    expect(
+      check([
+        { command: trim(A, -10), why: '' },
+        { command: trim(A, -45), why: '' }, // 40 - 45 < 1 frame
+      ])[0],
+    ).toMatch(/^1: /);
+    // Two sequences in one proposal.
+    expect(
+      check([
+        { command: trim(A, -5), why: '' },
+        {
+          command: {
+            type: 'timeline.trim',
+            sequenceId: OTHER_SEQ,
+            clipId: B,
+            edge: 'end',
+            delta: -5,
+            ripple: false,
+          },
+          why: '',
+        },
+      ]).join(' '),
+    ).toMatch(/same sequence/);
+    expect(proposals.list()).toEqual([]);
+  });
+
+  it('previews and applies only approved items, as one AI edit with the proposal’s title', async () => {
+    const { proposals, applied } = service();
+    const result = proposals.propose({
+      title: 'Tighten the opening',
+      explanation: '',
+      items: [
+        { command: trim(A, -10), why: '' },
+        { command: trim(B, -20), why: '' },
+      ],
+    });
+    const id = result.ok ? result.value.id : '';
+    expect((await proposals.apply(id)).ok).toBe(false); // nothing approved yet
+    proposals.setItem(id, '1', 'approved');
+    proposals.setItem(id, '2', 'rejected');
+    const preview = proposals.preview(id);
+    expect(preview.ok && preview.value.clips.map((c) => c.duration)).toEqual([40, 50]);
+    expect(applied).toEqual([]); // previewing saves nothing
+    expect((await proposals.apply(id)).ok).toBe(true);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.label).toBe('AI: Tighten the opening');
+    expect(applied[0]?.command).toMatchObject({ type: 'timeline.restore', sequenceId: SEQ });
+    expect(proposals.get(id)?.status).toBe('applied');
+    expect(proposals.get(id)?.items.map((item) => item.state)).toEqual(['applied', 'rejected']);
+    expect((await proposals.apply(id)).ok).toBe(false); // only once
+  });
+
+  it('approves everything not rejected, or rejects the whole proposal', () => {
+    const { proposals } = service();
+    const make = (): string => {
+      const result = proposals.propose({
+        title: 't',
+        explanation: '',
+        items: [
+          { command: trim(A, -1), why: '' },
+          { command: trim(B, -1), why: '' },
+        ],
+      });
+      return result.ok ? result.value.id : '';
+    };
+    const first = make();
+    proposals.setItem(first, '2', 'rejected');
+    proposals.approveAll(first);
+    expect(proposals.get(first)?.items.map((item) => item.state)).toEqual(['approved', 'rejected']);
+    const second = make();
+    proposals.reject(second);
+    expect(proposals.get(second)?.status).toBe('rejected');
+  });
+});

@@ -57,6 +57,8 @@ const PREFERENCE_SCHEMAS = {
   claudeKeyHint: z.string().max(4),
   /** The speech model transcription uses (an id from WHISPER_MODELS). */
   whisperModel: z.string().min(1).max(40),
+  /** Claude Code may connect through the local bridge (off by default). */
+  claudeCodeBridge: z.boolean(),
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;

@@ -1,0 +1,213 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+
+import {
+  dropMedia,
+  launchApp,
+  makeCard,
+  makeTempDir,
+  sendMenuAction,
+  stubOpenDialog,
+  stubSaveDialog,
+  waitForBackgroundTasks,
+} from './helpers';
+
+/** A minimal MCP client over stdio (newline-delimited JSON-RPC), as Claude Code would speak. */
+function mcp(process: ChildProcessWithoutNullStreams): {
+  request: (method: string, params?: unknown) => Promise<unknown>;
+  notify: (method: string) => void;
+} {
+  let nextId = 1;
+  const waiting = new Map<number, (result: unknown) => void>();
+  let buffered = '';
+  process.stdout.on('data', (chunk: Buffer) => {
+    buffered += chunk.toString();
+    const lines = buffered.split('\n');
+    buffered = lines.pop() ?? '';
+    for (const line of lines) {
+      const message: unknown = JSON.parse(line);
+      if (
+        typeof message === 'object' &&
+        message !== null &&
+        'id' in message &&
+        typeof message.id === 'number'
+      ) {
+        waiting.get(message.id)?.(message);
+        waiting.delete(message.id);
+      }
+    }
+  });
+  return {
+    request: (method, params = {}) =>
+      new Promise((resolve) => {
+        const id = nextId++;
+        waiting.set(id, resolve);
+        process.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      }),
+    notify: (method) => {
+      process.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method })}\n`);
+    },
+  };
+}
+
+/** The text a tool call returned (and whether it was an error). */
+function toolText(reply: unknown): { text: string; isError: boolean } {
+  const result =
+    typeof reply === 'object' &&
+    reply !== null &&
+    'result' in reply &&
+    typeof reply.result === 'object'
+      ? reply.result
+      : null;
+  const content =
+    result !== null && 'content' in result && Array.isArray(result.content) ? result.content : [];
+  const first: unknown = content[0];
+  const text =
+    typeof first === 'object' && first !== null && 'text' in first && typeof first.text === 'string'
+      ? first.text
+      : '';
+  const isError = result !== null && 'isError' in result && result.isError === true;
+  return { text, isError };
+}
+
+test('Claude Code proposes through the bridge; nothing changes until approved; applied as one undo step', async () => {
+  test.setTimeout(120_000);
+  const card = join(makeTempDir('ave-e2e-card-'), 'card');
+  makeCard(card);
+  const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Bridge'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await stubOpenDialog(app, [card]);
+  await sendMenuAction(app, 'media.importFolder');
+  await expect(page.getByRole('status')).toContainText('Imported 2 items');
+  await waitForBackgroundTasks(page);
+  await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
+  const timeline = page.getByTestId('timeline');
+  const clip = timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' });
+
+  // Off by default; turning it on shows the command that registers the bridge.
+  await expect(page.getByTestId('assistant-panel')).toContainText('Connect Claude Code');
+  await sendMenuAction(app, 'app.settings');
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const allow = settings.getByRole('checkbox', { name: 'Allow Claude Code to connect' });
+  await expect(allow).not.toBeChecked();
+  await allow.check();
+  await expect(settings.getByTestId('bridge-status')).toContainText('Listening');
+  const command = (await settings.getByTestId('bridge-command').textContent()) ?? '';
+  const quoted = [...command.matchAll(/'([^']*)'/g)].map((match) => match[1] ?? '');
+  const [, script = '', socket = '', token = ''] = quoted;
+  expect(script).toMatch(/mcp-bridge\.js$/);
+  await settings.getByRole('button', { name: 'Done' }).click();
+
+  // Start the real bridge the way Claude Code would, and talk MCP to it.
+  const electronPath = await app.evaluate(() => process.execPath);
+  const bridge = spawn(electronPath, [script, '--socket', socket, '--token', token], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  });
+  try {
+    const client = mcp(bridge);
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'e2e', version: '1' },
+    });
+    client.notify('notifications/initialized');
+    const tools = JSON.stringify(await client.request('tools/list'));
+    for (const name of [
+      'get_project',
+      'get_timeline',
+      'propose_edits',
+      'get_proposal',
+      'get_command_reference',
+    ]) {
+      expect(tools).toContain(name);
+    }
+    const project = toolText(
+      await client.request('tools/call', { name: 'get_project', arguments: {} }),
+    );
+    expect(project.isError).toBe(false);
+    const sequenceId = /"id": "([0-9a-f-]{36})"/.exec(project.text)?.[1] ?? '';
+    const timelineText = toolText(
+      await client.request('tools/call', { name: 'get_timeline', arguments: { sequenceId } }),
+    ).text;
+    expect(timelineText).toContain('DJI_0001.MP4');
+    const clipId = /"id": "([0-9a-f-]{36})",\s*"trackId"/.exec(timelineText)?.[1] ?? '';
+
+    // An invalid proposal comes back with reasons and isn't queued.
+    const bad = toolText(
+      await client.request('tools/call', {
+        name: 'propose_edits',
+        arguments: {
+          title: 'Bad',
+          explanation: '',
+          items: [{ command: { type: 'timeline.restore', sequenceId, patch: {} }, why: '' }],
+        },
+      }),
+    );
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/Not queued/);
+
+    const proposed = toolText(
+      await client.request('tools/call', {
+        name: 'propose_edits',
+        arguments: {
+          title: 'Tighten the clip',
+          explanation: 'End a second earlier.',
+          items: [
+            {
+              command: {
+                type: 'timeline.trim',
+                sequenceId,
+                clipId,
+                edge: 'end',
+                delta: -30,
+                ripple: false,
+              },
+              why: 'Nothing happens in the last second',
+            },
+          ],
+        },
+      }),
+    );
+    expect(proposed.isError).toBe(false);
+    const proposalId = /"proposalId": "([0-9a-f-]{36})"/.exec(proposed.text)?.[1] ?? '';
+
+    // It waits in the Assistant panel; the timeline hasn't changed.
+    const card1 = page.getByRole('article', { name: 'Proposal: Tighten the clip' });
+    await expect(card1).toContainText('Trim · DJI_0001.MP4');
+    await expect(card1).toContainText('Nothing happens in the last second');
+    await clip.first().click();
+    const inspector = page.getByTestId('clip-inspector');
+    await expect(inspector).toContainText('00:00:03:00');
+
+    // Approve, preview (not saved), apply (one undo step).
+    await card1.getByRole('button', { name: 'Approve change 1' }).click();
+    await card1.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.getByTestId('assistant-panel').getByRole('status')).toContainText(
+      'Previewing',
+    );
+    await card1.getByRole('button', { name: 'Stop preview' }).click();
+    await card1.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(page.getByText('Applied “Tighten the clip” — undo with ⌘Z.')).toBeVisible();
+    await clip.first().click();
+    await expect(inspector).toContainText('00:00:02:00');
+    await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
+      'Applied · Tighten the clip',
+    );
+    const status = toolText(
+      await client.request('tools/call', { name: 'get_proposal', arguments: { proposalId } }),
+    ).text;
+    expect(status).toContain('"status": "applied"');
+    await sendMenuAction(app, 'edit.undo');
+    await clip.first().click();
+    await expect(inspector).toContainText('00:00:03:00');
+  } finally {
+    bridge.kill();
+    await app.close();
+  }
+});
