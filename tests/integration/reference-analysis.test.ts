@@ -1,3 +1,4 @@
+import { musicSections } from '../../src/shared/music-sections';
 import { fakeTranscriber } from '../support/fake-whisper';
 import { directFrameMeter } from '../../src/main/media/frame-meter';
 import { redIsPerson } from '../../src/main/media/red-key-masks';
@@ -185,4 +186,26 @@ describe('beat tracking (real FFmpeg decode, generated click track)', () => {
     expect(errors.length).toBeGreaterThan(25);
     expect(Math.max(...errors)).toBeLessThan(0.025);
   });
+
+  it('measures how loud the music is over time, so its sections can be found', async () => {
+    const song = join(temp, 'saved', 'sections.wav');
+    const period = 60 / 120;
+    execFileSync(tools.ffmpeg, [
+      ...['-v', 'error', '-y', '-f', 'lavfi', '-i'],
+      // Quiet to 10 s, loud to 25 s, quiet to 32 s, loud to 45 s — with a click on every beat.
+      `aevalsrc=exprs='if(lt(t\\,10)\\,0.03\\,if(lt(t\\,25)\\,0.7\\,if(lt(t\\,32)\\,0.03\\,0.7)))*(0.6*sin(2*PI*220*t)+0.4*lt(mod(t\\,${String(period)})\\,0.03))':s=44100:d=45`,
+      song,
+    ]);
+    unwrap(media.startImport([song]));
+    await jobs.whenIdle();
+    const item = media.library().media.find((candidate) => candidate.fileName === 'sections.wav');
+    const rhythm = media.rhythm(item?.id ?? '');
+    expect(rhythm?.energyDb?.length).toBeGreaterThanOrEqual(89);
+    const sections = musicSections(
+      rhythm?.energyDb ?? [],
+      (rhythm?.beatsUs ?? []).map((us) => us / 1_000_000),
+    );
+    expect(sections.map((section) => section.label)).toEqual(['intro', 'drop', 'break', 'drop']);
+    expect(Math.abs((sections[1]?.from ?? 0) - 10)).toBeLessThan(1.5);
+  }, 60_000);
 });

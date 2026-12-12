@@ -1,3 +1,4 @@
+import { MusicSections } from './MusicSections';
 import { TranscriptSection } from './TranscriptSection';
 import { ShotsSection } from './ShotsSection';
 import { useEffect, useMemo, useState } from 'react';
@@ -170,6 +171,7 @@ function SingleMedia({
               )}
             </Row>
           )}
+          {audio === null ? null : <MusicSections item={item} />}
           <Row label="Used in">{usedIn.length === 0 ? 'Not used yet' : usedIn.join(', ')}</Row>
           <Row label="File size">{formatBytes(item.sizeBytes)}</Row>
           <Row label="Recorded">{formatDate(item.recordedAt)}</Row>

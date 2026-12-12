@@ -4,6 +4,7 @@
  * Nothing here changes the project.
  */
 import type { Rhythm } from '../../shared/model/rhythm';
+import { musicSections } from '../../shared/music-sections';
 import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
@@ -187,6 +188,28 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
             };
           }),
       );
+    case 'music': {
+      const item = library.media.find((candidate) => candidate.id === request.mediaId);
+      if (item === undefined) {
+        return err(appError('NOT_FOUND', 'No media with that id'));
+      }
+      const rhythm = getRhythm(target.db, item.id);
+      if (rhythm === undefined) {
+        return err(appError('NOT_FOUND', 'No beat analysis yet — the user can click Detect beats'));
+      }
+      const beats = rhythm.beatsUs.map((us) => Number((us / 1_000_000).toFixed(3)));
+      return ok({
+        fileName: item.fileName,
+        bpm: rhythm.bpm,
+        confidence: rhythm.confidence,
+        note: 'Times are seconds from the start of the song.',
+        sections:
+          rhythm.energyDb === undefined
+            ? 'not measured (detect beats again to get sections)'
+            : musicSections(rhythm.energyDb, beats),
+        beats: beats.slice(0, 1000),
+      });
+    }
     case 'recipes':
       return ok({
         note: 'Change a recipe with recipe.update (the whole recipe), or make one with recipe.create (a fresh recipeId). Slot notes are the shot list: what to film or place in each slot. Lengths are in beats of the music (or seconds when beats is null).',

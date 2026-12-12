@@ -3,6 +3,8 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import { BEAT_SAMPLE_RATE } from './beats';
+import { energyEnvelope } from '../../shared/music-sections';
 import type { Rational } from '../../shared/time';
 import { correctWords, TranscriptSchema, transcriptNotes } from '../../shared/transcript';
 import type { Transcript } from '../../shared/transcript';
@@ -563,6 +565,7 @@ export class MediaService {
       bpm: analysis.bpm,
       beatsUs: analysis.beats.map((seconds) => Math.round(seconds * 1_000_000)),
       confidence: Math.min(1, Math.max(0, analysis.confidence)),
+      energyDb: energyEnvelope(samples, BEAT_SAMPLE_RATE),
     });
     this.notifyLibrary();
     return ok(undefined);

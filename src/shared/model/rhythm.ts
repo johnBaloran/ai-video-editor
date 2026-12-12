@@ -14,6 +14,8 @@ export const RhythmSchema = z
     beatsUs: z.array(z.number().int().nonnegative()).readonly(),
     /** 0–1: how clearly the sound repeats at that tempo. */
     confidence: z.number().min(0).max(1),
+    /** Loudness (dBFS) every 0.5 s, for finding the song's sections (absent in older analyses). */
+    energyDb: z.array(z.number()).max(40_000).readonly().optional(),
   })
   .readonly();
 export type Rhythm = z.infer<typeof RhythmSchema>;

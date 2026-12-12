@@ -181,6 +181,16 @@ server.registerTool(
 );
 
 server.registerTool(
+  'get_music',
+  {
+    description:
+      'A song’s tempo, beats and sections (intro, build, drop, break, verse, outro, with energy 0–1) — for a montage that rises with the music: calm shots in quiet parts, fast cuts on the beat in the drop.',
+    inputSchema: z.object({ mediaId: z.uuid() }),
+  },
+  ({ mediaId }) => tool('music', { mediaId }),
+);
+
+server.registerTool(
   'get_recipes',
   {
     description:
