@@ -27,6 +27,17 @@ export const BridgeRequestSchema = z.discriminatedUnion('method', [
     .object({ id: Id, token: Token, method: z.literal('propose'), proposal: ProposalInputSchema })
     .strict(),
   z.object({ id: Id, token: Token, method: z.literal('proposal'), proposalId: z.uuid() }).strict(),
+  z
+    .object({
+      id: Id,
+      token: Token,
+      method: z.literal('proposeSequence'),
+      recipeId: z.uuid(),
+      musicMediaId: z.uuid().nullable(),
+      title: z.string().trim().min(1).max(120),
+      why: z.string().trim().max(500),
+    })
+    .strict(),
 ]);
 export type BridgeRequest = z.infer<typeof BridgeRequestSchema>;
 export type BridgeMethod = BridgeRequest['method'];

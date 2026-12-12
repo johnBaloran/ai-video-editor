@@ -6,7 +6,10 @@
 import { z } from 'zod';
 
 import { CreateRecipeCommandSchema, UpdateRecipeCommandSchema } from '../commands/edit-command';
-import { USER_TIMELINE_COMMAND_SCHEMAS } from '../commands/timeline-commands';
+import {
+  GenerateSequenceCommandSchema,
+  USER_TIMELINE_COMMAND_SCHEMAS,
+} from '../commands/timeline-commands';
 
 /**
  * What an assistant may propose: the user's timeline commands, and creating or changing a recipe
@@ -16,13 +19,22 @@ export const ProposableCommandSchema = z.discriminatedUnion('type', [
   ...USER_TIMELINE_COMMAND_SCHEMAS,
   CreateRecipeCommandSchema,
   UpdateRecipeCommandSchema,
+  GenerateSequenceCommandSchema,
 ]);
 export type ProposableCommand = z.infer<typeof ProposableCommandSchema>;
-export type RecipeCommand = Extract<ProposableCommand, { type: 'recipe.create' | 'recipe.update' }>;
+/** Project-level changes (applied one by one): recipes, and a sequence generated from one. */
+export type RecipeCommand = Extract<
+  ProposableCommand,
+  { type: 'recipe.create' | 'recipe.update' | 'sequence.generate' }
+>;
 export type TimelineProposable = Exclude<ProposableCommand, RecipeCommand>;
 
 export function isRecipeCommand(command: ProposableCommand): command is RecipeCommand {
-  return command.type === 'recipe.create' || command.type === 'recipe.update';
+  return (
+    command.type === 'recipe.create' ||
+    command.type === 'recipe.update' ||
+    command.type === 'sequence.generate'
+  );
 }
 
 export const ProposalInputSchema = z

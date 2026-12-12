@@ -147,7 +147,11 @@ function ProposalCard({
       {proposal.group === null && proposal.kind === 'timeline' ? null : (
         <p className="text-[10px] tracking-wide text-sky-400 uppercase">
           {[
-            proposal.kind === 'recipe' ? 'Recipe change' : null,
+            proposal.kind === 'recipe'
+              ? proposal.items.some((item) => item.command.type === 'sequence.generate')
+                ? 'New sequence'
+                : 'Recipe change'
+              : null,
             proposal.group === null ? null : `Option · ${proposal.group}`,
           ]
             .filter((part) => part !== null)

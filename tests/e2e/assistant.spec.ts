@@ -332,6 +332,27 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
       await client.request('tools/call', { name: 'get_recipes', arguments: {} }),
     ).text;
     expect(recipes).toContain('hand over the lens');
+
+    // Then a sequence from that recipe: proposed, approved, and it's in the project.
+    const sequenceReply = toolText(
+      await client.request('tools/call', {
+        name: 'propose_sequence_from_recipe',
+        arguments: { recipeId, musicMediaId: null, title: 'Beach reel', why: 'Two slots to fill' },
+      }),
+    );
+    expect(sequenceReply.isError).toBe(false);
+    const sequenceCard = page.getByRole('article', { name: 'Proposal: Beach reel' });
+    await expect(sequenceCard).toContainText('New sequence');
+    await expect(sequenceCard).toContainText('new sequence “Beach morning” (0 clips, 2 slots)');
+    await sequenceCard.getByRole('button', { name: 'Approve all' }).click();
+    await sequenceCard.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
+      'Applied · Beach reel',
+    );
+    const after = toolText(
+      await client.request('tools/call', { name: 'get_project', arguments: {} }),
+    ).text;
+    expect(after).toContain('"name": "Beach morning"');
   } finally {
     bridge.kill();
     await app.close();

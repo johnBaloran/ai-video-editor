@@ -1,3 +1,4 @@
+import { generateCommand } from '../recipes/generate';
 import type { Result } from '../../shared/result';
 import type { BridgeStatus } from '../../shared/ai/status';
 import type { ProposalService } from '../ai/proposals';
@@ -13,7 +14,6 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { parseSrt } from '../../shared/text/srt';
 import type { ExportService } from '../export/export-service';
 import { getLut, importLut, listLuts } from '../colour/lut-store';
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
@@ -27,9 +27,6 @@ import type {
 import { APP_NAME } from '../../shared/app-info';
 import { appError } from '../../shared/errors';
 import { recipeFromProfile } from '../../shared/model/recipe';
-import { mediaFacts } from '../../shared/timeline/media-facts';
-import { planSequence } from '../../shared/timeline/recipe-plan';
-import type { MusicInput } from '../../shared/timeline/recipe-plan';
 import { err, ok } from '../../shared/result';
 import type { AppStore } from '../app-store';
 import type { FfmpegTools } from '../ffmpeg/tools';
@@ -360,34 +357,12 @@ export function createInvokeHandlers({
       return applied.ok ? ok({ recipeId: request.recipeId }) : applied;
     },
     'recipes:generate': async (request) => {
-      const stored = projects.recipes().find((candidate) => candidate.id === request.recipeId);
-      const frameRate = projects.snapshot()?.settings.frameRate;
-      if (stored === undefined || frameRate === undefined) {
-        return err(appError('NOT_FOUND', 'That recipe is no longer in the project'));
+      const command = generateCommand(projects, media, request.recipeId, request.musicMediaId);
+      if (!command.ok) {
+        return command;
       }
-      let music: MusicInput | null = null;
-      if (request.musicMediaId !== null) {
-        const item = media.library().media.find((m) => m.id === request.musicMediaId);
-        const facts = item === undefined ? undefined : mediaFacts(item.id, item.info, item.role);
-        if (item === undefined || facts === undefined || !facts.hasAudio || facts.reference) {
-          return err(appError('VALIDATION', 'Choose music from your own media (with sound)'));
-        }
-        music = {
-          mediaId: item.id,
-          fileName: item.fileName,
-          facts,
-          rhythm: media.rhythm(item.id),
-        };
-      }
-      const plan = planSequence({
-        recipe: stored.recipe,
-        music,
-        frameRate,
-        createdAt: new Date().toISOString(),
-        newId: () => randomUUID(),
-      });
-      const applied = await projects.applyEdit({ type: 'sequence.generate', ...plan }, 'user');
-      return applied.ok ? ok({ sequenceId: plan.sequence.id }) : applied;
+      const applied = await projects.applyEdit(command.value, 'user');
+      return applied.ok ? ok({ sequenceId: command.value.sequence.id }) : applied;
     },
     'export:start': async (request, event) => {
       const sequence = projects

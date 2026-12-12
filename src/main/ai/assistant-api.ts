@@ -29,6 +29,8 @@ export interface AssistantApiDeps {
   readonly projects: ProjectService;
   readonly media: MediaService;
   readonly proposals: ProposalService;
+  /** Builds the command that generates a sequence from a recipe (and a song). */
+  readonly generate: (recipeId: string, musicMediaId: string | null) => Result<unknown>;
   /** The user's preferences and what they did with past proposals. */
   readonly style: () => { preferences: string; decisions: readonly AiDecision[] };
 }
@@ -282,6 +284,24 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
         status:
           'Waiting for the user to approve it in the app’s Assistant panel. Nothing has changed yet.',
       });
+    }
+    case 'proposeSequence': {
+      const command = deps.generate(request.recipeId, request.musicMediaId);
+      if (!command.ok) {
+        return command;
+      }
+      const result = deps.proposals.propose({
+        title: request.title,
+        explanation: request.why,
+        items: [{ command: command.value, why: request.why }],
+      });
+      return result.ok
+        ? ok({
+            proposalId: result.value.id,
+            status:
+              'Waiting for the user to approve it in the app’s Assistant panel. Nothing has changed yet.',
+          })
+        : err(appError('VALIDATION', result.error.map((problem) => problem.message).join('; ')));
     }
     case 'proposal': {
       const proposal = deps.proposals.get(request.proposalId);

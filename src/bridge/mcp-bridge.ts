@@ -256,6 +256,21 @@ server.registerTool(
 );
 
 server.registerTool(
+  'propose_sequence_from_recipe',
+  {
+    description:
+      'Proposes generating a new sequence from a recipe, on the beats of a song (musicMediaId, or null for timing in seconds): the reel’s shape with every slot marked. The user approves it in the app; then fill the slots with propose_edits (timeline.place).',
+    inputSchema: z.object({
+      recipeId: z.uuid(),
+      musicMediaId: z.uuid().nullable(),
+      title: z.string().min(1).max(120),
+      why: z.string().max(500),
+    }),
+  },
+  (request) => tool('proposeSequence', request),
+);
+
+server.registerTool(
   'get_proposal',
   {
     description: 'Whether the user approved, rejected or applied a proposal (and which items).',

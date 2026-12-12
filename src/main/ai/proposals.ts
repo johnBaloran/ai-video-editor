@@ -367,6 +367,9 @@ export class ProposalService {
   }
 
   private affects(sequenceId: string | null, command: ProposableCommand): string {
+    if (command.type === 'sequence.generate') {
+      return `new sequence “${command.sequence.name}” (${String(command.clips.length)} clips, ${String(command.markers.length)} slots)`;
+    }
     if (isRecipeCommand(command)) {
       const before =
         command.type === 'recipe.update' ? this.deps.recipeName(command.recipeId) : null;

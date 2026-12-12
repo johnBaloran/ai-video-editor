@@ -1,3 +1,4 @@
+import { generateCommand } from './recipes/generate';
 import { validateEdit } from './project/edit-engine';
 import type { BridgeStatus } from '../shared/ai/status';
 import { appError } from '../shared/errors';
@@ -213,6 +214,8 @@ void app.whenReady().then(() => {
       projects,
       media: mediaService,
       proposals,
+      generate: (recipeId, musicMediaId) =>
+        generateCommand(projects, mediaService, recipeId, musicMediaId),
       style: () => ({
         preferences: appStore.getPreference('assistantPreferences') ?? '',
         decisions: appStore.decisions(),
