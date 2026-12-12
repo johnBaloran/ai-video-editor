@@ -33,6 +33,23 @@ const RecentRow = z.object({
 
 const PreferenceRow = z.object({ value_json: z.string() });
 
+const DecisionRow = z.object({
+  title: z.string(),
+  labels_json: z.string(),
+  outcome: z.enum(['applied', 'rejected']),
+  approved: z.number().int(),
+  rejected: z.number().int(),
+});
+
+export interface AiDecision {
+  readonly title: string;
+  /** The kinds of change it held ("Trim", "Colour"…). */
+  readonly labels: readonly string[];
+  readonly outcome: 'applied' | 'rejected';
+  readonly approved: number;
+  readonly rejected: number;
+}
+
 const StyleRow = z.object({
   id: z.string(),
   name: z.string(),
@@ -59,6 +76,8 @@ const PREFERENCE_SCHEMAS = {
   whisperModel: z.string().min(1).max(40),
   /** Claude Code may connect through the local bridge (off by default). */
   claudeCodeBridge: z.boolean(),
+  /** The user's editing preferences, in their words, shared with the assistant. */
+  assistantPreferences: z.string().max(2000),
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;
@@ -234,6 +253,46 @@ export class AppStore {
       this.setPreference('aiEnabled', update.aiEnabled);
     }
     return this.settings();
+  }
+
+  /** Remembers what the user did with an assistant proposal (keeps the latest 200). */
+  recordDecision(decision: AiDecision, now: Date = new Date()): void {
+    this.db
+      .prepare(
+        'INSERT INTO ai_decisions (title, labels_json, outcome, approved, rejected, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        decision.title,
+        JSON.stringify(decision.labels),
+        decision.outcome,
+        decision.approved,
+        decision.rejected,
+        now.toISOString(),
+      );
+    this.db
+      .prepare(
+        'DELETE FROM ai_decisions WHERE id NOT IN (SELECT id FROM ai_decisions ORDER BY id DESC LIMIT 200)',
+      )
+      .run();
+  }
+
+  /** The latest decisions, newest first. */
+  decisions(limit = 200): AiDecision[] {
+    return this.db
+      .prepare(
+        'SELECT title, labels_json, outcome, approved, rejected FROM ai_decisions ORDER BY id DESC LIMIT ?',
+      )
+      .all(limit)
+      .map((raw) => {
+        const row = parseRow(DecisionRow, raw, 'assistant decision');
+        return {
+          title: row.title,
+          labels: parseJsonColumn(z.array(z.string()), row.labels_json, 'decision labels'),
+          outcome: row.outcome,
+          approved: row.approved,
+          rejected: row.rejected,
+        };
+      });
   }
 
   removePreference(key: PreferenceKey): void {

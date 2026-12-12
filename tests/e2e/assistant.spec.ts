@@ -98,6 +98,9 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
   await expect(allow).not.toBeChecked();
   await allow.check();
   await expect(settings.getByTestId('bridge-status')).toContainText('Listening');
+  const preferences = settings.getByLabel('Editing preferences');
+  await preferences.fill('Warm colour. Never use shaky shots.');
+  await preferences.blur();
   const command = (await settings.getByTestId('bridge-command').textContent()) ?? '';
   const quoted = [...command.matchAll(/'([^']*)'/g)].map((match) => match[1] ?? '');
   const [, script = '', socket = '', token = ''] = quoted;
@@ -214,6 +217,63 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     await sendMenuAction(app, 'edit.undo');
     await clip.first().click();
     await expect(inspector).toContainText('00:00:03:00');
+
+    // Style memory: the user's preferences and what they decided come back to Claude.
+    const style = toolText(
+      await client.request('tools/call', { name: 'get_style_memory', arguments: {} }),
+    ).text;
+    expect(style).toContain('Never use shaky shots.');
+    expect(style).toContain('applied: Tighten the clip');
+
+    // Notes: a marker's note with the clip under it.
+    await page.getByRole('tab', { name: 'Timeline' }).click();
+    await timeline.getByTestId('timeline-ruler').click({ position: { x: 21, y: 10 } });
+    await page.keyboard.press('Shift+M');
+    await page.getByLabel('Marker note').fill('too long here');
+    await page.getByLabel('Marker note').blur();
+    const notes = toolText(
+      await client.request('tools/call', { name: 'get_notes', arguments: { sequenceId } }),
+    ).text;
+    expect(notes).toContain('too long here');
+    expect(notes).toContain('DJI_0001.MP4');
+
+    // Options: two alternatives in one group; applying one closes the other.
+    for (const [title, delta] of [
+      ['Short ending', -10],
+      ['Shorter ending', -20],
+    ] as const) {
+      const reply = toolText(
+        await client.request('tools/call', {
+          name: 'propose_edits',
+          arguments: {
+            title,
+            explanation: '',
+            group: 'Ending',
+            items: [
+              {
+                command: {
+                  type: 'timeline.trim',
+                  sequenceId,
+                  clipId,
+                  edge: 'end',
+                  delta,
+                  ripple: false,
+                },
+                why: '',
+              },
+            ],
+          },
+        }),
+      );
+      expect(reply.isError).toBe(false);
+    }
+    const shorter = page.getByRole('article', { name: 'Proposal: Shorter ending' });
+    await expect(shorter).toContainText('Option · Ending');
+    await shorter.getByRole('button', { name: 'Approve all' }).click();
+    await shorter.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
+      'Not chosen · Short ending',
+    );
   } finally {
     bridge.kill();
     await app.close();

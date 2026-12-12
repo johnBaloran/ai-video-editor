@@ -171,6 +171,26 @@ server.registerTool(
 );
 
 server.registerTool(
+  'get_style_memory',
+  {
+    description:
+      'The user’s editing preferences in their own words, and what they usually approve or reject. Read it before proposing, and follow it.',
+    inputSchema: z.object({}),
+  },
+  () => tool('style'),
+);
+
+server.registerTool(
+  'get_notes',
+  {
+    description:
+      'The user’s timecoded notes on a sequence (markers with text) and the clips under each — e.g. "too long", "cut on the jump". Handle them together in one proposal when asked to address notes.',
+    inputSchema: z.object({ sequenceId: z.uuid() }),
+  },
+  ({ sequenceId }) => tool('notes', { sequenceId }),
+);
+
+server.registerTool(
   'get_command_reference',
   {
     description:
@@ -188,6 +208,14 @@ server.registerTool(
     inputSchema: z.object({
       title: z.string().min(1).max(120),
       explanation: z.string().max(2000),
+      group: z
+        .string()
+        .min(1)
+        .max(60)
+        .optional()
+        .describe(
+          'To offer alternatives (e.g. three colour treatments), give each the same group: applying one closes the others.',
+        ),
       items: z
         .array(z.object({ command: z.record(z.string(), z.unknown()), why: z.string().max(500) }))
         .min(1)

@@ -10,11 +10,17 @@ const button =
 /** Settings › Claude Code: let Claude Code propose edits through a private, local connection. */
 export function ClaudeCodeSettings(): ReactElement | null {
   const [status, setStatus] = useState<BridgeStatus | null>(null);
+  const [preferences, setPreferences] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void call('assistant:bridgeStatus', {}).then((result) => {
       if (live && result.ok) {
         setStatus(result.value);
+      }
+    });
+    void call('assistant:getPreferences', {}).then((result) => {
+      if (live && result.ok) {
+        setPreferences(result.value);
       }
     });
     return () => {
@@ -74,6 +80,25 @@ export function ClaudeCodeSettings(): ReactElement | null {
           </button>
         </div>
       ) : null}
+      {preferences === null ? null : (
+        <label className="mt-2 block text-neutral-400">
+          Your editing preferences (Claude reads these before proposing)
+          <textarea
+            aria-label="Editing preferences"
+            rows={3}
+            maxLength={2000}
+            placeholder="e.g. Quick cuts on the beat. Warm, natural colour. Never use shaky shots. Keep natural sound under music."
+            className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 p-1.5 text-xs text-neutral-200"
+            value={preferences}
+            onChange={(event) => {
+              setPreferences(event.target.value);
+            }}
+            onBlur={() => {
+              void call('assistant:setPreferences', { text: preferences });
+            }}
+          />
+        </label>
+      )}
     </section>
   );
 }

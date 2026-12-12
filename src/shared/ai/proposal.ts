@@ -15,6 +15,8 @@ export const ProposalInputSchema = z
   .object({
     title: z.string().trim().min(1).max(120),
     explanation: z.string().trim().max(2000),
+    /** Alternatives share a group (e.g. "Colour treatment"): applying one closes the others. */
+    group: z.string().trim().min(1).max(60).optional(),
     items: z
       .array(
         z
@@ -52,9 +54,11 @@ export const ProposalSchema = z
     id: z.string(),
     title: z.string(),
     explanation: z.string(),
+    group: z.string().nullable(),
     sequenceId: z.uuid(),
     createdAt: z.string(),
-    status: z.enum(['pending', 'applied', 'rejected']),
+    /** `superseded`: another option in its group was applied. */
+    status: z.enum(['pending', 'applied', 'rejected', 'superseded']),
     items: z.array(ProposalItemSchema).readonly(),
   })
   .readonly();

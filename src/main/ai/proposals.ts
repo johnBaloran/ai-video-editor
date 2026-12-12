@@ -4,6 +4,7 @@
  * changes until the user approves. Applying turns the approved items into one undoable edit,
  * recorded as an AI operation.
  */
+import type { AiDecision } from '../app-store';
 import { randomUUID } from 'node:crypto';
 
 import { ProposableCommandSchema } from '../../shared/ai/proposal';
@@ -31,6 +32,8 @@ export interface ProposalDeps {
   /** Applies one timeline restore as an AI edit with a history label. */
   readonly applyAi: (command: unknown, label: string) => Promise<Result<unknown>>;
   readonly onChanged: (proposals: readonly Proposal[]) => void;
+  /** What the user decided (style memory). */
+  readonly onDecision: (decision: AiDecision) => void;
 }
 
 /** One problem per failing item, for whoever proposed it to fix. */
@@ -40,6 +43,16 @@ export interface ProposalProblem {
 }
 
 const KEEP = 30;
+
+function decision(proposal: Proposal, outcome: 'applied' | 'rejected'): AiDecision {
+  return {
+    title: proposal.title,
+    labels: [...new Set(proposal.items.map((item) => item.label))],
+    outcome,
+    approved: proposal.items.filter((item) => item.state === 'approved').length,
+    rejected: proposal.items.filter((item) => item.state === 'rejected').length,
+  };
+}
 
 function sequenceOf(command: ProposableCommand): string {
   return command.sequenceId;
@@ -122,6 +135,7 @@ export class ProposalService {
       id: randomUUID(),
       title: input.title,
       explanation: input.explanation,
+      group: input.group ?? null,
       sequenceId,
       createdAt: new Date().toISOString(),
       status: 'pending',
@@ -201,10 +215,14 @@ export class ProposalService {
   }
 
   reject(proposalId: string): Result<null> {
-    return this.update(proposalId, (proposal) => ({
-      ...proposal,
+    const proposal = this.get(proposalId);
+    if (proposal?.status === 'pending') {
+      this.deps.onDecision(decision(proposal, 'rejected'));
+    }
+    return this.update(proposalId, (current) => ({
+      ...current,
       status: 'rejected',
-      items: proposal.items.map((item): ProposalItem => ({ ...item, state: 'rejected' })),
+      items: current.items.map((item): ProposalItem => ({ ...item, state: 'rejected' })),
     }));
   }
 
@@ -240,6 +258,15 @@ export class ProposalService {
       if (!applied.ok) {
         return applied;
       }
+    }
+    this.deps.onDecision(decision(proposal, 'applied'));
+    // The other options in its group are no longer needed.
+    if (proposal.group !== null) {
+      this.proposals = this.proposals.map((other) =>
+        other.id !== proposalId && other.group === proposal.group && other.status === 'pending'
+          ? { ...other, status: 'superseded' }
+          : other,
+      );
     }
     return this.update(proposalId, (current) => ({
       ...current,

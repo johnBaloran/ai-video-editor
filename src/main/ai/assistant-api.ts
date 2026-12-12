@@ -19,12 +19,15 @@ import { msToFrame, sentences } from '../../shared/transcript';
 import type { MediaService } from '../media/media-service';
 import type { ProjectService } from '../project/project-service';
 import { listNotes, searchNotes } from '../search/footage-notes';
+import type { AiDecision } from '../app-store';
 import type { ProposalService } from './proposals';
 
 export interface AssistantApiDeps {
   readonly projects: ProjectService;
   readonly media: MediaService;
   readonly proposals: ProposalService;
+  /** The user's preferences and what they did with past proposals. */
+  readonly style: () => { preferences: string; decisions: readonly AiDecision[] };
 }
 
 const TIME_UNITS =
@@ -154,6 +157,50 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
     }
     case 'search':
       return ok(searchNotes(target.db, request.query, 40));
+    case 'style': {
+      const { preferences, decisions } = deps.style();
+      const byKind = new Map<string, { applied: number; rejected: number }>();
+      for (const made of decisions) {
+        for (const label of made.labels) {
+          const counts = byKind.get(label) ?? { applied: 0, rejected: 0 };
+          counts[made.outcome] += 1;
+          byKind.set(label, counts);
+        }
+      }
+      return ok({
+        preferences: preferences === '' ? 'none written yet' : preferences,
+        note: 'Respect these preferences; avoid the kinds of change the user usually rejects.',
+        byKindOfChange: Object.fromEntries(byKind),
+        recent: decisions.slice(0, 12).map((made) => `${made.outcome}: ${made.title}`),
+      });
+    }
+    case 'notes': {
+      const sequence = deps.projects
+        .timeline()
+        .sequences.find((candidate) => candidate.sequence.id === request.sequenceId);
+      if (sequence === undefined) {
+        return err(appError('NOT_FOUND', 'No sequence with that id'));
+      }
+      const names = new Map(library.media.map((item) => [item.id, item.fileName]));
+      return ok({
+        timeUnits: TIME_UNITS,
+        notes: sequence.markers
+          .filter((marker) => marker.note.trim() !== '')
+          .map((marker) => ({
+            markerId: marker.id,
+            start: marker.start,
+            duration: marker.duration,
+            note: marker.note,
+            clipsUnder: sequence.clips
+              .filter(
+                (clip) =>
+                  clip.start < marker.start + Math.max(1, marker.duration) &&
+                  clip.start + clip.duration > marker.start,
+              )
+              .map((clip) => ({ clipId: clip.id, fileName: names.get(clip.mediaId) ?? null })),
+          })),
+      });
+    }
     case 'commands':
       return ok({
         timeUnits: TIME_UNITS,

@@ -163,6 +163,9 @@ void app.whenReady().then(() => {
     onChanged: (list) => {
       broadcast('assistant:changed', list);
     },
+    onDecision: (made) => {
+      appStore.recordDecision(made);
+    },
   });
   let projectPath: string | null = null;
   const projects = new ProjectService(appStore, (snapshot) => {
@@ -197,7 +200,15 @@ void app.whenReady().then(() => {
   const mediaService = media;
   const assistantSocket = new AssistantSocket(
     join(app.getPath('userData'), 'assistant'),
-    assistantHandler({ projects, media: mediaService, proposals }),
+    assistantHandler({
+      projects,
+      media: mediaService,
+      proposals,
+      style: () => ({
+        preferences: appStore.getPreference('assistantPreferences') ?? '',
+        decisions: appStore.decisions(),
+      }),
+    }),
   );
   const bridgeStatus = (): BridgeStatus => ({
     enabled: appStore.getPreference('claudeCodeBridge') ?? false,

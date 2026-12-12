@@ -117,6 +117,15 @@ export const INVOKE_CHANNELS = {
     z.object({ enabled: z.boolean() }).strict().readonly(),
     BridgeStatusSchema,
   ),
+  /** The user's editing preferences, shared with the assistant (style memory). */
+  'assistant:getPreferences': channel(Empty, z.string()),
+  'assistant:setPreferences': channel(
+    z
+      .object({ text: z.string().max(2000) })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
   'assistant:setItem': channel(
     z
       .object({

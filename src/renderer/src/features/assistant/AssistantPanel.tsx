@@ -109,7 +109,12 @@ export function AssistantPanel(): ReactElement {
           <ul className="space-y-0.5">
             {past.map((proposal) => (
               <li key={proposal.id}>
-                {proposal.status === 'applied' ? 'Applied' : 'Rejected'} · {proposal.title}
+                {proposal.status === 'applied'
+                  ? 'Applied'
+                  : proposal.status === 'superseded'
+                    ? 'Not chosen'
+                    : 'Rejected'}{' '}
+                · {proposal.title}
                 {proposal.status === 'applied' ? (
                   <span className="text-neutral-600"> (undo with ⌘Z)</span>
                 ) : null}
@@ -139,6 +144,11 @@ function ProposalCard({
       aria-label={`Proposal: ${proposal.title}`}
       className="mb-2 rounded border border-neutral-700 bg-neutral-900 p-2"
     >
+      {proposal.group === null ? null : (
+        <p className="text-[10px] tracking-wide text-sky-400 uppercase">
+          Option · {proposal.group}
+        </p>
+      )}
       <h3 className="text-sm font-semibold text-neutral-100">{proposal.title}</h3>
       {proposal.explanation === '' ? null : (
         <p className="mt-0.5 whitespace-pre-wrap text-neutral-400">{proposal.explanation}</p>

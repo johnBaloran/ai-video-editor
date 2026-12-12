@@ -18,6 +18,8 @@ export const BridgeRequestSchema = z.discriminatedUnion('method', [
     .object({ id: Id, token: Token, method: z.literal('search'), query: z.string().max(200) })
     .strict(),
   z.object({ id: Id, token: Token, method: z.literal('commands') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('style') }).strict(),
+  z.object({ id: Id, token: Token, method: z.literal('notes'), sequenceId: z.uuid() }).strict(),
   z
     .object({ id: Id, token: Token, method: z.literal('propose'), proposal: ProposalInputSchema })
     .strict(),

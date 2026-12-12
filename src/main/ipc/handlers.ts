@@ -218,6 +218,12 @@ export function createInvokeHandlers({
     'ai:describeShots': (request) => ai.describeShots(request.mediaId),
     'assistant:list': () => Promise.resolve(ok(proposals.list())),
     'assistant:bridgeStatus': () => Promise.resolve(ok(bridge.status())),
+    'assistant:getPreferences': () =>
+      Promise.resolve(ok(appStore.getPreference('assistantPreferences') ?? '')),
+    'assistant:setPreferences': (request) => {
+      appStore.setPreference('assistantPreferences', request.text.trim());
+      return Promise.resolve(ok(null));
+    },
     'assistant:setBridge': (request) => bridge.set(request.enabled),
     'assistant:setItem': (request) =>
       Promise.resolve(proposals.setItem(request.proposalId, request.itemId, request.state)),

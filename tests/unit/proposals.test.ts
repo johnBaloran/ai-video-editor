@@ -1,3 +1,4 @@
+import type { AiDecision } from '../../src/main/app-store';
 import { describe, expect, it } from 'vitest';
 
 import { ProposalService } from '../../src/main/ai/proposals';
@@ -62,9 +63,11 @@ function service(): {
   proposals: ProposalService;
   applied: { command: unknown; label: string }[];
   notified: (readonly Proposal[])[];
+  decisions: AiDecision[];
 } {
   const applied: { command: unknown; label: string }[] = [];
   const notified: (readonly Proposal[])[] = [];
+  const decisions: AiDecision[] = [];
   const proposals = new ProposalService({
     sequence: (id) => (id === SEQ ? sequence : null),
     media: () => (id) => (id === VID ? facts : undefined),
@@ -74,8 +77,9 @@ function service(): {
       return Promise.resolve(ok(null));
     },
     onChanged: (list) => notified.push(list),
+    onDecision: (made) => decisions.push(made),
   });
-  return { proposals, applied, notified };
+  return { proposals, applied, notified, decisions };
 }
 
 const trim = (clipId: string, delta: number): unknown => ({
@@ -231,5 +235,35 @@ describe('assistant proposals', () => {
     proposals.approveAll(id);
     expect((await proposals.apply(id)).ok).toBe(true);
     expect(applied).toHaveLength(1);
+  });
+
+  it('offers alternatives: applying one closes the others, and decisions are remembered', async () => {
+    const { proposals, decisions } = service();
+    const option = (title: string, delta: number): string => {
+      const result = proposals.propose({
+        title,
+        explanation: '',
+        group: 'Ending',
+        items: [{ command: trim(B, delta), why: '' }],
+      });
+      return result.ok ? result.value.id : '';
+    };
+    const short = option('Short ending', -20);
+    const shorter = option('Shorter ending', -30);
+    const unrelated = proposals.propose({
+      title: 'Other',
+      explanation: '',
+      items: [{ command: trim(A, -1), why: '' }],
+    });
+    proposals.approveAll(short);
+    expect((await proposals.apply(short)).ok).toBe(true);
+    expect(proposals.get(shorter)?.status).toBe('superseded');
+    expect(proposals.get(unrelated.ok ? unrelated.value.id : '')?.status).toBe('pending');
+    proposals.reject(unrelated.ok ? unrelated.value.id : '');
+    // Applied and rejected are remembered; a superseded option isn't a rejection.
+    expect(decisions).toEqual([
+      { title: 'Short ending', labels: ['Trim'], outcome: 'applied', approved: 1, rejected: 0 },
+      { title: 'Other', labels: ['Trim'], outcome: 'rejected', approved: 0, rejected: 0 },
+    ]);
   });
 });

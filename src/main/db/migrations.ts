@@ -486,4 +486,20 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 5,
+    name: 'assistant decisions',
+    sql: `
+      -- What the user did with assistant proposals (style memory for later requests).
+      CREATE TABLE ai_decisions (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        labels_json TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('applied', 'rejected')),
+        approved INTEGER NOT NULL,
+        rejected INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

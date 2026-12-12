@@ -114,6 +114,34 @@ describe('AppStore', () => {
     store.close();
   });
 
+  it('remembers assistant decisions, newest first, keeping the latest 200', () => {
+    const store = AppStore.open(join(temp, 'decisions.sqlite'));
+    for (let index = 0; index < 205; index++) {
+      store.recordDecision({
+        title: `Proposal ${String(index)}`,
+        labels: ['Trim'],
+        outcome: index % 2 === 0 ? 'applied' : 'rejected',
+        approved: 1,
+        rejected: 0,
+      });
+    }
+    const decisions = store.decisions();
+    expect(decisions).toHaveLength(200);
+    expect(decisions[0]).toEqual({
+      title: 'Proposal 204',
+      labels: ['Trim'],
+      outcome: 'applied',
+      approved: 1,
+      rejected: 0,
+    });
+    expect(store.decisions(3).map((d) => d.title)).toEqual([
+      'Proposal 204',
+      'Proposal 203',
+      'Proposal 202',
+    ]);
+    store.close();
+  });
+
   it('round-trips typed preferences across reopen', () => {
     const path = join(temp, 'prefs.sqlite');
     const first = AppStore.open(path);
