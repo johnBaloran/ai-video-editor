@@ -28,19 +28,27 @@ export function ChangeEditor({
   readonly item: ProposalItem;
   readonly onDone: () => void;
 }): ReactElement {
-  const numbers = Object.entries(item.command).filter(
-    (entry): entry is [string, number] => typeof entry[1] === 'number',
-  );
+  const fix = item.command.type === 'transcript.fix' ? item.command : null;
+  // A transcript fix's numbers say which words it changes — only its new text is editable.
+  const numbers =
+    fix === null
+      ? Object.entries(item.command).filter(
+          (entry): entry is [string, number] => typeof entry[1] === 'number',
+        )
+      : [];
+  const [fixText, setFixText] = useState(fix?.text ?? '');
   const [values, setValues] = useState<Record<string, string>>(
     Object.fromEntries(numbers.map(([key, value]) => [key, String(value)])),
   );
   const [json, setJson] = useState(JSON.stringify(item.command, null, 1));
-  const [advanced, setAdvanced] = useState(numbers.length === 0);
+  const [advanced, setAdvanced] = useState(numbers.length === 0 && fix === null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const save = (): void => {
     let command: unknown;
-    if (advanced) {
+    if (fix !== null) {
+      command = { ...fix, text: fixText };
+    } else if (advanced) {
       try {
         command = JSON.parse(json);
       } catch {
@@ -76,7 +84,20 @@ export function ChangeEditor({
       role="group"
       aria-label={`Edit change ${item.id}`}
     >
-      {advanced ? (
+      {fix !== null ? (
+        <label className="block text-neutral-400">
+          Corrected text
+          <input
+            aria-label="Corrected text"
+            maxLength={2000}
+            className="mt-0.5 w-full rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-200"
+            value={fixText}
+            onChange={(event) => {
+              setFixText(event.target.value);
+            }}
+          />
+        </label>
+      ) : advanced ? (
         <textarea
           aria-label="Change as JSON"
           className="h-28 w-full rounded border border-neutral-700 bg-neutral-950 p-1 font-mono text-[10px] text-neutral-200"

@@ -554,6 +554,8 @@ export function createInvokeHandlers({
       Promise.resolve(
         media.correctTranscript(request.mediaId, request.start, request.count, request.text),
       ),
+    'transcript:restore': (request) =>
+      Promise.resolve(media.restoreWhisperText(request.mediaId, request.start, request.count)),
     'media:transcribe': (request) => {
       const result = media.transcribe(request.mediaIds);
       return Promise.resolve(result.ok ? ok(null) : result);

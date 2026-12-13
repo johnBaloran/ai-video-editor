@@ -57,6 +57,22 @@ test('transcripts: transcribe, read word by word, jump to a word, search speech,
   await page.getByLabel('Search media').fill('coffee');
   await expect(page.getByRole('region', { name: 'Moments in your footage' })).toHaveCount(0);
   await page.getByLabel('Search media').fill('');
+  // The corrected sentence is marked, and can go back to what Whisper heard (then forward again).
+  await expect(text.getByRole('paragraph').nth(1)).toContainText('you');
+  await text.getByRole('button', { name: 'Restore Whisper’s version of sentence 2' }).click();
+  await expect(text).toContainText('today we make coffee.');
+  await text.getByRole('button', { name: 'Correct sentence 2' }).click();
+  await section.getByLabel('Corrected sentence').fill('Um, today we make espresso.');
+  await section.getByLabel('Corrected sentence').press('Enter');
+  await expect(text).toContainText('today we make espresso.');
+
+  // The language it's spoken in, for the next transcription (undoable).
+  const language = section.getByLabel('Spoken language');
+  await expect(language).toHaveValue('auto');
+  await language.selectOption('taglish');
+  await expect(language).toHaveValue('taglish');
+  await sendMenuAction(app, 'edit.undo');
+  await expect(language).toHaveValue('auto');
 
   // Search finds what was said.
   await page.getByLabel('Search media').fill('make espresso');

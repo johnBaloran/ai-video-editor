@@ -15,11 +15,28 @@ import {
  * What an assistant may propose: the user's timeline commands, and creating or changing a recipe
  * (pacing, shot lists). Never internal commands like timeline.restore, deletions, or files.
  */
+/**
+ * A correction to a clip's transcript (words `start`…`start + count`, which must still read
+ * `before`). Not an edit-engine command: the app saves it with the transcript.
+ */
+export const TranscriptFixCommandSchema = z
+  .object({
+    type: z.literal('transcript.fix'),
+    mediaId: z.uuid(),
+    start: z.number().int().min(0),
+    count: z.number().int().min(1).max(500),
+    before: z.string().max(2000),
+    text: z.string().trim().min(1).max(2000),
+  })
+  .readonly();
+export type TranscriptFix = z.infer<typeof TranscriptFixCommandSchema>;
+
 export const ProposableCommandSchema = z.discriminatedUnion('type', [
   ...USER_TIMELINE_COMMAND_SCHEMAS,
   CreateRecipeCommandSchema,
   UpdateRecipeCommandSchema,
   GenerateSequenceCommandSchema,
+  TranscriptFixCommandSchema,
 ]);
 export type ProposableCommand = z.infer<typeof ProposableCommandSchema>;
 /** Project-level changes (applied one by one): recipes, and a sequence generated from one. */
@@ -27,7 +44,11 @@ export type RecipeCommand = Extract<
   ProposableCommand,
   { type: 'recipe.create' | 'recipe.update' | 'sequence.generate' }
 >;
-export type TimelineProposable = Exclude<ProposableCommand, RecipeCommand>;
+export type TimelineProposable = Exclude<ProposableCommand, RecipeCommand | TranscriptFix>;
+
+export function isTranscriptFix(command: ProposableCommand): command is TranscriptFix {
+  return command.type === 'transcript.fix';
+}
 
 export function isRecipeCommand(command: ProposableCommand): command is RecipeCommand {
   return (
@@ -82,7 +103,7 @@ export const ProposalSchema = z
     explanation: z.string(),
     group: z.string().nullable(),
     /** Timeline edits to one sequence, or recipe changes (applied one by one). */
-    kind: z.enum(['timeline', 'recipe']),
+    kind: z.enum(['timeline', 'recipe', 'transcript']),
     /** The sequence a timeline proposal edits (null for recipe changes). */
     sequenceId: z.uuid().nullable(),
     createdAt: z.string(),

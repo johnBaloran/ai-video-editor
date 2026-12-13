@@ -2,7 +2,7 @@ import type { AiDecision } from '../../src/main/app-store';
 import { describe, expect, it } from 'vitest';
 
 import { ProposalService } from '../../src/main/ai/proposals';
-import type { Proposal } from '../../src/shared/ai/proposal';
+import type { Proposal, TranscriptFix } from '../../src/shared/ai/proposal';
 import { toFrames } from '../../src/shared/brand';
 import type { Clip, SequenceTimeline, Track } from '../../src/shared/model/timeline';
 import { appError } from '../../src/shared/errors';
@@ -66,10 +66,12 @@ function service(): {
   applied: { command: unknown; label: string }[];
   notified: (readonly Proposal[])[];
   decisions: AiDecision[];
+  fixes: TranscriptFix[];
 } {
   const applied: { command: unknown; label: string }[] = [];
   const notified: (readonly Proposal[])[] = [];
   const decisions: AiDecision[] = [];
+  const fixes: TranscriptFix[] = [];
   const proposals = new ProposalService({
     sequence: (id) => (id === SEQ ? sequence : null),
     media: () => (id) => (id === VID ? facts : undefined),
@@ -91,8 +93,19 @@ function service(): {
         ? err(appError('NOT_FOUND', 'That recipe no longer exists'))
         : ok(undefined),
     recipeName: (id) => (id === RECIPE ? 'Beach reel' : null),
+    // Stand-in transcript: words 0–9 exist and read "w0 … w9"; word 5 was corrected by hand.
+    checkFix: (fix) =>
+      fix.start + fix.count > 10
+        ? err(appError('VALIDATION', 'Those words aren’t in the transcript'))
+        : fix.start <= 5 && fix.start + fix.count > 5
+          ? err(appError('VALIDATION', 'The user corrected that sentence by hand — leave it'))
+          : ok(null),
+    applyFix: (fix) => {
+      fixes.push(fix);
+      return ok(null);
+    },
   });
-  return { proposals, applied, notified, decisions };
+  return { proposals, applied, notified, decisions, fixes };
 }
 
 const trim = (clipId: string, delta: number): unknown => ({
@@ -347,5 +360,54 @@ describe('assistant proposals', () => {
       ],
     });
     expect(mixed.ok ? '' : mixed.error[0]?.message).toMatch(/separate proposals/);
+  });
+
+  it('proposes transcript fixes: never words corrected by hand, applied from the end backwards', async () => {
+    const { proposals, fixes } = service();
+    const fix = (start: number, count: number, text: string): unknown => ({
+      type: 'transcript.fix',
+      mediaId: VID,
+      start,
+      count,
+      before: 'old words',
+      text,
+    });
+    const result = proposals.propose({
+      title: 'Fix names',
+      explanation: '',
+      items: [
+        { command: fix(0, 2, 'Hello Lisbon'), why: 'The city’s name' },
+        { command: fix(7, 2, 'sa palengke'), why: 'Tagalog, misheard as English' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const id = result.ok ? result.value.id : '';
+    expect(proposals.get(id)).toMatchObject({ kind: 'transcript', sequenceId: null });
+    expect(proposals.get(id)?.items[0]).toMatchObject({
+      label: 'Transcript fix',
+      affects: '“old words” → “Hello Lisbon”',
+    });
+    expect(proposals.preview(id).ok).toBe(false);
+    proposals.approveAll(id);
+    expect((await proposals.apply(id)).ok).toBe(true);
+    expect(fixes.map((applied) => applied.start)).toEqual([7, 0]); // later words first
+    // Hand-corrected words, overlapping fixes and mixing kinds are refused.
+    const refuse = (items: { command: unknown; why: string }[]): string => {
+      const outcome = proposals.propose({ title: 'x', explanation: '', items });
+      return outcome.ok ? '' : outcome.error.map((problem) => problem.message).join(' | ');
+    };
+    expect(refuse([{ command: fix(4, 3, 'x'), why: '' }])).toMatch(/by hand/);
+    expect(
+      refuse([
+        { command: fix(0, 3, 'a'), why: '' },
+        { command: fix(2, 2, 'b'), why: '' },
+      ]),
+    ).toMatch(/same words/);
+    expect(
+      refuse([
+        { command: fix(0, 1, 'a'), why: '' },
+        { command: trim(A, -1), why: '' },
+      ]),
+    ).toMatch(/separate proposals/);
   });
 });

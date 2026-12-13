@@ -7,7 +7,13 @@ import { modelSupports, whisperLanguage } from '../../shared/transcription';
 import { BEAT_SAMPLE_RATE } from './beats';
 import { energyEnvelope } from '../../shared/music-sections';
 import type { Rational } from '../../shared/time';
-import { correctWords, TranscriptSchema, transcriptNotes } from '../../shared/transcript';
+import {
+  correctWords,
+  fixProblem,
+  restoreWhisper,
+  TranscriptSchema,
+  transcriptNotes,
+} from '../../shared/transcript';
 import type { Transcript } from '../../shared/transcript';
 import { transcribe } from '../transcription/transcribe-job';
 import { shotNotes } from '../../shared/analysis/search';
@@ -405,8 +411,57 @@ export class MediaService {
     }
   }
 
-  /** Saves a corrected sentence (words `start`…`start + count`), keeping timings sensible. */
-  correctTranscript(mediaId: string, start: number, count: number, text: string): Result<null> {
+  /**
+   * Saves a corrected sentence (words `start`…`start + count`), keeping timings sensible. Claude's
+   * fixes (`by: 'ai'`) can't change words the user corrected by hand, and must match `before`.
+   */
+  correctTranscript(
+    mediaId: string,
+    start: number,
+    count: number,
+    text: string,
+    by: 'hand' | 'ai' = 'hand',
+    before?: string,
+  ): Result<null> {
+    return this.changeTranscript(mediaId, (transcript) => {
+      if (by === 'ai') {
+        const problem = fixProblem(transcript, start, count, before ?? '');
+        if (problem !== null) {
+          return err(appError('VALIDATION', problem));
+        }
+      }
+      const corrected = correctWords(transcript, start, count, text, by);
+      return corrected === null
+        ? err(appError('VALIDATION', 'That part of the transcript has changed — try again'))
+        : ok(corrected);
+    });
+  }
+
+  /** Puts a sentence back to Whisper's own words. */
+  restoreWhisperText(mediaId: string, start: number, count: number): Result<null> {
+    return this.changeTranscript(mediaId, (transcript) => {
+      const restored = restoreWhisper(transcript, start, count);
+      return restored === null
+        ? err(appError('VALIDATION', 'There’s no earlier version of that sentence'))
+        : ok(restored);
+    });
+  }
+
+  /** Whether a Claude fix to these words can be checked and applied right now. */
+  checkTranscriptFix(mediaId: string, start: number, count: number, before: string): Result<null> {
+    const current = this.transcript(mediaId);
+    if (!current.ok) {
+      return current;
+    }
+    const problem = fixProblem(current.value.transcript, start, count, before);
+    return problem === null ? ok(null) : err(appError('VALIDATION', problem));
+  }
+
+  /** Changes a clip's transcript, saves it whole, re-indexes search and bumps its version. */
+  private changeTranscript(
+    mediaId: string,
+    change: (transcript: Transcript) => Result<Transcript>,
+  ): Result<null> {
     const target = this.deps.projects.currentTarget();
     const record = target === null ? undefined : getMediaRecord(target.db, mediaId);
     const row = target === null ? undefined : getDerived(target.db, mediaId, 'transcript');
@@ -420,13 +475,13 @@ export class MediaService {
     ) {
       return current.ok ? err(appError('NOT_FOUND', 'This clip hasn’t been transcribed')) : current;
     }
-    const corrected = correctWords(current.value.transcript, start, count, text);
-    if (corrected === null) {
-      return err(appError('VALIDATION', 'That part of the transcript has changed — try again'));
+    const changed = change(current.value.transcript);
+    if (!changed.ok) {
+      return changed;
     }
     const path = join(target.dir, row.file);
     const partial = partialPath(path);
-    writeFileSync(partial, JSON.stringify(corrected));
+    writeFileSync(partial, JSON.stringify(changed.value));
     renameSync(partial, path);
     const file = row.file;
     transaction(target.db, () => {
@@ -434,7 +489,7 @@ export class MediaService {
         target.db,
         mediaId,
         'transcript',
-        transcriptNotes(corrected, this.viewerRate(record)),
+        transcriptNotes(changed.value, this.viewerRate(record)),
       );
       setDerived(target.db, mediaId, 'transcript', 'ready', file, null); // new version: panels reload
     });

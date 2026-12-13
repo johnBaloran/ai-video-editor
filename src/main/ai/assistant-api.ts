@@ -18,6 +18,7 @@ import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { sequenceDuration } from '../../shared/timeline/invariants';
 import { msToFrame, sentences } from '../../shared/transcript';
+import type { Transcript } from '../../shared/transcript';
 import type { MediaService } from '../media/media-service';
 import type { ProjectService } from '../project/project-service';
 import { getRhythm, getStyleProfile } from '../media/media-repository';
@@ -140,11 +141,17 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
                 kind: CUT_POINT_LABELS[point.kind],
               })),
         transcript: transcript.ok
-          ? sentences(transcript.value.transcript.words).map((sentence) => ({
-              from: msToFrame(sentence.from, rate, 'floor'),
-              to: msToFrame(sentence.to, rate, 'ceil'),
-              text: sentence.text,
-            }))
+          ? {
+              language: item.language,
+              sentences: sentences(transcript.value.transcript.words).map((sentence) => ({
+                from: msToFrame(sentence.from, rate, 'floor'),
+                to: msToFrame(sentence.to, rate, 'ceil'),
+                start: sentence.start,
+                count: sentence.count,
+                text: sentence.text,
+                corrected: correctedBy(transcript.value.transcript, sentence.start, sentence.count),
+              })),
+            }
           : 'not transcribed',
       });
     }
@@ -318,4 +325,18 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
           });
     }
   }
+}
+
+/** Who corrected these words, if anyone ('user' sentences are off limits to Claude). */
+function correctedBy(
+  transcript: Transcript,
+  start: number,
+  count: number,
+): 'user' | 'claude' | null {
+  const words = transcript.words.slice(start, start + count);
+  return words.some((word) => word.edited === 'hand')
+    ? 'user'
+    : words.some((word) => word.edited === 'ai')
+      ? 'claude'
+      : null;
 }

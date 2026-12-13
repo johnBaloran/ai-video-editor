@@ -225,6 +225,18 @@ export const INVOKE_CHANNELS = {
       .readonly(),
     Nothing,
   ),
+  /** Puts a corrected sentence back to Whisper's own words. */
+  'transcript:restore': channel(
+    z
+      .object({
+        mediaId: z.uuid(),
+        start: z.number().int().min(0),
+        count: z.number().int().min(1).max(500),
+      })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
   /** Saves a clip's transcript as text or subtitles where the user chooses (false if cancelled). */
   'transcript:export': channel(
     z

@@ -256,6 +256,42 @@ server.registerTool(
 );
 
 server.registerTool(
+  'propose_transcript_fixes',
+  {
+    description:
+      'Proposes corrections to a clip’s transcript (misheard words, names, Tagalog heard as English in Taglish speech, punctuation) for the user to approve one by one. Use the sentences from get_media_details: start, count and the exact text as before. Sentences marked corrected: "user" are off limits. Keep the speaker’s own words and code-switching — fix mishearing, don’t translate or tidy up their style.',
+    inputSchema: z.object({
+      mediaId: z.uuid(),
+      title: z.string().min(1).max(120),
+      explanation: z.string().max(2000),
+      fixes: z
+        .array(
+          z.object({
+            start: z.number().int().min(0),
+            count: z.number().int().min(1).max(500),
+            before: z.string().max(2000),
+            text: z.string().min(1).max(2000),
+            why: z.string().max(500),
+          }),
+        )
+        .min(1)
+        .max(50),
+    }),
+  },
+  ({ mediaId, title, explanation, fixes }) =>
+    tool('propose', {
+      proposal: {
+        title,
+        explanation,
+        items: fixes.map(({ why, ...fix }) => ({
+          command: { type: 'transcript.fix', mediaId, ...fix },
+          why,
+        })),
+      },
+    }),
+);
+
+server.registerTool(
   'propose_sequence_from_recipe',
   {
     description:

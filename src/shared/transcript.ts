@@ -14,6 +14,8 @@ export const TranscriptWordSchema = z
     /** Milliseconds from the start of the source. */
     from: z.number().int().min(0),
     to: z.number().int().min(0),
+    /** Changed from Whisper's text: by the user by hand, or by an approved Claude fix. */
+    edited: z.enum(['hand', 'ai']).optional(),
   })
   .readonly();
 export type TranscriptWord = z.infer<typeof TranscriptWordSchema>;
@@ -27,6 +29,8 @@ export const TranscriptSchema = z
     setting: TranscriptionLanguageSchema.optional(),
     model: z.string().max(40),
     words: z.array(TranscriptWordSchema).max(200_000).readonly(),
+    /** Whisper's own words, kept for comparison and to go back to (set by the first correction). */
+    original: z.array(TranscriptWordSchema).max(200_000).readonly().optional(),
   })
   .readonly();
 export type Transcript = z.infer<typeof TranscriptSchema>;
@@ -126,6 +130,7 @@ export function correctWords(
   start: number,
   count: number,
   text: string,
+  by: 'hand' | 'ai' = 'hand',
 ): Transcript | null {
   const old = transcript.words.slice(start, start + count);
   const first = old[0];
@@ -142,7 +147,10 @@ export function correctWords(
   }
   let words: TranscriptWord[];
   if (replacements.length === old.length) {
-    words = old.map((word, i) => ({ ...word, text: replacements[i] ?? word.text }));
+    words = old.map((word, i) => {
+      const next = replacements[i] ?? word.text;
+      return next === word.text ? word : { ...word, text: next, edited: by };
+    });
   } else {
     const span = last.to - first.from;
     const letters = replacements.reduce((sum, word) => sum + word.length, 0);
@@ -152,16 +160,91 @@ export function correctWords(
         i === replacements.length - 1
           ? last.to
           : Math.round(at + (span * word.length) / Math.max(1, letters));
-      const timed = { text: word, from: at, to: Math.max(at, to) };
+      const timed: TranscriptWord = { text: word, from: at, to: Math.max(at, to), edited: by };
       at = timed.to;
       return timed;
     });
   }
   return {
     ...transcript,
+    // Whisper's words are kept from the first correction on.
+    original: transcript.original ?? transcript.words,
     words: [
       ...transcript.words.slice(0, start),
       ...words,
+      ...transcript.words.slice(start + count),
+    ],
+  };
+}
+
+/**
+ * Why Claude's fix to these words can't be applied (null when it can): the words must still read
+ * `before`, and none may have been corrected by the user.
+ */
+export function fixProblem(
+  transcript: Transcript,
+  start: number,
+  count: number,
+  before: string,
+): string | null {
+  const words = transcript.words.slice(start, start + count);
+  if (count < 1 || words.length !== count) {
+    return 'Those words aren’t in the transcript';
+  }
+  if (words.map((word) => word.text).join(' ') !== before.replace(/\s+/g, ' ').trim()) {
+    return 'The transcript has changed there since — read it again';
+  }
+  return editedByHand(transcript, start, count)
+    ? 'The user corrected that sentence by hand — leave it'
+    : null;
+}
+
+/** Whether the user corrected any of these words by hand (Claude may not change them). */
+export function editedByHand(transcript: Transcript, start: number, count: number): boolean {
+  return transcript.words.slice(start, start + count).some((word) => word.edited === 'hand');
+}
+
+/** Whisper's words for the time these words cover (null if nothing was corrected yet). */
+function whisperWords(
+  transcript: Transcript,
+  start: number,
+  count: number,
+): TranscriptWord[] | null {
+  const words = transcript.words.slice(start, start + count);
+  const first = words[0];
+  const last = words[words.length - 1];
+  if (transcript.original === undefined || first === undefined || last === undefined) {
+    return null;
+  }
+  return transcript.original.filter((word) => word.from >= first.from && word.to <= last.to);
+}
+
+/** Whisper's text for these words, when it differs from what's there now. */
+export function whisperText(transcript: Transcript, start: number, count: number): string | null {
+  const original = whisperWords(transcript, start, count);
+  const now = transcript.words.slice(start, start + count);
+  if (original === null) {
+    return null;
+  }
+  const text = original.map((word) => word.text).join(' ');
+  return text === now.map((word) => word.text).join(' ') ? null : text;
+}
+
+/** These words put back to Whisper's version (null when there's nothing to go back to). */
+export function restoreWhisper(
+  transcript: Transcript,
+  start: number,
+  count: number,
+): Transcript | null {
+  const original = whisperWords(transcript, start, count);
+  if (original === null || original.length === 0) {
+    return null;
+  }
+  return {
+    ...transcript,
+    words: [
+      ...transcript.words.slice(0, start),
+      ...original,
       ...transcript.words.slice(start + count),
     ],
   };

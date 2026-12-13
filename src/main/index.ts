@@ -168,6 +168,14 @@ void app.whenReady().then(() => {
         ? err(appError('VALIDATION', 'No project is open'))
         : validateEdit(target, command);
     },
+    checkFix: (fix) =>
+      media === null
+        ? err(appError('VALIDATION', 'No project is open'))
+        : media.checkTranscriptFix(fix.mediaId, fix.start, fix.count, fix.before),
+    applyFix: (fix) =>
+      media === null
+        ? err(appError('VALIDATION', 'No project is open'))
+        : media.correctTranscript(fix.mediaId, fix.start, fix.count, fix.text, 'ai', fix.before),
     recipeName: (recipeId) =>
       projects.recipes().find((stored) => stored.id === recipeId)?.recipe.name ?? null,
     onChanged: (list) => {

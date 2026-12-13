@@ -8,13 +8,18 @@
 import type { AiDecision } from '../app-store';
 import { randomUUID } from 'node:crypto';
 
-import { isRecipeCommand, ProposableCommandSchema } from '../../shared/ai/proposal';
+import {
+  isRecipeCommand,
+  isTranscriptFix,
+  ProposableCommandSchema,
+} from '../../shared/ai/proposal';
 import type {
   Proposal,
   ProposalInput,
   ProposalItem,
   ProposableCommand,
   TimelineProposable,
+  TranscriptFix,
 } from '../../shared/ai/proposal';
 import { describeCommand } from '../../shared/commands/edit-command';
 import { appError } from '../../shared/errors';
@@ -31,6 +36,9 @@ export interface ProposalDeps {
   readonly media: () => MediaLookup;
   /** Names for clips, for "which clips it touches". */
   readonly clipName: (sequenceId: string, clipId: string) => string | null;
+  /** Checks and saves a Claude fix to a transcript (never words the user corrected). */
+  readonly checkFix: (fix: TranscriptFix) => Result<null>;
+  readonly applyFix: (fix: TranscriptFix) => Result<null>;
   /** Applies one command as an AI edit with a history label. */
   readonly applyAi: (command: unknown, label: string) => Promise<Result<unknown>>;
   /** Checks a project command (e.g. a recipe change) against the project as it is now. */
@@ -52,6 +60,18 @@ const KEEP = 30;
 
 function notValid(issue: { path: PropertyKey[]; message: string } | undefined): string {
   return `Not a valid edit${issue === undefined ? '' : ` (${issue.path.map(String).join('.')}: ${issue.message})`}`;
+}
+
+function kindOf(command: ProposableCommand): Proposal['kind'] {
+  return isTranscriptFix(command) ? 'transcript' : isRecipeCommand(command) ? 'recipe' : 'timeline';
+}
+
+function isTimelineProposable(command: ProposableCommand): command is TimelineProposable {
+  return kindOf(command) === 'timeline';
+}
+
+function labelOf(command: ProposableCommand): string {
+  return isTranscriptFix(command) ? 'Transcript fix' : describeCommand(command);
 }
 
 function decision(proposal: Proposal, outcome: 'applied' | 'rejected'): AiDecision {
@@ -105,13 +125,15 @@ export class ProposalService {
     if (problems.length > 0) {
       return err(problems);
     }
-    const recipes = commands.filter(isRecipeCommand);
-    if (recipes.length > 0 && recipes.length < commands.length) {
+    if (new Set(commands.map(kindOf)).size > 1) {
       return err([
-        { item: 0, message: 'Keep recipe changes and timeline edits in separate proposals' },
+        {
+          item: 0,
+          message: 'Keep timeline edits, recipe changes and transcript fixes in separate proposals',
+        },
       ]);
     }
-    const kind = recipes.length > 0 ? 'recipe' : 'timeline';
+    const kind = commands[0] === undefined ? 'timeline' : kindOf(commands[0]);
     const sequenceId = kind === 'timeline' ? this.timelineProblems(commands, problems) : null;
     if (kind === 'recipe') {
       commands.forEach((command, index) => {
@@ -120,6 +142,9 @@ export class ProposalService {
           problems.push({ item: index, message: valid.error.message });
         }
       });
+    }
+    if (kind === 'transcript') {
+      this.fixProblems(commands, problems);
     }
     if (problems.length > 0) {
       return err(problems);
@@ -136,7 +161,7 @@ export class ProposalService {
       items: commands.map((command, index) => ({
         id: String(index + 1),
         why: input.items[index]?.why ?? '',
-        label: describeCommand(command),
+        label: labelOf(command),
         affects: this.affects(sequenceId, command),
         command,
         state: 'pending',
@@ -169,8 +194,8 @@ export class ProposalService {
       return err(appError('VALIDATION', notValid(parsed.error.issues[0])));
     }
     const edited = parsed.data;
-    if (isRecipeCommand(edited) !== (proposal.kind === 'recipe')) {
-      return err(appError('VALIDATION', 'A change can’t switch between a recipe and the timeline'));
+    if (kindOf(edited) !== proposal.kind) {
+      return err(appError('VALIDATION', 'A change can’t switch to another kind of change'));
     }
     const items = proposal.items.map((item) =>
       item.id === itemId
@@ -181,6 +206,16 @@ export class ProposalService {
       const valid = this.deps.validate(edited);
       if (!valid.ok) {
         return valid;
+      }
+    } else if (proposal.kind === 'transcript') {
+      const problems: ProposalProblem[] = [];
+      this.fixProblems(
+        items.map((item) => item.command),
+        problems,
+      );
+      const first = problems[0];
+      if (first !== undefined) {
+        return err(appError('VALIDATION', `Change ${String(first.item + 1)}: ${first.message}`));
       }
     } else {
       const problems: ProposalProblem[] = [];
@@ -229,11 +264,11 @@ export class ProposalService {
     if (proposal === undefined) {
       return err(appError('NOT_FOUND', 'That proposal is gone'));
     }
-    if (proposal.kind === 'recipe') {
+    if (proposal.kind !== 'timeline') {
       return err(
         appError(
           'VALIDATION',
-          'Recipe changes don’t change the timeline, so there’s nothing to preview',
+          'Only timeline edits change the timeline, so there’s nothing to preview',
         ),
       );
     }
@@ -249,7 +284,25 @@ export class ProposalService {
     if (!proposal.items.some((item) => item.state === 'approved')) {
       return err(appError('VALIDATION', 'Approve at least one change first'));
     }
-    if (proposal.kind === 'recipe') {
+    if (proposal.kind === 'transcript') {
+      // Last words first, so earlier positions still hold if a fix changes the word count.
+      const fixes = proposal.items
+        .filter((item) => item.state === 'approved')
+        .flatMap((item) =>
+          isTranscriptFix(item.command) ? [{ id: item.id, fix: item.command }] : [],
+        )
+        .sort((a, b) =>
+          a.fix.mediaId === b.fix.mediaId
+            ? b.fix.start - a.fix.start
+            : a.fix.mediaId.localeCompare(b.fix.mediaId),
+        );
+      for (const { id, fix } of fixes) {
+        const applied = this.deps.applyFix(fix);
+        if (!applied.ok) {
+          return err(appError(applied.error.code, `Change ${id}: ${applied.error.message}`));
+        }
+      }
+    } else if (proposal.kind === 'recipe') {
       for (const item of proposal.items) {
         if (item.state !== 'approved') {
           continue;
@@ -309,7 +362,7 @@ export class ProposalService {
     }
     let state = before;
     for (const item of proposal.items) {
-      if (item.state !== 'approved' || isRecipeCommand(item.command)) {
+      if (item.state !== 'approved' || !isTimelineProposable(item.command)) {
         continue;
       }
       const after = applyTimelineCommand(state, item.command, this.deps.media());
@@ -334,9 +387,7 @@ export class ProposalService {
     commands: readonly ProposableCommand[],
     problems: ProposalProblem[],
   ): string | null {
-    const timeline = commands.filter(
-      (command): command is TimelineProposable => !isRecipeCommand(command),
-    );
+    const timeline = commands.filter(isTimelineProposable);
     const sequenceId = timeline[0]?.sequenceId ?? null;
     timeline.forEach((command, index) => {
       if (command.sequenceId !== sequenceId) {
@@ -366,7 +417,34 @@ export class ProposalService {
     return sequenceId;
   }
 
+  /** Transcript fixes: each must still fit (see fixProblem), and two on one clip mustn't overlap. */
+  private fixProblems(commands: readonly ProposableCommand[], problems: ProposalProblem[]): void {
+    const fixes = commands.flatMap((command, index) =>
+      isTranscriptFix(command) ? [{ index, fix: command }] : [],
+    );
+    for (const { index, fix } of fixes) {
+      const valid = this.deps.checkFix(fix);
+      if (!valid.ok) {
+        problems.push({ item: index, message: valid.error.message });
+      }
+      const overlaps = fixes.some(
+        (other) =>
+          other.index < index &&
+          other.fix.mediaId === fix.mediaId &&
+          other.fix.start < fix.start + fix.count &&
+          fix.start < other.fix.start + other.fix.count,
+      );
+      if (overlaps) {
+        problems.push({ item: index, message: 'Two fixes change the same words' });
+      }
+    }
+  }
+
   private affects(sequenceId: string | null, command: ProposableCommand): string {
+    if (isTranscriptFix(command)) {
+      const clip = (text: string): string => (text.length > 70 ? `${text.slice(0, 67)}…` : text);
+      return `“${clip(command.before)}” → “${clip(command.text)}”`;
+    }
     if (command.type === 'sequence.generate') {
       return `new sequence “${command.sequence.name}” (${String(command.clips.length)} clips, ${String(command.markers.length)} slots)`;
     }

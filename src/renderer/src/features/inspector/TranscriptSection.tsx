@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
 import type { MediaItem } from '../../../../shared/model/media';
-import { isFiller, msToFrame, sentences } from '../../../../shared/transcript';
+import { isFiller, msToFrame, sentences, whisperText } from '../../../../shared/transcript';
 import { call, inform, setSettingsOpen, showInSource, useAppState } from '../../state/store';
 import { useTranscript } from './analysis-data';
 
@@ -70,7 +70,7 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
             className={button}
             title={
               derived?.status === 'ready'
-                ? 'Transcribe again (replaces any corrections)'
+                ? 'Transcribe again (replaces any corrections, yours and Claude’s)'
                 : undefined
             }
             onClick={transcribe}
@@ -133,6 +133,20 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
                   <p key={sentence.from} className="group">
                     {transcript.words
                       .slice(sentence.start, sentence.start + sentence.count)
+                      .some((word) => word.edited !== undefined) ? (
+                      <span
+                        className="mr-1 rounded bg-neutral-800 px-1 text-[9px] text-neutral-400"
+                        title={`Corrected — Whisper heard: “${whisperText(transcript, sentence.start, sentence.count) ?? ''}”`}
+                      >
+                        {transcript.words
+                          .slice(sentence.start, sentence.start + sentence.count)
+                          .some((word) => word.edited === 'hand')
+                          ? 'you'
+                          : 'Claude'}
+                      </span>
+                    ) : null}
+                    {transcript.words
+                      .slice(sentence.start, sentence.start + sentence.count)
                       .map((word, index) => (
                         <span key={`${String(word.from)}-${String(index)}`}>
                           {index === 0 ? null : ' '}
@@ -159,6 +173,23 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
                     >
                       ✎
                     </button>
+                    {whisperText(transcript, sentence.start, sentence.count) === null ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Restore Whisper’s version of sentence ${String(sentenceIndex + 1)}`}
+                        title="Go back to what Whisper heard"
+                        className="px-0.5 text-neutral-600 opacity-0 group-hover:opacity-100 hover:text-white focus:opacity-100"
+                        onClick={() => {
+                          void call('transcript:restore', {
+                            mediaId: item.id,
+                            start: sentence.start,
+                            count: sentence.count,
+                          });
+                        }}
+                      >
+                        ↺
+                      </button>
+                    )}
                   </p>
                 ),
               )}

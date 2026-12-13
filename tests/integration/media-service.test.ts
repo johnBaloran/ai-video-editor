@@ -1,3 +1,5 @@
+import { sentences } from '../../src/shared/transcript';
+import type { Transcript } from '../../src/shared/transcript';
 import { z } from 'zod';
 import { TranscriptSchema } from '../../src/shared/transcript';
 import { fakeTranscriber } from '../support/fake-whisper';
@@ -430,6 +432,57 @@ describe('transcription language', () => {
     const file = media.resolveAsset('transcript', sound.id);
     const transcript = TranscriptSchema.parse(JSON.parse(readFileSync(file?.path ?? '', 'utf8')));
     expect(transcript.setting).toBe('taglish');
+  }, 60_000);
+});
+
+describe('transcript fixes', () => {
+  it('Claude’s fixes keep Whisper’s words and never touch sentences the user corrected', async () => {
+    const sound = item('ambience.wav');
+    unwrap(media.transcribe([sound.id]));
+    await settle();
+    const read = (): Transcript => unwrap(media.transcript(sound.id)).transcript;
+    const before = read();
+    const first = sentences(before.words)[0];
+    if (first === undefined) {
+      throw new Error('no speech');
+    }
+    unwrap(
+      media.correctTranscript(sound.id, first.start, first.count, 'Hello and welcome back, kuya.'),
+    );
+    const refused = media.correctTranscript(
+      sound.id,
+      first.start,
+      4,
+      'anything',
+      'ai',
+      read()
+        .words.slice(first.start, first.start + 4)
+        .map((word) => word.text)
+        .join(' '),
+    );
+    expect(refused.ok ? '' : refused.error.message).toMatch(/by hand/);
+    const second = sentences(read().words)[1];
+    if (second === undefined) {
+      throw new Error('one sentence only');
+    }
+    expect(
+      media.correctTranscript(sound.id, second.start, second.count, 'x', 'ai', 'not what it says')
+        .ok,
+    ).toBe(false);
+    unwrap(
+      media.correctTranscript(
+        sound.id,
+        second.start,
+        second.count,
+        'Um, ngayon gagawa tayo ng kape.',
+        'ai',
+        second.text,
+      ),
+    );
+    expect(read().original).toEqual(before.words);
+    expect(read().words.some((word) => word.edited === 'ai')).toBe(true);
+    unwrap(media.restoreWhisperText(sound.id, first.start, first.count + 1));
+    expect(read().words.slice(0, first.count)).toEqual(before.words.slice(0, first.count));
   }, 60_000);
 });
 

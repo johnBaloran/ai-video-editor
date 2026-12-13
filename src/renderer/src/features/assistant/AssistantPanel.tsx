@@ -147,11 +147,13 @@ function ProposalCard({
       {proposal.group === null && proposal.kind === 'timeline' ? null : (
         <p className="text-[10px] tracking-wide text-sky-400 uppercase">
           {[
-            proposal.kind === 'recipe'
-              ? proposal.items.some((item) => item.command.type === 'sequence.generate')
-                ? 'New sequence'
-                : 'Recipe change'
-              : null,
+            proposal.kind === 'transcript'
+              ? 'Transcript fixes'
+              : proposal.kind === 'recipe'
+                ? proposal.items.some((item) => item.command.type === 'sequence.generate')
+                  ? 'New sequence'
+                  : 'Recipe change'
+                : null,
             proposal.group === null ? null : `Option · ${proposal.group}`,
           ]
             .filter((part) => part !== null)
@@ -229,7 +231,7 @@ function ProposalCard({
         >
           Approve all
         </button>
-        {proposal.kind === 'recipe' ? null : (
+        {proposal.kind !== 'timeline' ? null : (
           <button
             type="button"
             className={button}
