@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { WHISPER_MODELS } from '../../../../shared/transcription';
+import { VOCABULARY_MAX, WHISPER_MODELS } from '../../../../shared/transcription';
 import type { TranscriptionStatus } from '../../../../shared/transcription';
 import { call, useAppState } from '../../state/store';
 
@@ -14,6 +14,18 @@ const gigabytes = (bytes: number): string =>
 /** Settings › Transcription: whisper.cpp, which speech model, and getting it onto this Mac. */
 export function TranscriptionSettings(): ReactElement {
   const [status, setStatus] = useState<TranscriptionStatus | null>(null);
+  const [vocabulary, setVocabulary] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void call('transcription:getVocabulary', {}).then((result) => {
+      if (live && result.ok) {
+        setVocabulary(result.value);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const download = useAppState((state) =>
     state.jobs.find(
       (job) => job.kind === 'model' && (job.status === 'running' || job.status === 'queued'),
@@ -140,6 +152,25 @@ export function TranscriptionSettings(): ReactElement {
             </button>
           </div>
         </div>
+      )}
+      {vocabulary === null ? null : (
+        <label className="mt-2 block text-neutral-400">
+          Names, places and slang (helps Whisper spell them, any language)
+          <textarea
+            aria-label="Transcription vocabulary"
+            rows={2}
+            maxLength={VOCABULARY_MAX}
+            placeholder="e.g. Lisbon, Belém, kuya, ate, Jollibee, Osmo"
+            className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 p-1.5 text-xs text-neutral-200"
+            value={vocabulary}
+            onChange={(event) => {
+              setVocabulary(event.target.value);
+            }}
+            onBlur={() => {
+              void call('transcription:setVocabulary', { text: vocabulary });
+            }}
+          />
+        </label>
       )}
     </section>
   );

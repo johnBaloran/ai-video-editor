@@ -1,3 +1,4 @@
+import { LanguagePicker } from './LanguagePicker';
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
@@ -78,6 +79,7 @@ export function TranscriptSection({ item }: { readonly item: MediaItem }): React
           </button>
         ) : null}
       </div>
+      <LanguagePicker items={[item]} />
       {busy ? (
         <p className="text-xs text-neutral-500" role="status">
           Transcribing on this Mac…{' '}

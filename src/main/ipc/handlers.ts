@@ -246,6 +246,12 @@ export function createInvokeHandlers({
       return selected === null ? ok(await transcription.status()) : transcription.adopt(selected);
     },
     'transcription:removeModel': async () => ok(await transcription.remove()),
+    'transcription:getVocabulary': () =>
+      Promise.resolve(ok(appStore.getPreference('whisperVocabulary') ?? '')),
+    'transcription:setVocabulary': (request) => {
+      appStore.setPreference('whisperVocabulary', request.text.trim());
+      return Promise.resolve(ok(null));
+    },
     'footage:notes': (request) => {
       const target = projects.currentTarget();
       return Promise.resolve(

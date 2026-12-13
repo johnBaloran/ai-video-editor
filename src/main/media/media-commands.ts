@@ -30,6 +30,7 @@ import {
   renameCollection,
   setDerived,
   setFavourite,
+  setLanguage,
   setStyleProfile,
   setTags,
 } from './media-repository';
@@ -75,6 +76,30 @@ export const setFavouriteHandler: CommandHandler<'media.setFavourite'> = {
   execute: (db, command) => {
     for (const change of command.changes) {
       setFavourite(db, change.mediaId, change.favourite);
+    }
+  },
+};
+
+export const setLanguageHandler: CommandHandler<'media.setLanguage'> = {
+  validate: (db, command) =>
+    requireMedia(
+      db,
+      command.changes.map((change) => change.mediaId),
+    ),
+  isNoOp: (db, command) =>
+    command.changes.every(
+      (change) => getMediaRecord(db, change.mediaId)?.language === change.language,
+    ),
+  invert: (db, command) => ({
+    type: 'media.setLanguage',
+    changes: command.changes.map((change) => ({
+      mediaId: change.mediaId,
+      language: getMediaRecord(db, change.mediaId)?.language ?? 'auto',
+    })),
+  }),
+  execute: (db, command) => {
+    for (const change of command.changes) {
+      setLanguage(db, change.mediaId, change.language);
     }
   },
 };

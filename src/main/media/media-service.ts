@@ -3,6 +3,7 @@
  * missing-media detection and relinking. Source files are only ever read. Electron-free so it
  * can be tested in plain Node.
  */
+import { modelSupports, whisperLanguage } from '../../shared/transcription';
 import { BEAT_SAMPLE_RATE } from './beats';
 import { energyEnvelope } from '../../shared/music-sections';
 import type { Rational } from '../../shared/time';
@@ -120,6 +121,8 @@ export interface MediaServiceDeps {
   readonly frameMeter: () => FrameMeter;
   /** whisper-cli and the speech model, when both are ready. */
   readonly transcriber: () => Promise<Result<{ whisper: string; model: string; modelId: string }>>;
+  /** Names, places and slang to help Whisper (an app setting). */
+  readonly vocabulary: () => string;
 }
 
 const PROBE_CONCURRENCY = 4;
@@ -340,6 +343,7 @@ export class MediaService {
         recordedAt: probe.value.recordedAt ?? fileStat.birthtime.toISOString(),
         importedAt: new Date().toISOString(),
         favourite: false,
+        language: 'auto',
         role,
       };
       const kinds = automaticKinds(record.info, probe.value.proxyRecommended, role);
@@ -778,12 +782,22 @@ export class MediaService {
         if (!speech.ok) {
           return speech;
         }
+        if (!modelSupports(speech.value.modelId, record.language)) {
+          return err(
+            appError(
+              'UNSUPPORTED',
+              'The English-only speech model can’t transcribe Tagalog — choose large-v3-turbo or small in Settings',
+            ),
+          );
+        }
         const transcript = await transcribe({
           ffmpeg: tools.ffmpeg,
           whisper: speech.value.whisper,
           model: speech.value.model,
           modelId: speech.value.modelId,
           source: record.path,
+          speech: whisperLanguage(record.language, this.deps.vocabulary()),
+          setting: record.language,
           workDir: join(dirname(dirname(output)), 'cache', 'transcribe', record.id),
           signal: context.signal,
           onProgress: options.onProgress,

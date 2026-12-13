@@ -67,6 +67,7 @@ beforeAll(async () => {
     segmentFrames: redIsPerson,
     frameMeter: directFrameMeter,
     transcriber: () => Promise.resolve(fakeTranscriber()),
+    vocabulary: () => '',
   });
   service = media;
   projectDir = join(temp, 'Styles');

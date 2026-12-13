@@ -2,6 +2,7 @@
  * A clip's transcript: every word with its time (milliseconds of source time), grouped into
  * sentences for reading and searching. Filler words are recognised for rough cuts.
  */
+import { TranscriptionLanguageSchema } from './transcription';
 import { z } from 'zod';
 
 import type { FootageNote } from './analysis/search';
@@ -22,6 +23,8 @@ export const TranscriptSchema = z
     version: z.literal(1),
     /** Detected language code (e.g. "en"), when known. */
     language: z.string().max(10).nullable(),
+    /** The clip's language setting when it was transcribed (absent in older transcripts). */
+    setting: TranscriptionLanguageSchema.optional(),
     model: z.string().max(40),
     words: z.array(TranscriptWordSchema).max(200_000).readonly(),
   })

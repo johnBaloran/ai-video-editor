@@ -94,6 +94,7 @@ describe('source ranges from marks', () => {
     importedAt: '2026-12-09T12:00:00.000Z',
     favourite: false,
     role: 'footage',
+    language: 'auto',
     tags: [],
     proxyRecommended: false,
     tempo: null,

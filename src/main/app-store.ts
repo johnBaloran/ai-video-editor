@@ -78,6 +78,8 @@ const PREFERENCE_SCHEMAS = {
   claudeCodeBridge: z.boolean(),
   /** The user's editing preferences, in their words, shared with the assistant. */
   assistantPreferences: z.string().max(2000),
+  /** Names, places and slang passed to Whisper as a hint. */
+  whisperVocabulary: z.string().max(600),
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;

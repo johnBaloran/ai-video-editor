@@ -2,6 +2,7 @@
  * Media library model. MediaInfo is normalised from FFprobe at import; the
  * raw probe output is kept in the database for later phases (colour management, etc.).
  */
+import { TranscriptionLanguageSchema } from '../transcription';
 import { z } from 'zod';
 
 import { RationalSchema } from '../time';
@@ -114,6 +115,8 @@ export const MediaItemSchema = z
     importedAt: z.iso.datetime(),
     favourite: z.boolean(),
     role: MediaRoleSchema,
+    /** The language it's spoken in, for transcription. */
+    language: TranscriptionLanguageSchema,
     tags: z.array(z.string()).readonly(),
     /** Whether the source likely needs a proxy to play in the preview (unsupported codec or VFR). */
     proxyRecommended: z.boolean(),
@@ -150,6 +153,8 @@ export const MediaRecordSchema = z
     importedAt: z.string(),
     favourite: z.boolean(),
     role: MediaRoleSchema,
+    /** Absent in records saved before languages existed. */
+    language: TranscriptionLanguageSchema.default('auto'),
   })
   .readonly();
 export type MediaRecord = z.infer<typeof MediaRecordSchema>;

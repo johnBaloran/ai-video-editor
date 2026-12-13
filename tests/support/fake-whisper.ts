@@ -1,6 +1,7 @@
 /**
  * A stand-in for whisper.cpp's whisper-cli in tests: same arguments, prints progress, and writes
  * the same JSON shape with a fixed transcript (word timings in hundredths, as whisper-cli does).
+ * With FAKE_WHISPER_ARGS set, it also writes the arguments it got to that file.
  */
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,6 +40,7 @@ export function fakeWhisperPath(): string {
       "const { writeFileSync } = require('node:fs');",
       'const args = process.argv.slice(2);',
       "const out = args[args.indexOf('-of') + 1];",
+      'if (process.env.FAKE_WHISPER_ARGS) writeFileSync(process.env.FAKE_WHISPER_ARGS, JSON.stringify(args));',
       "process.stderr.write('whisper_print_progress_callback: progress =  50%\\n');",
       `writeFileSync(out + '.json', JSON.stringify({ result: { language: 'en' }, transcription: ${JSON.stringify(transcription)} }));`,
       "process.stderr.write('whisper_print_progress_callback: progress = 100%\\n');",

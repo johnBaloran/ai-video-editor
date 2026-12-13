@@ -3,6 +3,7 @@
  * basis of the AI tool schema later. Add new variants here — the label table below and the
  * handler table in main/project/edit-engine.ts will then fail to compile until they handle them.
  */
+import { TranscriptionLanguageSchema } from '../transcription';
 import { z } from 'zod';
 
 import {
@@ -36,6 +37,18 @@ export const SetFavouriteCommandSchema = z
     type: z.literal('media.setFavourite'),
     changes: z
       .array(z.object({ mediaId: z.uuid(), favourite: z.boolean() }).readonly())
+      .min(1)
+      .max(MAX_BATCH)
+      .readonly(),
+  })
+  .readonly();
+
+/** What clips are spoken in, for transcription (several at once). */
+export const SetLanguageCommandSchema = z
+  .object({
+    type: z.literal('media.setLanguage'),
+    changes: z
+      .array(z.object({ mediaId: z.uuid(), language: TranscriptionLanguageSchema }).readonly())
       .min(1)
       .max(MAX_BATCH)
       .readonly(),
@@ -156,6 +169,7 @@ export const RestoreMediaCommandSchema = z
 const USER_COMMAND_SCHEMAS = [
   RenameProjectCommandSchema,
   SetFavouriteCommandSchema,
+  SetLanguageCommandSchema,
   SetTagsCommandSchema,
   CreateCollectionCommandSchema,
   DeleteCollectionCommandSchema,
@@ -197,6 +211,7 @@ export type EditCommandOf<T extends EditCommandType> = Extract<EditCommand, { ty
 const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'project.rename': 'Rename Project',
   'media.setFavourite': 'Favourite',
+  'media.setLanguage': 'Transcription Language',
   'media.setTags': 'Edit Tags',
   'collection.create': 'New Collection',
   'collection.delete': 'Delete Collection',

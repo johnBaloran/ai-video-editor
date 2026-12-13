@@ -5,7 +5,7 @@
  */
 import { SequenceTimelineSchema } from './model/timeline';
 import { ProposalSchema } from './ai/proposal';
-import { TranscriptionStatusSchema, WhisperModelIdSchema } from './transcription';
+import { TranscriptionStatusSchema, VOCABULARY_MAX, WhisperModelIdSchema } from './transcription';
 import { NoteSourceSchema, SearchHitSchema, StoredNoteSchema } from './analysis/search';
 import { DESCRIPTION_MAX } from './ai/describe';
 import { AiStatusSchema, ApiKeySchema, BridgeStatusSchema } from './ai/status';
@@ -107,6 +107,15 @@ export const INVOKE_CHANNELS = {
   /** Uses a model file the user downloaded themselves (checked against the published one). */
   'transcription:chooseModelFile': channel(Empty, TranscriptionStatusSchema),
   'transcription:removeModel': channel(Empty, TranscriptionStatusSchema),
+  /** Names, places and slang passed to Whisper as a hint. */
+  'transcription:getVocabulary': channel(Empty, z.string()),
+  'transcription:setVocabulary': channel(
+    z
+      .object({ text: z.string().max(VOCABULARY_MAX) })
+      .strict()
+      .readonly(),
+    Nothing,
+  ),
   /** Describes a clip's analysed shots with Claude (sends a few small stills; user-confirmed). */
   'ai:describeShots': channel(z.object({ mediaId: z.uuid() }).strict().readonly(), Nothing),
   /** Assistant proposals waiting for (or past) the user's decision. */

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { TranscriptSchema } from '../../src/shared/transcript';
 import { fakeTranscriber } from '../support/fake-whisper';
 import { searchNotes } from '../../src/main/search/footage-notes';
@@ -107,6 +108,7 @@ beforeAll(async () => {
     segmentFrames: redIsPerson,
     frameMeter: directFrameMeter,
     transcriber: () => Promise.resolve(fakeTranscriber()),
+    vocabulary: () => '',
   });
   service = media;
   projectDir = join(temp, 'Lisbon');
@@ -389,6 +391,45 @@ describe('transcription', () => {
     expect(searchNotes(db, 'coffee')[0]?.text).toBe('Um, today we make coffee.');
     // Nothing is left in the scratch folder.
     expect(existsSync(join(projectDir, 'cache', 'transcribe', sound.id))).toBe(false);
+  }, 60_000);
+});
+
+describe('transcription language', () => {
+  it('is set per clip (several at once, undoable) and sent to Whisper with the vocabulary', async () => {
+    const sound = item('ambience.wav');
+    const clip = cardClip();
+    unwrap(
+      await projects.applyEdit(
+        {
+          type: 'media.setLanguage',
+          changes: [
+            { mediaId: sound.id, language: 'taglish' },
+            { mediaId: clip.id, language: 'taglish' },
+          ],
+        },
+        'user',
+      ),
+    );
+    expect(item('ambience.wav').language).toBe('taglish');
+    expect(cardClip().language).toBe('taglish');
+    unwrap(await projects.undo());
+    expect(item('ambience.wav').language).toBe('auto');
+    unwrap(await projects.redo());
+
+    const argsFile = join(temp, 'whisper-args.json');
+    process.env['FAKE_WHISPER_ARGS'] = argsFile;
+    try {
+      unwrap(media.transcribe([sound.id]));
+      await settle();
+    } finally {
+      delete process.env['FAKE_WHISPER_ARGS'];
+    }
+    const args = z.array(z.string()).parse(JSON.parse(readFileSync(argsFile, 'utf8')));
+    expect(args[args.indexOf('-l') + 1]).toBe('tl');
+    expect(args[args.indexOf('--prompt') + 1]).toMatch(/Taglish/);
+    const file = media.resolveAsset('transcript', sound.id);
+    const transcript = TranscriptSchema.parse(JSON.parse(readFileSync(file?.path ?? '', 'utf8')));
+    expect(transcript.setting).toBe('taglish');
   }, 60_000);
 });
 

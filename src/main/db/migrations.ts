@@ -431,6 +431,15 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE derived_assets_v24 RENAME TO derived_assets;
     `,
   },
+  {
+    version: 25,
+    name: 'transcription language',
+    sql: `
+      -- What each clip is spoken in, for transcription (Taglish = Tagalog and English mixed).
+      ALTER TABLE media ADD COLUMN language TEXT NOT NULL DEFAULT 'auto'
+        CHECK (language IN ('auto', 'en', 'tl', 'taglish'));
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

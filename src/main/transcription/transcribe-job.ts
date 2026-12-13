@@ -3,6 +3,7 @@
  * whisper-cli transcribes it with word timings. Its JSON output is checked and cleaned:
  * punctuation joins its word, and non-speech tags like "[Music]" are dropped.
  */
+import type { TranscriptionLanguage } from '../../shared/transcription';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,9 +36,24 @@ export function speechArgs(source: string, wav: string): string[] {
   ];
 }
 
-/** Whole words (-ml 1 -sow), full JSON with timings, language detected, progress on stderr. */
-export function whisperArgs(model: string, wav: string, outBase: string): string[] {
-  return ['-m', model, '-f', wav, '-ojf', '-of', outBase, '-ml', '1', '-sow', '-l', 'auto', '-pp'];
+/**
+ * Whole words (-ml 1 -sow), full JSON with timings, progress on stderr; the clip's language (or
+ * auto-detect) and an optional starting hint (Taglish, vocabulary).
+ */
+export function whisperArgs(
+  model: string,
+  wav: string,
+  outBase: string,
+  speech: { readonly language: string; readonly prompt: string | null } = {
+    language: 'auto',
+    prompt: null,
+  },
+): string[] {
+  return [
+    ...['-m', model, '-f', wav, '-ojf', '-of', outBase, '-ml', '1', '-sow'],
+    ...['-l', speech.language, '-pp'],
+    ...(speech.prompt === null ? [] : ['--prompt', speech.prompt]),
+  ];
 }
 
 const WhisperJsonSchema = z.object({
@@ -89,6 +105,10 @@ export async function transcribe(options: {
   readonly model: string;
   readonly modelId: string;
   readonly source: string;
+  /** Whisper's language and hint (see whisperLanguage). */
+  readonly speech: { readonly language: string; readonly prompt: string | null };
+  /** The clip's language setting, recorded with the transcript. */
+  readonly setting: TranscriptionLanguage;
   /** Scratch folder for this job (removed afterwards). */
   readonly workDir: string;
   readonly signal: AbortSignal;
@@ -113,9 +133,13 @@ export async function transcribe(options: {
     }
     options.onProgress(0.05);
     const code = await new Promise<number | null>((resolve) => {
-      const child = spawn(options.whisper, whisperArgs(options.model, wav, outBase), {
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
+      const child = spawn(
+        options.whisper,
+        whisperArgs(options.model, wav, outBase, options.speech),
+        {
+          stdio: ['ignore', 'ignore', 'pipe'],
+        },
+      );
       const abort = (): void => {
         child.kill('SIGKILL');
       };
@@ -157,7 +181,13 @@ export async function transcribe(options: {
       return err(appError('INTERNAL', 'whisper.cpp’s output wasn’t in the expected form'));
     }
     options.onProgress(1);
-    return ok({ version: 1, language: words.language, model: options.modelId, words: words.words });
+    return ok({
+      version: 1,
+      language: words.language,
+      setting: options.setting,
+      model: options.modelId,
+      words: words.words,
+    });
   } finally {
     rmSync(options.workDir, { recursive: true, force: true });
   }

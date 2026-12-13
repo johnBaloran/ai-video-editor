@@ -24,6 +24,7 @@ import {
   renameCollectionHandler,
   restoreMediaHandler,
   setFavouriteHandler,
+  setLanguageHandler,
   setTagsHandler,
 } from '../media/media-commands';
 import {
@@ -74,6 +75,7 @@ function handlersFor(target: EditTarget): HandlerTable {
   return {
     'project.rename': renameProjectHandler,
     'media.setFavourite': setFavouriteHandler,
+    'media.setLanguage': setLanguageHandler,
     'media.setTags': setTagsHandler,
     'collection.create': createCollectionHandler,
     'collection.delete': deleteCollectionHandler,

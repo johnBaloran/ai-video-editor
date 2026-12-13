@@ -206,6 +206,7 @@ void app.whenReady().then(() => {
       process.env['AVE_TEST_MASKS'] === 'red' ? redIsPerson : (batch) => maskBridge.segment(batch),
     frameMeter: workerFrameMeter,
     transcriber: () => transcription.tools(),
+    vocabulary: () => appStore.getPreference('whisperVocabulary') ?? '',
   });
   const mediaService = media;
   const assistantSocket = new AssistantSocket(

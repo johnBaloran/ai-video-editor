@@ -1,3 +1,4 @@
+import { LanguagePicker } from './LanguagePicker';
 import { MusicSections } from './MusicSections';
 import { TranscriptSection } from './TranscriptSection';
 import { ShotsSection } from './ShotsSection';
@@ -254,6 +255,9 @@ function MultipleMedia({
         </p>
         <FavouriteButton items={items} />
       </div>
+      <Section title="Transcription">
+        <LanguagePicker items={items} />
+      </Section>
       <Section title="Tags (added to all)">
         <TagEditor items={items} />
       </Section>

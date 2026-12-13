@@ -32,6 +32,7 @@ function item(overrides: Partial<MediaItem>): MediaItem {
     importedAt: '2026-12-09T10:00:00.000Z',
     favourite: false,
     role: 'footage',
+    language: 'auto',
     tags: [],
     proxyRecommended: false,
     tempo: null,
