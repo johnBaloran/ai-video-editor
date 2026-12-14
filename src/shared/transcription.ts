@@ -55,6 +55,14 @@ export interface WhisperModel {
 /** Published by the whisper.cpp project on Hugging Face (MIT); sizes and SHA-256 from there. */
 export const WHISPER_MODELS: readonly WhisperModel[] = [
   {
+    // The same model stored with 5-bit weights: about a third of the size, nearly the same accuracy.
+    id: 'large-v3-turbo-q5_0',
+    label: 'large-v3-turbo, compressed — great accuracy, many languages, a third of the size',
+    file: 'ggml-large-v3-turbo-q5_0.bin',
+    bytes: 574_041_195,
+    sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
+  },
+  {
     id: 'large-v3-turbo',
     label: 'large-v3-turbo — best accuracy, many languages',
     file: 'ggml-large-v3-turbo.bin',
@@ -76,7 +84,7 @@ export const WHISPER_MODELS: readonly WhisperModel[] = [
     sha256: 'a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002',
   },
 ];
-export const DEFAULT_WHISPER_MODEL = 'large-v3-turbo';
+export const DEFAULT_WHISPER_MODEL = 'large-v3-turbo-q5_0';
 
 export function modelUrl(model: WhisperModel): string {
   return `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${model.file}`;

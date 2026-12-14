@@ -841,7 +841,7 @@ export class MediaService {
           return err(
             appError(
               'UNSUPPORTED',
-              'The English-only speech model can’t transcribe Tagalog — choose large-v3-turbo or small in Settings',
+              'The English-only speech model can’t transcribe Tagalog — choose a large-v3-turbo or small model in Settings',
             ),
           );
         }

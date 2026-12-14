@@ -37,5 +37,6 @@ describe('transcription language', () => {
     expect(modelSupports('base.en', 'tl')).toBe(false);
     expect(modelSupports('base.en', 'en')).toBe(true);
     expect(modelSupports('large-v3-turbo', 'taglish')).toBe(true);
+    expect(modelSupports('large-v3-turbo-q5_0', 'taglish')).toBe(true);
   });
 });
