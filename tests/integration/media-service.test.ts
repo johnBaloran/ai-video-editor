@@ -1,3 +1,4 @@
+import { runJob } from '../../src/main/ai/run-job';
 import { sentences } from '../../src/shared/transcript';
 import type { Transcript } from '../../src/shared/transcript';
 import { z } from 'zod';
@@ -46,6 +47,12 @@ let media: MediaService;
 let projectDir: string;
 const reports: ImportReport[] = [];
 const sourceHashes = new Map<string, string>();
+/** Every file in the footage folder before the tests: nothing may be added, moved or removed. */
+let footageListing: string[] = [];
+
+function listTree(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort();
+}
 
 function sha(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -92,6 +99,7 @@ beforeAll(async () => {
   ]) {
     sourceHashes.set(path, sha(path));
   }
+  footageListing = listTree(join(temp, 'card'));
 
   store = AppStore.open(join(temp, 'app.sqlite'));
   jobs = new JobQueue(() => undefined);
@@ -358,6 +366,7 @@ describe('footage analysis and search', () => {
     // Analysing again replaces the notes instead of adding more.
     unwrap(media.analyseShots([clip.id]));
     await settle();
+    expect(cardClip().derived.shots?.status).toBe('ready'); // the old sheet is replaced
     expect(searchNotes(db, 'steady still')).toHaveLength(hits.length);
   }, 60_000);
 });
@@ -515,11 +524,73 @@ describe('noise reduction', () => {
   }, 60_000);
 });
 
+describe('jobs Claude asks for', () => {
+  it('sets language and transcribes, analyses, adds vocabulary, and saves checked descriptions', async () => {
+    const clip = cardClip();
+    let vocabulary = 'kuya';
+    const notes: string[] = [];
+    const deps = {
+      projects,
+      media,
+      vocabulary: () => vocabulary,
+      setVocabulary: (text: string) => {
+        vocabulary = text;
+      },
+      onNotesChanged: (mediaId: string) => {
+        notes.push(mediaId);
+      },
+    };
+    const sound = item('ambience.wav');
+    unwrap(await runJob(deps, { type: 'transcribe', mediaIds: [sound.id], language: 'en' }));
+    unwrap(await runJob(deps, { type: 'analyseShots', mediaIds: [clip.id] }));
+    await settle();
+    expect(item('ambience.wav').language).toBe('en');
+    expect(item('ambience.wav').derived.transcript?.status).toBe('ready');
+    expect(cardClip().derived.shots?.status).toBe('ready');
+    unwrap(await runJob(deps, { type: 'addVocabulary', words: ['Belém', 'KUYA'] }));
+    expect(vocabulary).toBe('kuya, Belém');
+
+    const outside = await runJob(deps, {
+      type: 'saveDescriptions',
+      mediaId: clip.id,
+      descriptions: [{ from: 0, to: 100_000, text: 'Too long' }],
+    });
+    expect(outside.ok).toBe(false);
+    unwrap(
+      await runJob(deps, {
+        type: 'saveDescriptions',
+        mediaId: clip.id,
+        descriptions: [{ from: 0, to: 10, text: 'Red and white test card on a tripod' }],
+      }),
+    );
+    unwrap(
+      await runJob(deps, {
+        type: 'saveDescriptions',
+        mediaId: clip.id,
+        descriptions: [{ from: 0, to: 10, text: 'A colour test card, held still' }], // same shot: replaced
+      }),
+    );
+    expect(notes).toEqual([clip.id, clip.id]);
+    const db = projects.currentTarget()?.db;
+    if (db === undefined) {
+      throw new Error('no project');
+    }
+    const found = searchNotes(db, 'colour test card');
+    expect(found.some((hit) => hit.text === 'A colour test card, held still')).toBe(true);
+    // The replaced description is gone (shot tags may still say "tripod").
+    expect(searchNotes(db, 'tripod').filter((hit) => hit.source === 'description')).toEqual([]);
+  }, 60_000);
+});
+
 describe('safety', () => {
   it('never modified any source file', () => {
     for (const [path, hash] of sourceHashes) {
       expect(sha(path), path).toBe(hash);
       expect(statSync(path).isFile()).toBe(true);
     }
+  });
+
+  it('never wrote, moved or removed anything in the footage folder', () => {
+    expect(listTree(join(temp, 'card'))).toEqual(footageListing);
   });
 });

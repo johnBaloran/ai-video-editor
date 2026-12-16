@@ -81,6 +81,8 @@ export function contactSheetArgs(
     '4',
     '-f',
     'image2',
+    // Analysing again replaces the old sheet (always a file in the project's cache).
+    '-y',
     output,
   ];
 }
