@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_BROWSER_STATE,
+  dayLabel,
   folders,
+  recordingDay,
+  recordingDays,
   importsAsReference,
   usage,
   nextSelection,
@@ -180,5 +183,21 @@ describe('usage', () => {
     expect(uses.get('a')).toEqual(['Main', 'Reel']);
     expect(uses.get('b')).toEqual(['Main']);
     expect(uses.get('c')).toBeUndefined();
+  });
+});
+
+describe('recording days', () => {
+  it('groups footage by the local day it was recorded, newest first, and filters by it', () => {
+    expect(recordingDay(song)).toBeNull(); // the camera didn't say
+    expect(recordingDays(media)).toEqual([
+      { day: '2026-06-02', count: 1 },
+      { day: '2026-06-01', count: 1 },
+    ]);
+    expect(view({ scope: { kind: 'day', day: '2026-06-01' } })).toEqual(['DJI_0002.MP4']);
+    expect(valueToScope(scopeToValue({ kind: 'day', day: '2026-06-01' }))).toEqual({
+      kind: 'day',
+      day: '2026-06-01',
+    });
+    expect(dayLabel('2026-12-10')).toBe('Thu 10 Dec 2026');
   });
 });

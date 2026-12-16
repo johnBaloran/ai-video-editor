@@ -18,7 +18,9 @@ import { applyEdit, checkMissingMedia, importMedia, removeMedia } from '../../st
 import { setSelection, setViewerMedia, updateBrowser, useAppState } from '../../state/store';
 import { LIST_ROW_HEIGHT, TILE_MIN_WIDTH } from './constants';
 import {
+  dayLabel,
   folders,
+  recordingDays,
   importsAsReference,
   usage,
   nextSelection,
@@ -176,6 +178,15 @@ export function MediaBrowser(): ReactElement {
                 {library.collections.map((collection) => (
                   <option key={collection.id} value={`collection:${collection.id}`}>
                     {collection.name} ({collection.mediaIds.length})
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            {recordingDays(library.media).length > 0 ? (
+              <optgroup label="Recorded on">
+                {recordingDays(library.media).map(({ day, count }) => (
+                  <option key={day} value={`day:${day}`}>
+                    {dayLabel(day)} ({count})
                   </option>
                 ))}
               </optgroup>

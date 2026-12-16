@@ -11,7 +11,9 @@ export type BrowserScope =
   | { readonly kind: 'images' }
   | { readonly kind: 'references' }
   | { readonly kind: 'collection'; readonly collectionId: string }
-  | { readonly kind: 'folder'; readonly folder: string };
+  | { readonly kind: 'folder'; readonly folder: string }
+  /** Recorded on this local day (YYYY-MM-DD). */
+  | { readonly kind: 'day'; readonly day: string };
 
 export const SORT_KEYS = ['recorded', 'name', 'duration', 'imported', 'size'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
@@ -62,7 +64,59 @@ function inScope(
       );
     case 'folder':
       return item.folder === scope.folder;
+    case 'day':
+      return recordingDay(item) === scope.day;
   }
+}
+
+/** The local day a clip was recorded (YYYY-MM-DD), or null when the camera didn't say. */
+export function recordingDay(item: MediaItem): string | null {
+  if (item.recordedAt === null) {
+    return null;
+  }
+  const date = new Date(item.recordedAt);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The days footage was recorded on, newest first, with how many clips each. */
+export function recordingDays(media: readonly MediaItem[]): { day: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const item of media) {
+    const day = item.role === 'reference' ? null : recordingDay(item);
+    if (day !== null) {
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([day, count]) => ({ day, count }))
+    .sort((a, b) => b.day.localeCompare(a.day));
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+/** "Thu 10 Dec 2026" for a YYYY-MM-DD day (the same on every system). */
+export function dayLabel(day: string): string {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  const weekday = WEEKDAYS[new Date(year, month - 1, date).getDay()] ?? '';
+  return `${weekday} ${String(date)} ${MONTHS[month - 1] ?? ''} ${String(year)}`;
 }
 
 /** Whether imports from the browser right now should come in as references. */
@@ -163,6 +217,8 @@ export function scopeToValue(scope: BrowserScope): string {
       return `collection:${scope.collectionId}`;
     case 'folder':
       return `folder:${scope.folder}`;
+    case 'day':
+      return `day:${scope.day}`;
     case 'all':
     case 'favourites':
     case 'missing':
@@ -177,6 +233,9 @@ export function scopeToValue(scope: BrowserScope): string {
 export function valueToScope(value: string): BrowserScope {
   if (value.startsWith('collection:')) {
     return { kind: 'collection', collectionId: value.slice('collection:'.length) };
+  }
+  if (value.startsWith('day:')) {
+    return { kind: 'day', day: value.slice('day:'.length) };
   }
   if (value.startsWith('folder:')) {
     return { kind: 'folder', folder: value.slice('folder:'.length) };
