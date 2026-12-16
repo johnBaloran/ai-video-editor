@@ -3,6 +3,8 @@
  * descriptions, transcripts, timelines, search) and propose edits into the approval queue.
  * Nothing here changes the project.
  */
+import { basename } from 'node:path';
+
 import type { Rhythm } from '../../shared/model/rhythm';
 import { musicSections } from '../../shared/music-sections';
 import { readFileSync } from 'node:fs';
@@ -24,6 +26,7 @@ import type { ProjectService } from '../project/project-service';
 import { getRhythm, getStyleProfile } from '../media/media-repository';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiDecision } from '../app-store';
+import type { Still } from './frames';
 import type { ProposalService } from './proposals';
 
 export interface AssistantApiDeps {
@@ -32,6 +35,12 @@ export interface AssistantApiDeps {
   readonly proposals: ProposalService;
   /** Builds the command that generates a sequence from a recipe (and a song). */
   readonly generate: (recipeId: string, musicMediaId: string | null) => Result<unknown>;
+  /** Still frames from a clip (small JPEGs), for Claude to look at. */
+  readonly stills: (
+    mediaId: string,
+    at: readonly number[] | undefined,
+    count: number | undefined,
+  ) => Promise<Result<Still[]>>;
   /** The user's preferences and what they did with past proposals. */
   readonly style: () => { preferences: string; decisions: readonly AiDecision[] };
 }
@@ -48,7 +57,10 @@ const TIME_UNITS =
 export function assistantHandler(
   deps: AssistantApiDeps,
 ): (request: BridgeRequest) => Promise<Result<unknown>> {
-  return (request) => Promise.resolve(answer(deps, request));
+  return (request) =>
+    request.method === 'frames'
+      ? deps.stills(request.mediaId, request.at, request.count)
+      : Promise.resolve(answer(deps, request));
 }
 
 function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown> {
@@ -93,6 +105,8 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
             item.info.video === null
               ? null
               : `${String(item.info.video.width)}×${String(item.info.video.height)}`,
+          folder: basename(item.folder),
+          recordedAt: item.recordedAt,
           favourite: item.favourite,
           tags: item.tags,
           shotsAnalysed: item.derived.shots?.status === 'ready',
@@ -100,6 +114,8 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
           ...(item.role === 'reference' ? { note: 'A reference: never placed on a timeline' } : {}),
         })),
       );
+    case 'frames':
+      return err(appError('INTERNAL', 'Frames are answered separately')); // see assistantHandler
     case 'mediaDetails': {
       const item = library.media.find((candidate) => candidate.id === request.mediaId);
       if (item === undefined) {
@@ -123,6 +139,8 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
       return ok({
         id: item.id,
         fileName: item.fileName,
+        folder: basename(item.folder),
+        recordedAt: item.recordedAt,
         frameRate: rate,
         lengthFrames: msToFrame(item.info.durationUs / 1000, rate, 'floor'),
         shots:

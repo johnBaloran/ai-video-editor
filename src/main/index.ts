@@ -7,6 +7,7 @@ import { ExportService } from './export/export-service';
 import { AiService } from './ai/ai-service';
 import { assistantHandler } from './ai/assistant-api';
 import { AssistantSocket, bridgeCommand } from './ai/assistant-socket';
+import { grabStills } from './ai/frames';
 import { ProposalService } from './ai/proposals';
 import { getMediaRecord } from './media/media-repository';
 import { mediaLookupFor } from './timeline/timeline-handlers';
@@ -255,6 +256,24 @@ void app.whenReady().then(async () => {
       proposals,
       generate: (recipeId, musicMediaId) =>
         generateCommand(projects, mediaService, recipeId, musicMediaId),
+      stills: async (mediaId, at, count) => {
+        const target = projects.currentTarget();
+        const record = target === null ? undefined : getMediaRecord(target.db, mediaId);
+        if (record === undefined) {
+          return err(appError('NOT_FOUND', 'No media with that id'));
+        }
+        const tools = await ffmpeg.tools();
+        if (!tools.ok) {
+          return tools;
+        }
+        return grabStills({
+          ffmpeg: tools.value.ffmpeg,
+          record,
+          at,
+          count,
+          signal: AbortSignal.timeout(60_000),
+        });
+      },
       style: () => ({
         preferences: appStore.getPreference('assistantPreferences') ?? '',
         decisions: appStore.decisions(),

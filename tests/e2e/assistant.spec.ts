@@ -124,6 +124,7 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     const tools = JSON.stringify(await client.request('tools/list'));
     for (const name of [
       'get_project',
+      'get_frames',
       'get_timeline',
       'propose_edits',
       'get_proposal',
@@ -141,6 +142,23 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     ).text;
     expect(timelineText).toContain('DJI_0001.MP4');
     const clipId = /"id": "([0-9a-f-]{36})",\s*"trackId"/.exec(timelineText)?.[1] ?? '';
+
+    // Claude can look at the footage: small JPEGs, labelled with their frames.
+    const media = toolText(
+      await client.request('tools/call', { name: 'list_media', arguments: {} }),
+    );
+    expect(media.text).toContain('"folder": "card"');
+    const mediaId =
+      /"id": "([0-9a-f-]{36})",\s*"fileName": "DJI_0001.MP4"/.exec(media.text)?.[1] ?? '';
+    const framesReply = await client.request('tools/call', {
+      name: 'get_frames',
+      arguments: { mediaId, count: 3 },
+    });
+    const blocks = JSON.stringify(framesReply);
+    expect(blocks.match(/"type":"image"/g)).toHaveLength(3);
+    expect(blocks).toContain('"mimeType":"image/jpeg"');
+    expect(blocks).toContain('"data":"/9j/'); // JPEG data
+    expect(blocks).toMatch(/Frame \d+ \(00:00:/);
 
     // An invalid proposal comes back with reasons and isn't queued.
     const bad = toolText(

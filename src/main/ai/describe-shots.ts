@@ -34,7 +34,7 @@ export function keyFrameArgs(path: string, seconds: number, video: VideoInfo): s
   ];
 }
 
-function grabJpeg(
+export function grabJpeg(
   ffmpeg: string,
   args: readonly string[],
   signal: AbortSignal,

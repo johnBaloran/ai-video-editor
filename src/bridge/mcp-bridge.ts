@@ -12,7 +12,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
-import { BridgeResponseSchema } from '../shared/ai/bridge-protocol';
+import { BridgeResponseSchema, MAX_FRAMES } from '../shared/ai/bridge-protocol';
 
 const argument = (name: string): string | undefined => {
   const at = process.argv.indexOf(name);
@@ -143,7 +143,7 @@ server.registerTool(
   'list_media',
   {
     description:
-      'The footage and sound in the project: ids, names, lengths, tags, favourites, and whether shots are analysed or speech transcribed. References are for comparison only and never go on a timeline.',
+      'The footage and sound in the project: ids, names, folders (often the shooting day), recording times, lengths, tags, favourites, and whether shots are analysed or speech transcribed. References are for comparison only and never go on a timeline.',
     inputSchema: z.object({}),
   },
   () => tool('media'),
@@ -153,10 +153,44 @@ server.registerTool(
   'get_media_details',
   {
     description:
-      'One clip in depth: its shots (frame ranges, plain tags like "Pans right" or "Shaky", descriptions), suggested cut points, and its transcript with frame times.',
+      'One clip in depth: its folder (often the shooting day, e.g. 2026-12-10) and recording time, its shots (frame ranges, plain tags like "Pans right" or "Shaky", descriptions), suggested cut points, and its transcript with frame times.',
     inputSchema: z.object({ mediaId: z.uuid() }),
   },
   ({ mediaId }) => tool('mediaDetails', { mediaId }),
+);
+
+const StillsSchema = z.array(
+  z.object({ frame: z.number().int(), timecode: z.string(), jpeg: z.base64() }),
+);
+
+server.registerTool(
+  'get_frames',
+  {
+    description:
+      'Look at a clip: still frames as small images (long side 512 px), at given frames of the media’s own rate (e.g. shot key frames from get_media_details) or `count` spread evenly. Up to 12 per call. Use it to see what footage shows before describing, choosing or cutting it.',
+    inputSchema: z.object({
+      mediaId: z.uuid(),
+      at: z.array(z.number().int().min(0)).min(1).max(MAX_FRAMES).optional(),
+      count: z.number().int().min(1).max(MAX_FRAMES).optional(),
+    }),
+  },
+  async ({ mediaId, at, count }) => {
+    const reply = await ask('frames', {
+      mediaId,
+      ...(at === undefined ? {} : { at }),
+      ...(count === undefined ? {} : { count }),
+    });
+    const stills = reply.ok ? StillsSchema.safeParse(reply.value) : null;
+    if (stills?.success !== true) {
+      return { ...text(reply.message ?? 'The app sent frames it couldn’t read'), isError: true };
+    }
+    return {
+      content: stills.data.flatMap((still) => [
+        { type: 'text' as const, text: `Frame ${String(still.frame)} (${still.timecode})` },
+        { type: 'image' as const, data: still.jpeg, mimeType: 'image/jpeg' },
+      ]),
+    };
+  },
 );
 
 server.registerTool(

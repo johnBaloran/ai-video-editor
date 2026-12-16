@@ -7,12 +7,25 @@ import { z } from 'zod';
 import { ProposalInputSchema } from './proposal';
 
 const Token = z.string().length(64);
+/** Frames Claude can look at in one request (small JPEGs, long side 512). */
+export const MAX_FRAMES = 12;
 const Id = z.number().int().min(0);
 
 export const BridgeRequestSchema = z.discriminatedUnion('method', [
   z.object({ id: Id, token: Token, method: z.literal('project') }).strict(),
   z.object({ id: Id, token: Token, method: z.literal('media') }).strict(),
   z.object({ id: Id, token: Token, method: z.literal('mediaDetails'), mediaId: z.uuid() }).strict(),
+  /** Still frames from a clip: at given frames (the media's own rate), or `count` spread evenly. */
+  z
+    .object({
+      id: Id,
+      token: Token,
+      method: z.literal('frames'),
+      mediaId: z.uuid(),
+      at: z.array(z.number().int().min(0)).min(1).max(MAX_FRAMES).optional(),
+      count: z.number().int().min(1).max(MAX_FRAMES).optional(),
+    })
+    .strict(),
   z.object({ id: Id, token: Token, method: z.literal('timeline'), sequenceId: z.uuid() }).strict(),
   z
     .object({ id: Id, token: Token, method: z.literal('search'), query: z.string().max(200) })
