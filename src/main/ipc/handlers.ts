@@ -1,3 +1,4 @@
+import type { JobRequestService } from '../ai/job-requests';
 import { generateCommand } from '../recipes/generate';
 import type { Result } from '../../shared/result';
 import type { BridgeStatus } from '../../shared/ai/status';
@@ -49,6 +50,7 @@ interface Deps {
   readonly ai: AiService;
   readonly transcription: TranscriptionService;
   readonly proposals: ProposalService;
+  readonly jobRequests: JobRequestService;
   readonly bridge: {
     readonly status: () => BridgeStatus;
     readonly set: (enabled: boolean) => Promise<Result<BridgeStatus>>;
@@ -137,6 +139,7 @@ export function createInvokeHandlers({
   ai,
   transcription,
   proposals,
+  jobRequests,
   bridge,
 }: Deps): InvokeHandlers {
   return {
@@ -214,6 +217,14 @@ export function createInvokeHandlers({
     'ai:removeKey': async () => ok(await apiKeys.remove()),
     'ai:describeShots': (request) => ai.describeShots(request.mediaId),
     'assistant:list': () => Promise.resolve(ok(proposals.list())),
+    'assistant:jobs': () => Promise.resolve(ok(jobRequests.list())),
+    'assistant:decideJob': (request) => jobRequests.decide(request.id, request.allow),
+    'assistant:getJobMode': () =>
+      Promise.resolve(ok(appStore.getPreference('assistantJobs') ?? 'ask')),
+    'assistant:setJobMode': (request) => {
+      appStore.setPreference('assistantJobs', request.mode);
+      return Promise.resolve(ok(null));
+    },
     'assistant:bridgeStatus': () => Promise.resolve(ok(bridge.status())),
     'assistant:getPreferences': () =>
       Promise.resolve(ok(appStore.getPreference('assistantPreferences') ?? '')),

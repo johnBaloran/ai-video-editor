@@ -125,6 +125,9 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     for (const name of [
       'get_project',
       'get_frames',
+      'save_shot_descriptions',
+      'transcribe',
+      'get_request',
       'get_timeline',
       'propose_edits',
       'get_proposal',
@@ -159,6 +162,52 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     expect(blocks).toContain('"mimeType":"image/jpeg"');
     expect(blocks).toContain('"data":"/9j/'); // JPEG data
     expect(blocks).toMatch(/Frame \d+ \(00:00:/);
+
+    // Claude describes what it saw: it waits for the user's OK, then it's searchable.
+    const saving = client.request('tools/call', {
+      name: 'save_shot_descriptions',
+      arguments: {
+        mediaId,
+        descriptions: [{ from: 0, to: 30, text: 'Colour test pattern with a moving bar' }],
+        why: 'So you can search for it',
+      },
+    });
+    const card = page.getByRole('article', { name: /^Request: Save 1 description/ });
+    await expect(card).toContainText('DJI_0001.MP4');
+    await card.getByRole('button', { name: 'Allow' }).click();
+    const saved = toolText(await saving);
+    expect(saved.text).toContain('"status": "allowed"');
+    await page.getByLabel('Search media').fill('moving bar');
+    await expect(
+      page.getByRole('region', { name: 'Moments in your footage' }).getByRole('button'),
+    ).toHaveCount(1);
+    await page.getByLabel('Search media').fill('');
+
+    // Denied: nothing runs, and Claude is told.
+    const analysing = client.request('tools/call', {
+      name: 'analyse_shots',
+      arguments: { mediaIds: [mediaId], why: 'To find cut points' },
+    });
+    await page
+      .getByRole('article', { name: /^Request: Analyse the shots/ })
+      .getByRole('button', { name: 'Deny' })
+      .click();
+    expect(toolText(await analysing).text).toContain('"status": "denied"');
+    await expect(page.getByRole('region', { name: 'Requests' })).toContainText(
+      'Denied · Analyse the shots in 1 clip on this Mac',
+    );
+
+    // "Run straight away": no card, done at once.
+    await sendMenuAction(app, 'app.settings');
+    await settings.getByLabel('When Claude asks to run a job').selectOption('run');
+    await settings.getByRole('button', { name: 'Done' }).click();
+    const vocabulary = toolText(
+      await client.request('tools/call', {
+        name: 'update_vocabulary',
+        arguments: { words: ['kuya', 'Belém'], why: 'Names in the vlog' },
+      }),
+    );
+    expect(vocabulary.text).toContain('kuya, Belém');
 
     // An invalid proposal comes back with reasons and isn't queued.
     const bad = toolText(

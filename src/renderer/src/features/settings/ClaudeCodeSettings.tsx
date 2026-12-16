@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
+import { JOB_MODES } from '../../../../shared/ai/job-request';
+import type { JobMode } from '../../../../shared/ai/job-request';
 import type { BridgeStatus } from '../../../../shared/ai/status';
 import { call, inform } from '../../state/store';
 
@@ -12,12 +14,18 @@ export function ClaudeCodeSettings(): ReactElement | null {
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [preferences, setPreferences] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [jobMode, setJobMode] = useState<JobMode | null>(null);
   useEffect(() => window.api.on('assistant:bridgeChanged', setStatus), []);
   useEffect(() => {
     let live = true;
     void call('assistant:bridgeStatus', {}).then((result) => {
       if (live && result.ok) {
         setStatus(result.value);
+      }
+    });
+    void call('assistant:getJobMode', {}).then((result) => {
+      if (live && result.ok) {
+        setJobMode(result.value);
       }
     });
     void call('assistant:getPreferences', {}).then((result) => {
@@ -67,6 +75,26 @@ export function ClaudeCodeSettings(): ReactElement | null {
             ? 'Allowed, but the connection is closed — Claude Code can’t reach the app. Untick and tick the box to reopen it.'
             : 'Off. Claude Code can’t see or change anything.'}
       </p>
+      {jobMode === null ? null : (
+        <label className="mt-1.5 flex items-center gap-2 text-neutral-400">
+          When Claude asks to transcribe, analyse or describe clips
+          <select
+            aria-label="When Claude asks to run a job"
+            className="rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-200"
+            value={jobMode}
+            onChange={(event) => {
+              const mode = JOB_MODES.find((candidate) => candidate === event.target.value);
+              if (mode !== undefined) {
+                setJobMode(mode);
+                void call('assistant:setJobMode', { mode });
+              }
+            }}
+          >
+            <option value="ask">Ask me first</option>
+            <option value="run">Run straight away</option>
+          </select>
+        </label>
+      )}
       {problem === null ? null : (
         <p role="alert" className="mt-0.5 text-amber-400">
           {problem}

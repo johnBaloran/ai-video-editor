@@ -333,7 +333,7 @@ describe('assistant proposals', () => {
     });
     expect(result.ok).toBe(true);
     const id = result.ok ? result.value.id : '';
-    expect(proposals.get(id)).toMatchObject({ kind: 'recipe', sequenceId: null });
+    expect(proposals.get(id)).toMatchObject({ kind: 'project', sequenceId: null });
     expect(proposals.get(id)?.items[0]?.affects).toBe(
       'recipe “Beach reel” → “Beach reel, slower start”',
     );
@@ -409,5 +409,43 @@ describe('assistant proposals', () => {
         { command: trim(A, -1), why: '' },
       ]),
     ).toMatch(/separate proposals/);
+  });
+
+  it('proposes sequences and their settings as project changes, applied one by one', async () => {
+    const { proposals, applied } = service();
+    const result = proposals.propose({
+      title: 'Vertical reel',
+      explanation: 'A 9:16 sequence at the footage’s rate',
+      items: [
+        {
+          command: {
+            type: 'sequence.create',
+            sequenceId: uuid(30),
+            name: 'Lisbon reel',
+            frameRate: { num: 30000, den: 1001 },
+            width: 1080,
+            height: 1920,
+            trackIds: [uuid(31), uuid(32), uuid(33), uuid(34)],
+          },
+          why: 'Instagram is vertical',
+        },
+        {
+          command: { type: 'sequence.update', sequenceId: SEQ, width: 1080, height: 1920 },
+          why: 'Make the existing one vertical too',
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const id = result.ok ? result.value.id : '';
+    expect(proposals.get(id)?.kind).toBe('project');
+    expect(proposals.get(id)?.items.map((item) => item.affects)).toEqual([
+      'new sequence “Lisbon reel” (1080×1920, 29.97 fps)',
+      'sequence “Reel”: 1080×1920',
+    ]);
+    proposals.approveAll(id);
+    expect((await proposals.apply(id)).ok).toBe(true);
+    expect(JSON.stringify(applied.map((entry) => entry.command))).toMatch(
+      /sequence\.create.*sequence\.update/,
+    );
   });
 });

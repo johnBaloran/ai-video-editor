@@ -2,6 +2,7 @@
  * App-wide state in userData/app.sqlite: recent projects, preferences, recipe templates and
  * grade presets.
  */
+import { JobModeSchema } from '../shared/ai/job-request';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -80,6 +81,8 @@ const PREFERENCE_SCHEMAS = {
   assistantPreferences: z.string().max(2000),
   /** Names, places and slang passed to Whisper as a hint. */
   whisperVocabulary: z.string().max(600),
+  /** Jobs Claude Code asks for: ask the user first (default), or run straight away. */
+  assistantJobs: JobModeSchema,
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;

@@ -19,20 +19,24 @@ import { appError } from '../../shared/errors';
 import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 import { sequenceDuration } from '../../shared/timeline/invariants';
+import { FRAME_RATES } from '../../shared/time';
 import { msToFrame, sentences } from '../../shared/transcript';
 import type { Transcript } from '../../shared/transcript';
+import type { PendingJob } from '../../shared/ai/job-request';
 import type { MediaService } from '../media/media-service';
 import type { ProjectService } from '../project/project-service';
 import { getRhythm, getStyleProfile } from '../media/media-repository';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiDecision } from '../app-store';
 import type { Still } from './frames';
+import type { JobRequestService } from './job-requests';
 import type { ProposalService } from './proposals';
 
 export interface AssistantApiDeps {
   readonly projects: ProjectService;
   readonly media: MediaService;
   readonly proposals: ProposalService;
+  readonly jobs: JobRequestService;
   /** Builds the command that generates a sequence from a recipe (and a song). */
   readonly generate: (recipeId: string, musicMediaId: string | null) => Result<unknown>;
   /** Still frames from a clip (small JPEGs), for Claude to look at. */
@@ -60,7 +64,9 @@ export function assistantHandler(
   return (request) =>
     request.method === 'frames'
       ? deps.stills(request.mediaId, request.at, request.count)
-      : Promise.resolve(answer(deps, request));
+      : request.method === 'job'
+        ? askJob(deps, request.request, request.why)
+        : Promise.resolve(answer(deps, request));
 }
 
 function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown> {
@@ -115,7 +121,14 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
         })),
       );
     case 'frames':
-      return err(appError('INTERNAL', 'Frames are answered separately')); // see assistantHandler
+    case 'job':
+      return err(appError('INTERNAL', 'Answered separately')); // see assistantHandler
+    case 'jobStatus': {
+      const job = deps.jobs.get(request.requestId);
+      return job === undefined
+        ? err(appError('NOT_FOUND', 'No request with that id'))
+        : ok(jobReply(job));
+    }
     case 'mediaDetails': {
       const item = library.media.find((candidate) => candidate.id === request.mediaId);
       if (item === undefined) {
@@ -151,6 +164,11 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
             tags: shotTags(shot),
             description: descriptions.find((note) => note.from === shot.from)?.text ?? null,
           })) ?? 'not analysed yet (the user can click Analyse shots)',
+        descriptions: descriptions.map((note) => ({
+          from: note.from,
+          to: note.to,
+          text: note.text,
+        })),
         cutPoints:
           analysis === null
             ? []
@@ -290,6 +308,9 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
       return ok({
         timeUnits: TIME_UNITS,
         note: 'Every proposed command must match this schema; new ids (newIds) must be fresh UUIDs.',
+        sequences:
+          'sequence.create makes a blank sequence (fresh sequenceId and 4 trackIds: V1, V2, A1, A2); sequence.update changes name or size, and frame rate only while empty. Vertical reels: 1080×1920 (9:16). Match the footage’s frame rate (list_media) — DJI/Osmo footage is usually 29.97, i.e. {num: 30000, den: 1001}, not 30.',
+        frameRates: FRAME_RATES,
         schema: z.toJSONSchema(ProposableCommandSchema, { unrepresentable: 'any' }),
       });
     case 'propose': {
@@ -357,4 +378,29 @@ function correctedBy(
     : words.some((word) => word.edited === 'ai')
       ? 'claude'
       : null;
+}
+
+async function askJob(
+  deps: AssistantApiDeps,
+  request: Record<string, unknown>,
+  why: string,
+): Promise<Result<unknown>> {
+  if (deps.projects.currentTarget() === null) {
+    return err(appError('NOT_FOUND', 'No project is open in the app'));
+  }
+  const job = await deps.jobs.ask(request, why);
+  return job.ok ? ok(jobReply(job.value)) : job;
+}
+
+/** What Claude is told about a request. */
+function jobReply(job: PendingJob): Record<string, unknown> {
+  const next: Record<PendingJob['status'], string> = {
+    waiting:
+      'Waiting for the user to allow it in the app’s Assistant panel. Check later with get_request.',
+    allowed: job.outcome ?? 'Done.',
+    denied: 'The user said no — don’t ask again for the same thing unless they say so.',
+    expired: 'Nobody answered in time.',
+    failed: `It didn’t work: ${job.outcome ?? 'unknown reason'}`,
+  };
+  return { requestId: job.id, status: job.status, summary: job.summary, result: next[job.status] };
 }

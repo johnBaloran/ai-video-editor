@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
+import type { PendingJob } from '../../../../shared/ai/job-request';
 import type { Proposal, ProposalItem } from '../../../../shared/ai/proposal';
 import { call, inform, setAssistantPreview, setSettingsOpen, useAppState } from '../../state/store';
 import { ChangeEditor } from './ChangeEditor';
+import { JobRequestCard } from './JobRequestCard';
 
 const button =
   'rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-40';
+
+const JOB_STATUS: Readonly<Record<PendingJob['status'], string>> = {
+  waiting: 'Waiting',
+  allowed: 'Allowed',
+  denied: 'Denied',
+  expired: 'Not answered',
+  failed: 'Failed',
+};
 
 const STATE_TEXT: Readonly<Record<ProposalItem['state'], string>> = {
   pending: 'Waiting',
@@ -21,6 +31,7 @@ const STATE_TEXT: Readonly<Record<ProposalItem['state'], string>> = {
  */
 export function AssistantPanel(): ReactElement {
   const [proposals, setProposals] = useState<readonly Proposal[]>([]);
+  const [jobs, setJobs] = useState<readonly PendingJob[]>([]);
   const [bridge, setBridge] = useState<{ enabled: boolean; listening: boolean } | null>(null);
   const preview = useAppState((state) => state.assistantPreview);
   const settingsOpen = useAppState((state) => state.settingsOpen);
@@ -32,6 +43,14 @@ export function AssistantPanel(): ReactElement {
       }
     });
     return window.api.on('assistant:changed', setProposals);
+  }, []);
+  useEffect(() => {
+    void call('assistant:jobs', {}).then((result) => {
+      if (result.ok) {
+        setJobs(result.value);
+      }
+    });
+    return window.api.on('assistant:jobsChanged', setJobs);
   }, []);
   useEffect(() => {
     if (settingsOpen) {
@@ -51,6 +70,8 @@ export function AssistantPanel(): ReactElement {
   }, [settingsOpen]);
 
   const pending = proposals.filter((proposal) => proposal.status === 'pending');
+  const asking = jobs.filter((job) => job.status === 'waiting');
+  const asked = jobs.filter((job) => job.status !== 'waiting');
   const past = proposals.filter((proposal) => proposal.status !== 'pending');
 
   return (
@@ -72,7 +93,10 @@ export function AssistantPanel(): ReactElement {
           </button>
         </div>
       ) : null}
-      {pending.length === 0 ? (
+      {asking.map((job) => (
+        <JobRequestCard key={job.id} job={job} />
+      ))}
+      {pending.length === 0 && asking.length === 0 ? (
         <div className="text-neutral-500">
           {bridge?.listening === true ? (
             <p>
@@ -122,6 +146,21 @@ export function AssistantPanel(): ReactElement {
           />
         ))
       )}
+      {asked.length > 0 ? (
+        <section aria-label="Requests" className="mt-3 text-neutral-500">
+          <h3 className="mb-1 text-[10px] font-semibold tracking-wide uppercase">Requests</h3>
+          <ul className="space-y-0.5">
+            {asked.map((job) => (
+              <li key={job.id}>
+                {JOB_STATUS[job.status]} · {job.summary}
+                {job.status === 'failed' && job.outcome !== null ? (
+                  <span className="text-amber-500"> — {job.outcome}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {past.length > 0 ? (
         <section aria-label="AI history" className="mt-3 text-neutral-500">
           <h3 className="mb-1 text-[10px] font-semibold tracking-wide uppercase">History</h3>
@@ -168,10 +207,16 @@ function ProposalCard({
           {[
             proposal.kind === 'transcript'
               ? 'Transcript fixes'
-              : proposal.kind === 'recipe'
-                ? proposal.items.some((item) => item.command.type === 'sequence.generate')
+              : proposal.kind === 'project'
+                ? proposal.items.some(
+                    (item) =>
+                      item.command.type === 'sequence.generate' ||
+                      item.command.type === 'sequence.create',
+                  )
                   ? 'New sequence'
-                  : 'Recipe change'
+                  : proposal.items.some((item) => item.command.type === 'sequence.update')
+                    ? 'Sequence settings'
+                    : 'Recipe change'
                 : null,
             proposal.group === null ? null : `Option · ${proposal.group}`,
           ]

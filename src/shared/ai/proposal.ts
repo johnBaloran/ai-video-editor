@@ -7,7 +7,9 @@ import { z } from 'zod';
 
 import { CreateRecipeCommandSchema, UpdateRecipeCommandSchema } from '../commands/edit-command';
 import {
+  CreateSequenceCommandSchema,
   GenerateSequenceCommandSchema,
+  UpdateSequenceCommandSchema,
   USER_TIMELINE_COMMAND_SCHEMAS,
 } from '../commands/timeline-commands';
 
@@ -36,25 +38,39 @@ export const ProposableCommandSchema = z.discriminatedUnion('type', [
   CreateRecipeCommandSchema,
   UpdateRecipeCommandSchema,
   GenerateSequenceCommandSchema,
+  CreateSequenceCommandSchema,
+  UpdateSequenceCommandSchema,
   TranscriptFixCommandSchema,
 ]);
 export type ProposableCommand = z.infer<typeof ProposableCommandSchema>;
-/** Project-level changes (applied one by one): recipes, and a sequence generated from one. */
-export type RecipeCommand = Extract<
+/**
+ * Project-level changes (applied one by one, checked by the edit engine): recipes, new sequences
+ * (blank or generated from a recipe) and sequence settings (size, frame rate, name).
+ */
+export type ProjectCommand = Extract<
   ProposableCommand,
-  { type: 'recipe.create' | 'recipe.update' | 'sequence.generate' }
+  {
+    type:
+      | 'recipe.create'
+      | 'recipe.update'
+      | 'sequence.generate'
+      | 'sequence.create'
+      | 'sequence.update';
+  }
 >;
-export type TimelineProposable = Exclude<ProposableCommand, RecipeCommand | TranscriptFix>;
+export type TimelineProposable = Exclude<ProposableCommand, ProjectCommand | TranscriptFix>;
 
 export function isTranscriptFix(command: ProposableCommand): command is TranscriptFix {
   return command.type === 'transcript.fix';
 }
 
-export function isRecipeCommand(command: ProposableCommand): command is RecipeCommand {
+export function isProjectCommand(command: ProposableCommand): command is ProjectCommand {
   return (
     command.type === 'recipe.create' ||
     command.type === 'recipe.update' ||
-    command.type === 'sequence.generate'
+    command.type === 'sequence.generate' ||
+    command.type === 'sequence.create' ||
+    command.type === 'sequence.update'
   );
 }
 
@@ -103,7 +119,7 @@ export const ProposalSchema = z
     explanation: z.string(),
     group: z.string().nullable(),
     /** Timeline edits to one sequence, or recipe changes (applied one by one). */
-    kind: z.enum(['timeline', 'recipe', 'transcript']),
+    kind: z.enum(['timeline', 'project', 'transcript']),
     /** The sequence a timeline proposal edits (null for recipe changes). */
     sequenceId: z.uuid().nullable(),
     createdAt: z.string(),

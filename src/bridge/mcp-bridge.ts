@@ -12,6 +12,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
+import { TRANSCRIPTION_LANGUAGES } from '../shared/transcription';
 import { BridgeResponseSchema, MAX_FRAMES } from '../shared/ai/bridge-protocol';
 
 const argument = (name: string): string | undefined => {
@@ -347,6 +348,95 @@ server.registerTool(
     }),
   },
   (request) => tool('proposeSequence', request),
+);
+
+const ASKS =
+  'The app asks the user to allow it first (unless they chose to let these run straight away); the call waits up to 90 s for their answer, then returns a requestId to check with get_request.';
+const Language = z
+  .enum(TRANSCRIPTION_LANGUAGES)
+  .describe('auto, en (English), tl (Tagalog) or taglish (Tagalog and English mixed)');
+const Why = z.string().max(500).describe('Why, in a sentence the user will see');
+
+server.registerTool(
+  'transcribe',
+  {
+    description: `Transcribes clips’ speech on the user’s Mac (whisper.cpp; no upload, no cost), optionally setting what they’re spoken in first. Replaces earlier transcripts of those clips, including corrections. ${ASKS}`,
+    inputSchema: z.object({
+      mediaIds: z.array(z.uuid()).min(1).max(50),
+      language: Language.optional(),
+      why: Why,
+    }),
+  },
+  ({ mediaIds, language, why }) =>
+    tool('job', {
+      request: { type: 'transcribe', mediaIds, ...(language === undefined ? {} : { language }) },
+      why,
+    }),
+);
+
+server.registerTool(
+  'analyse_shots',
+  {
+    description: `Analyses clips on the user’s Mac: shots, key frames, movement, blur, shake, suggested cut points (no upload, no cost). ${ASKS}`,
+    inputSchema: z.object({ mediaIds: z.array(z.uuid()).min(1).max(50), why: Why }),
+  },
+  ({ mediaIds, why }) => tool('job', { request: { type: 'analyseShots', mediaIds }, why }),
+);
+
+server.registerTool(
+  'set_transcription_language',
+  {
+    description: `Sets what clips are spoken in, for their next transcription (the user can undo it). ${ASKS}`,
+    inputSchema: z.object({
+      mediaIds: z.array(z.uuid()).min(1).max(50),
+      language: Language,
+      why: Why,
+    }),
+  },
+  ({ mediaIds, language, why }) =>
+    tool('job', { request: { type: 'setLanguage', mediaIds, language }, why }),
+);
+
+server.registerTool(
+  'update_vocabulary',
+  {
+    description: `Adds names, places or slang to the transcription vocabulary, so Whisper spells them right next time (e.g. after fixing the same misheard name twice). ${ASKS}`,
+    inputSchema: z.object({ words: z.array(z.string().min(1).max(60)).min(1).max(50), why: Why }),
+  },
+  ({ words, why }) => tool('job', { request: { type: 'addVocabulary', words }, why }),
+);
+
+server.registerTool(
+  'save_shot_descriptions',
+  {
+    description: `Saves short descriptions of what a clip shows, after looking with get_frames — e.g. one per shot from get_media_details (same from/to replaces an earlier description). They become searchable in the app and in search_footage: describe once, search forever. Plain, specific and short: what’s in frame, the action, the light. ${ASKS}`,
+    inputSchema: z.object({
+      mediaId: z.uuid(),
+      descriptions: z
+        .array(
+          z.object({
+            from: z.number().int().min(0).describe('First frame (the media’s own rate)'),
+            to: z.number().int().min(0),
+            text: z.string().min(1).max(500),
+          }),
+        )
+        .min(1)
+        .max(200),
+      why: Why,
+    }),
+  },
+  ({ mediaId, descriptions, why }) =>
+    tool('job', { request: { type: 'saveDescriptions', mediaId, descriptions }, why }),
+);
+
+server.registerTool(
+  'get_request',
+  {
+    description:
+      'Whether the user allowed a request (transcribe, analyse_shots, set_transcription_language, update_vocabulary, save_shot_descriptions) and what happened.',
+    inputSchema: z.object({ requestId: z.uuid() }),
+  },
+  ({ requestId }) => tool('jobStatus', { requestId }),
 );
 
 server.registerTool(

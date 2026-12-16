@@ -8,6 +8,8 @@ import { AiService } from './ai/ai-service';
 import { assistantHandler } from './ai/assistant-api';
 import { AssistantSocket, bridgeCommand } from './ai/assistant-socket';
 import { grabStills } from './ai/frames';
+import { JobRequestService } from './ai/job-requests';
+import { runJob } from './ai/run-job';
 import { ProposalService } from './ai/proposals';
 import { getMediaRecord } from './media/media-repository';
 import { mediaLookupFor } from './timeline/timeline-handlers';
@@ -248,12 +250,42 @@ void app.whenReady().then(async () => {
     vocabulary: () => appStore.getPreference('whisperVocabulary') ?? '',
   });
   const mediaService = media;
+  const jobRequests = new JobRequestService({
+    mode: () => appStore.getPreference('assistantJobs') ?? 'ask',
+    names: (mediaIds) => {
+      const library = mediaService.library().media;
+      const names = mediaIds.map((id) => library.find((item) => item.id === id)?.fileName);
+      const missing = names.findIndex((name) => name === undefined);
+      return missing === -1
+        ? ok(names.filter((name) => name !== undefined))
+        : err(appError('NOT_FOUND', `No media with id ${mediaIds[missing] ?? ''} in the project`));
+    },
+    run: (request) =>
+      runJob(
+        {
+          projects,
+          media: mediaService,
+          vocabulary: () => appStore.getPreference('whisperVocabulary') ?? '',
+          setVocabulary: (text) => {
+            appStore.setPreference('whisperVocabulary', text);
+          },
+          onNotesChanged: (mediaId) => {
+            broadcast('footage:notesChanged', { mediaId });
+          },
+        },
+        request,
+      ),
+    onChanged: (list) => {
+      broadcast('assistant:jobsChanged', list);
+    },
+  });
   const assistantSocket = new AssistantSocket(
     join(app.getPath('userData'), 'assistant'),
     assistantHandler({
       projects,
       media: mediaService,
       proposals,
+      jobs: jobRequests,
       generate: (recipeId, musicMediaId) =>
         generateCommand(projects, mediaService, recipeId, musicMediaId),
       stills: async (mediaId, at, count) => {
@@ -326,6 +358,7 @@ void app.whenReady().then(async () => {
       apiKeys,
       transcription,
       proposals,
+      jobRequests,
       bridge: {
         status: bridgeStatus,
         set: async (enabled) => {

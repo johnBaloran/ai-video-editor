@@ -40,6 +40,17 @@ export const BridgeRequestSchema = z.discriminatedUnion('method', [
     .object({ id: Id, token: Token, method: z.literal('propose'), proposal: ProposalInputSchema })
     .strict(),
   z.object({ id: Id, token: Token, method: z.literal('proposal'), proposalId: z.uuid() }).strict(),
+  /** A job Claude asks for (checked by the app against JobRequestSchema). */
+  z
+    .object({
+      id: Id,
+      token: Token,
+      method: z.literal('job'),
+      request: z.record(z.string(), z.unknown()),
+      why: z.string().max(500),
+    })
+    .strict(),
+  z.object({ id: Id, token: Token, method: z.literal('jobStatus'), requestId: z.uuid() }).strict(),
   z
     .object({
       id: Id,

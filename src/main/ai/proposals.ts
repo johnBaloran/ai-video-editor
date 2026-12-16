@@ -9,7 +9,7 @@ import type { AiDecision } from '../app-store';
 import { randomUUID } from 'node:crypto';
 
 import {
-  isRecipeCommand,
+  isProjectCommand,
   isTranscriptFix,
   ProposableCommandSchema,
 } from '../../shared/ai/proposal';
@@ -62,8 +62,16 @@ function notValid(issue: { path: PropertyKey[]; message: string } | undefined): 
   return `Not a valid edit${issue === undefined ? '' : ` (${issue.path.map(String).join('.')}: ${issue.message})`}`;
 }
 
+function fps(rate: { readonly num: number; readonly den: number }): string {
+  return `${String(Number((rate.num / rate.den).toFixed(3)))} fps`;
+}
+
 function kindOf(command: ProposableCommand): Proposal['kind'] {
-  return isTranscriptFix(command) ? 'transcript' : isRecipeCommand(command) ? 'recipe' : 'timeline';
+  return isTranscriptFix(command)
+    ? 'transcript'
+    : isProjectCommand(command)
+      ? 'project'
+      : 'timeline';
 }
 
 function isTimelineProposable(command: ProposableCommand): command is TimelineProposable {
@@ -129,13 +137,14 @@ export class ProposalService {
       return err([
         {
           item: 0,
-          message: 'Keep timeline edits, recipe changes and transcript fixes in separate proposals',
+          message:
+            'Keep timeline edits, project changes (recipes, sequences) and transcript fixes in separate proposals',
         },
       ]);
     }
     const kind = commands[0] === undefined ? 'timeline' : kindOf(commands[0]);
     const sequenceId = kind === 'timeline' ? this.timelineProblems(commands, problems) : null;
-    if (kind === 'recipe') {
+    if (kind === 'project') {
       commands.forEach((command, index) => {
         const valid = this.deps.validate(command);
         if (!valid.ok) {
@@ -202,7 +211,7 @@ export class ProposalService {
         ? { ...item, command: edited, affects: this.affects(proposal.sequenceId, edited) }
         : item,
     );
-    if (proposal.kind === 'recipe') {
+    if (proposal.kind === 'project') {
       const valid = this.deps.validate(edited);
       if (!valid.ok) {
         return valid;
@@ -302,7 +311,7 @@ export class ProposalService {
           return err(appError(applied.error.code, `Change ${id}: ${applied.error.message}`));
         }
       }
-    } else if (proposal.kind === 'recipe') {
+    } else if (proposal.kind === 'project') {
       for (const item of proposal.items) {
         if (item.state !== 'approved') {
           continue;
@@ -448,7 +457,21 @@ export class ProposalService {
     if (command.type === 'sequence.generate') {
       return `new sequence “${command.sequence.name}” (${String(command.clips.length)} clips, ${String(command.markers.length)} slots)`;
     }
-    if (isRecipeCommand(command)) {
+    if (command.type === 'sequence.create') {
+      return `new sequence “${command.name}” (${String(command.width)}×${String(command.height)}, ${fps(command.frameRate)})`;
+    }
+    if (command.type === 'sequence.update') {
+      const current = this.deps.sequence(command.sequenceId)?.sequence;
+      const changes = [
+        command.name === undefined ? null : `name “${command.name}”`,
+        command.width === undefined || command.height === undefined
+          ? null
+          : `${String(command.width)}×${String(command.height)}`,
+        command.frameRate === undefined ? null : fps(command.frameRate),
+      ].filter((part) => part !== null);
+      return `sequence “${current?.name ?? 'unknown'}”: ${changes.join(', ')}`;
+    }
+    if (isProjectCommand(command)) {
       const before =
         command.type === 'recipe.update' ? this.deps.recipeName(command.recipeId) : null;
       return before === null || before === command.recipe.name

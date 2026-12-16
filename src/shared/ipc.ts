@@ -3,6 +3,7 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
+import { JobModeSchema, PendingJobSchema } from './ai/job-request';
 import { SequenceTimelineSchema } from './model/timeline';
 import { ProposalSchema } from './ai/proposal';
 import { TranscriptionStatusSchema, VOCABULARY_MAX, WhisperModelIdSchema } from './transcription';
@@ -156,6 +157,14 @@ export const INVOKE_CHANNELS = {
     Nothing,
   ),
   'assistant:reject': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
+  /** Jobs Claude Code asked for, waiting or decided. */
+  'assistant:jobs': channel(Empty, z.array(PendingJobSchema).readonly()),
+  'assistant:decideJob': channel(
+    z.object({ id: z.uuid(), allow: z.boolean() }).strict().readonly(),
+    PendingJobSchema,
+  ),
+  'assistant:getJobMode': channel(Empty, JobModeSchema),
+  'assistant:setJobMode': channel(z.object({ mode: JobModeSchema }).strict().readonly(), Nothing),
   /** Applies a proposal's approved items as one undoable edit. */
   'assistant:apply': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),
   /** The sequence with a proposal's approved items applied (shown, not saved). */
@@ -411,6 +420,7 @@ export const EVENT_CHANNELS = {
   'assistant:changed': z.array(ProposalSchema).readonly(),
   /** The Claude Code connection opened, closed or was switched on or off. */
   'assistant:bridgeChanged': BridgeStatusSchema,
+  'assistant:jobsChanged': z.array(PendingJobSchema).readonly(),
   /** A batch of frames for the renderer's person-mask worker (RGBA, width × height). */
   'masks:process': z
     .object({

@@ -31,6 +31,23 @@ const NoteRow = z.object({
   text: z.string(),
 });
 
+/**
+ * Adds descriptions to a clip, replacing any that start at the same frame (one per shot) and
+ * keeping the rest. Call inside a transaction.
+ */
+export function saveDescriptions(db: Db, mediaId: string, notes: readonly FootageNote[]): void {
+  const remove = db.prepare(
+    "DELETE FROM footage_notes WHERE media_id = ? AND source = 'description' AND from_frame = ?",
+  );
+  const insert = db.prepare(
+    "INSERT INTO footage_notes (media_id, source, from_frame, to_frame, text) VALUES (?, 'description', ?, ?, ?)",
+  );
+  for (const note of notes) {
+    remove.run(mediaId, note.from);
+    insert.run(mediaId, note.from, Math.max(note.from, note.to), note.text);
+  }
+}
+
 /** A clip's notes from one source, in time order. */
 export function listNotes(db: Db, mediaId: string, source: NoteSource): StoredNote[] {
   return db
