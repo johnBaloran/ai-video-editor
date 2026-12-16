@@ -286,6 +286,7 @@ void app.whenReady().then(async () => {
       media: mediaService,
       proposals,
       jobs: jobRequests,
+      autoApply: () => appStore.getPreference('assistantApply') === 'auto',
       generate: (recipeId, musicMediaId) =>
         generateCommand(projects, mediaService, recipeId, musicMediaId),
       stills: async (mediaId, at, count) => {

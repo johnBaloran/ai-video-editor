@@ -37,6 +37,8 @@ export interface AssistantApiDeps {
   readonly media: MediaService;
   readonly proposals: ProposalService;
   readonly jobs: JobRequestService;
+  /** The user lets Claude's proposals apply as soon as they're valid (off by default). */
+  readonly autoApply: () => boolean;
   /** Builds the command that generates a sequence from a recipe (and a song). */
   readonly generate: (recipeId: string, musicMediaId: string | null) => Result<unknown>;
   /** Still frames from a clip (small JPEGs), for Claude to look at. */
@@ -66,7 +68,9 @@ export function assistantHandler(
       ? deps.stills(request.mediaId, request.at, request.count)
       : request.method === 'job'
         ? askJob(deps, request.request, request.why)
-        : Promise.resolve(answer(deps, request));
+        : request.method === 'propose' || request.method === 'proposeSequence'
+          ? applyIfAllowed(deps, answer(deps, request))
+          : Promise.resolve(answer(deps, request));
 }
 
 function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown> {
@@ -403,4 +407,37 @@ function jobReply(job: PendingJob): Record<string, unknown> {
     failed: `It didn’t work: ${job.outcome ?? 'unknown reason'}`,
   };
   return { requestId: job.id, status: job.status, summary: job.summary, result: next[job.status] };
+}
+
+const Queued = z.object({ proposalId: z.uuid() });
+
+/**
+ * With "Apply straight away" on, a valid proposal is approved and applied at once (a timeline
+ * proposal as one undo step). Alternatives (option groups) still wait: the user picks one.
+ */
+async function applyIfAllowed(
+  deps: AssistantApiDeps,
+  queued: Result<unknown>,
+): Promise<Result<unknown>> {
+  const parsed = queued.ok ? Queued.safeParse(queued.value) : null;
+  const proposal =
+    parsed?.success === true ? deps.proposals.get(parsed.data.proposalId) : undefined;
+  if (!deps.autoApply() || proposal?.group !== null) {
+    return queued;
+  }
+  const approved = deps.proposals.approveAll(proposal.id);
+  const applied = approved.ok ? await deps.proposals.apply(proposal.id) : approved;
+  if (!applied.ok) {
+    return ok({
+      proposalId: proposal.id,
+      status: `Couldn’t apply it straight away (${applied.error.message}) — it’s waiting in the Assistant panel instead.`,
+    });
+  }
+  return ok({
+    proposalId: proposal.id,
+    status:
+      proposal.kind === 'timeline'
+        ? 'Applied (the user set “Apply straight away”). One ⌘Z undoes all of it.'
+        : 'Applied (the user set “Apply straight away”); each change can be undone with ⌘Z.',
+  });
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { JOB_MODES } from '../../../../shared/ai/job-request';
-import type { JobMode } from '../../../../shared/ai/job-request';
+import { APPLY_MODES, JOB_MODES } from '../../../../shared/ai/job-request';
+import type { ApplyMode, JobMode } from '../../../../shared/ai/job-request';
 import type { BridgeStatus } from '../../../../shared/ai/status';
 import { call, inform } from '../../state/store';
 
@@ -15,12 +15,18 @@ export function ClaudeCodeSettings(): ReactElement | null {
   const [preferences, setPreferences] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [jobMode, setJobMode] = useState<JobMode | null>(null);
+  const [applyMode, setApplyMode] = useState<ApplyMode | null>(null);
   useEffect(() => window.api.on('assistant:bridgeChanged', setStatus), []);
   useEffect(() => {
     let live = true;
     void call('assistant:bridgeStatus', {}).then((result) => {
       if (live && result.ok) {
         setStatus(result.value);
+      }
+    });
+    void call('assistant:getApplyMode', {}).then((result) => {
+      if (live && result.ok) {
+        setApplyMode(result.value);
       }
     });
     void call('assistant:getJobMode', {}).then((result) => {
@@ -75,6 +81,32 @@ export function ClaudeCodeSettings(): ReactElement | null {
             ? 'Allowed, but the connection is closed — Claude Code can’t reach the app. Untick and tick the box to reopen it.'
             : 'Off. Claude Code can’t see or change anything.'}
       </p>
+      {applyMode === null ? null : (
+        <label className="mt-1.5 flex items-center gap-2 text-neutral-400">
+          Claude’s edits
+          <select
+            aria-label="Claude’s edits"
+            className="rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-200"
+            value={applyMode}
+            onChange={(event) => {
+              const mode = APPLY_MODES.find((candidate) => candidate === event.target.value);
+              if (mode !== undefined) {
+                setApplyMode(mode);
+                void call('assistant:setApplyMode', { mode });
+              }
+            }}
+          >
+            <option value="review">Wait for my approval</option>
+            <option value="auto">Apply straight away (undo with ⌘Z)</option>
+          </select>
+        </label>
+      )}
+      {applyMode === 'auto' ? (
+        <p className="mt-0.5 text-neutral-500">
+          Valid edits apply as soon as Claude proposes them — a timeline change is one ⌘Z.
+          Alternatives still wait for you to choose.
+        </p>
+      ) : null}
       {jobMode === null ? null : (
         <label className="mt-1.5 flex items-center gap-2 text-neutral-400">
           When Claude asks to transcribe, analyse or describe clips

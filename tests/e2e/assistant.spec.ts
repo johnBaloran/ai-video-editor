@@ -209,6 +209,51 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
     );
     expect(vocabulary.text).toContain('kuya, Belém');
 
+    // "Apply straight away" (opt-in): a valid edit applies at once, as one undo step.
+    const clipLength = async (): Promise<number> => {
+      const text = toolText(
+        await client.request('tools/call', { name: 'get_timeline', arguments: { sequenceId } }),
+      ).text;
+      return Number(new RegExp(`"id": "${clipId}"[\\s\\S]*?"duration": (\\d+)`).exec(text)?.[1]);
+    };
+    const before = await clipLength();
+    await sendMenuAction(app, 'app.settings');
+    await settings.getByLabel('Claude’s edits').selectOption('auto');
+    await expect(settings).toContainText('a timeline change is one ⌘Z');
+    await settings.getByRole('button', { name: 'Done' }).click();
+    const straight = toolText(
+      await client.request('tools/call', {
+        name: 'propose_edits',
+        arguments: {
+          title: 'Trim it now',
+          explanation: '',
+          items: [
+            {
+              command: {
+                type: 'timeline.trim',
+                sequenceId,
+                clipId,
+                edge: 'end',
+                delta: -5,
+                ripple: false,
+              },
+              why: '',
+            },
+          ],
+        },
+      }),
+    );
+    expect(straight.text).toContain('One ⌘Z undoes all of it');
+    expect(await clipLength()).toBe(before - 5);
+    await expect(page.getByRole('region', { name: 'AI history' })).toContainText(
+      'Applied · Trim it now',
+    );
+    await sendMenuAction(app, 'edit.undo');
+    await expect.poll(clipLength).toBe(before);
+    await sendMenuAction(app, 'app.settings');
+    await settings.getByLabel('Claude’s edits').selectOption('review'); // back to approving
+    await settings.getByRole('button', { name: 'Done' }).click();
+
     // An invalid proposal comes back with reasons and isn't queued.
     const bad = toolText(
       await client.request('tools/call', {

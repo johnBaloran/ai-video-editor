@@ -2,7 +2,7 @@
  * App-wide state in userData/app.sqlite: recent projects, preferences, recipe templates and
  * grade presets.
  */
-import { JobModeSchema } from '../shared/ai/job-request';
+import { ApplyModeSchema, JobModeSchema } from '../shared/ai/job-request';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,6 +83,8 @@ const PREFERENCE_SCHEMAS = {
   whisperVocabulary: z.string().max(600),
   /** Jobs Claude Code asks for: ask the user first (default), or run straight away. */
   assistantJobs: JobModeSchema,
+  /** Claude's proposals: wait for approval (default), or apply as soon as they're valid. */
+  assistantApply: ApplyModeSchema,
 } as const;
 type PreferenceKey = keyof typeof PREFERENCE_SCHEMAS;
 type PreferenceValue<K extends PreferenceKey> = z.output<(typeof PREFERENCE_SCHEMAS)[K]>;

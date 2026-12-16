@@ -219,6 +219,12 @@ export function createInvokeHandlers({
     'assistant:list': () => Promise.resolve(ok(proposals.list())),
     'assistant:jobs': () => Promise.resolve(ok(jobRequests.list())),
     'assistant:decideJob': (request) => jobRequests.decide(request.id, request.allow),
+    'assistant:getApplyMode': () =>
+      Promise.resolve(ok(appStore.getPreference('assistantApply') ?? 'review')),
+    'assistant:setApplyMode': (request) => {
+      appStore.setPreference('assistantApply', request.mode);
+      return Promise.resolve(ok(null));
+    },
     'assistant:getJobMode': () =>
       Promise.resolve(ok(appStore.getPreference('assistantJobs') ?? 'ask')),
     'assistant:setJobMode': (request) => {

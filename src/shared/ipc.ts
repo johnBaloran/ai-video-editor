@@ -3,7 +3,7 @@
  * validates requests and preload validates responses against these schemas, and `window.api`
  * types are derived from them.
  */
-import { JobModeSchema, PendingJobSchema } from './ai/job-request';
+import { ApplyModeSchema, JobModeSchema, PendingJobSchema } from './ai/job-request';
 import { SequenceTimelineSchema } from './model/timeline';
 import { ProposalSchema } from './ai/proposal';
 import { TranscriptionStatusSchema, VOCABULARY_MAX, WhisperModelIdSchema } from './transcription';
@@ -164,6 +164,12 @@ export const INVOKE_CHANNELS = {
     PendingJobSchema,
   ),
   'assistant:getJobMode': channel(Empty, JobModeSchema),
+  /** Claude's proposals: wait for approval, or apply as soon as they're valid. */
+  'assistant:getApplyMode': channel(Empty, ApplyModeSchema),
+  'assistant:setApplyMode': channel(
+    z.object({ mode: ApplyModeSchema }).strict().readonly(),
+    Nothing,
+  ),
   'assistant:setJobMode': channel(z.object({ mode: JobModeSchema }).strict().readonly(), Nothing),
   /** Applies a proposal's approved items as one undoable edit. */
   'assistant:apply': channel(z.object({ proposalId: z.uuid() }).strict().readonly(), Nothing),

@@ -52,6 +52,11 @@ export const JobRequestSchema = z.discriminatedUnion('type', [
 ]);
 export type JobRequest = z.infer<typeof JobRequestSchema>;
 
+/** Claude's proposals: wait for the user's approval, or apply as soon as they're valid. */
+export const APPLY_MODES = ['review', 'auto'] as const;
+export const ApplyModeSchema = z.enum(APPLY_MODES);
+export type ApplyMode = z.infer<typeof ApplyModeSchema>;
+
 export const JOB_MODES = ['ask', 'run'] as const;
 export const JobModeSchema = z.enum(JOB_MODES);
 export type JobMode = z.infer<typeof JobModeSchema>;
