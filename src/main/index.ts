@@ -10,6 +10,7 @@ import { AssistantSocket, bridgeCommand } from './ai/assistant-socket';
 import { grabStills } from './ai/frames';
 import { JobRequestService } from './ai/job-requests';
 import { runJob } from './ai/run-job';
+import { openDemo } from './dev/demo';
 import { ProposalService } from './ai/proposals';
 import { getMediaRecord } from './media/media-repository';
 import { mediaLookupFor } from './timeline/timeline-handlers';
@@ -20,6 +21,7 @@ import { fakeClaudeClient, httpClaudeClient } from './ai/claude-client';
 import { workerFrameMeter } from './media/frame-meter-worker';
 import { MaskBridge } from './media/mask-bridge';
 import { redIsPerson } from './media/red-key-masks';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { app, BrowserWindow, safeStorage } from 'electron';
@@ -55,6 +57,7 @@ const maskBridge = new MaskBridge((request) => {
 // Lets end-to-end tests run against an isolated userData folder. Must be set before 'ready'.
 const userDataOverride = process.env['AVE_USER_DATA_DIR'];
 if (userDataOverride !== undefined && userDataOverride !== '') {
+  mkdirSync(userDataOverride, { recursive: true });
   app.setPath('userData', userDataOverride);
 }
 
@@ -407,6 +410,20 @@ void app.whenReady().then(async () => {
   });
 
   createMainWindow();
+
+  // `npm run dev:demo`: open (or make) a project from generated media.
+  const demoDir = process.env['AVE_DEMO_DIR'];
+  if (demoDir !== undefined && demoDir !== '') {
+    void openDemo({
+      dir: demoDir,
+      ffmpeg: async () => {
+        const tools = await ffmpeg.tools();
+        return tools.ok ? tools.value.ffmpeg : null;
+      },
+      projects,
+      media: mediaService,
+    });
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

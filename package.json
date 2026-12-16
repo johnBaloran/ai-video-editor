@@ -11,6 +11,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
+    "dev:demo": "AVE_DEMO_DIR=\"$PWD/.demo\" AVE_USER_DATA_DIR=\"$PWD/.demo/app-data\" electron-vite dev",
     "build:app": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc -b",
