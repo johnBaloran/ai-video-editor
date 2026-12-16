@@ -431,6 +431,12 @@ export function connectMirror(): () => void {
     window.api.on('project:changed', (project) => {
       setProject(project);
     }),
+    window.api.on('project:moved', ({ folder }) => {
+      pushNotice(
+        'error',
+        `The project folder “${folder}” was moved or renamed while it was open, so it was closed. Open it again from its new place (File › Open Project…).`,
+      );
+    }),
     window.api.on('library:changed', setLibrary),
     window.api.on('timeline:changed', setTimeline),
     window.api.on('recipes:changed', setRecipes),

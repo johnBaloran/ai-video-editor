@@ -411,6 +411,8 @@ export type MenuAction = z.infer<typeof MenuActionSchema>;
 /** Main → renderer pushes. */
 export const EVENT_CHANNELS = {
   'project:changed': SnapshotOrNull,
+  /** The open project's folder was moved or renamed outside the app, so it was closed. */
+  'project:moved': z.object({ folder: z.string() }).readonly(),
   'library:changed': LibrarySnapshotSchema,
   'timeline:changed': TimelineSnapshotSchema,
   'recipes:changed': z.array(StoredRecipeSchema).readonly(),

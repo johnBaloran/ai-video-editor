@@ -3,8 +3,8 @@
  * can be tested in plain Node; dialogs live in the IPC layer.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { backup } from 'node:sqlite';
 
 import type { EditOrigin } from '../../shared/commands/edit-command';
@@ -97,8 +97,33 @@ export class ProjectService {
    * The open project, but only if it is still `expectedDir` — background jobs use this so they
    * never write into a project that was closed or switched while they ran.
    */
+  /**
+   * The open project, if it's still the one in `expectedDir` and its folder is still there — work
+   * started earlier never writes into a folder that has since been moved, renamed or closed.
+   */
   targetFor(expectedDir: string): EditTarget | null {
-    return this.current !== null && this.current.dir === expectedDir ? this.current : null;
+    return this.current !== null && this.current.dir === expectedDir && isProjectDir(expectedDir)
+      ? this.current
+      : null;
+  }
+
+  /**
+   * Closes the project if its folder was moved or renamed outside the app (it would otherwise
+   * keep writing to the old path). Returns the closed project's name.
+   */
+  closeIfMoved(): Promise<Result<string | null>> {
+    return this.exclusive(() => {
+      const current = this.current;
+      if (current === null || isProjectDir(current.dir)) {
+        return Promise.resolve(ok(null));
+      }
+      const name = basename(current.dir);
+      current.db.close();
+      this.current = null;
+      this.appStore.removeRecent(current.dir);
+      this.onChange(null);
+      return Promise.resolve(ok(name));
+    });
   }
 
   currentTarget(): EditTarget | null {
@@ -238,12 +263,39 @@ export class ProjectService {
       if (current === null) {
         return Promise.resolve(err(appError('VALIDATION', 'No project is open')));
       }
+      const before = readProject(current.db).name;
       const result = operation(current);
       if (!result.ok) {
         return Promise.resolve(result);
       }
-      return Promise.resolve(ok(this.publish(current)));
+      return Promise.resolve(ok(this.publish(this.folderFollowsName(current, before))));
     });
+  }
+
+  /**
+   * After the project is renamed (or the rename is undone), its folder takes the new name — if it
+   * had the old one and nothing else has the new one. Otherwise the folder keeps its name.
+   */
+  private folderFollowsName(current: OpenProject, before: string): OpenProject {
+    const name = readProject(current.db).name;
+    const target = join(dirname(current.dir), name);
+    if (name === before || basename(current.dir) !== before || existsSync(target)) {
+      return current;
+    }
+    current.db.close();
+    let dir = current.dir;
+    try {
+      renameSync(current.dir, target);
+      dir = target;
+    } catch {
+      // The folder couldn't be renamed (in use, permissions): it keeps its old name.
+    }
+    const project: OpenProject = { dir, db: openDatabase(projectDbPath(dir)) };
+    this.current = project;
+    if (dir !== current.dir) {
+      this.appStore.removeRecent(current.dir);
+    }
+    return project;
   }
 
   private activate(dir: string, db: Db): ProjectSnapshot {

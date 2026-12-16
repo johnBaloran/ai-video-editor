@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -88,11 +96,14 @@ describe('open / close / reopen', () => {
     expect(service.snapshot()).toBeNull();
     expect(published.at(-1)).toBeNull();
 
-    const reopened = unwrap(await service.open(dir));
+    const renamed = join(temp, 'Porto'); // the folder follows the project's name
+    const reopened = unwrap(await service.open(renamed));
     expect(reopened.name).toBe('Porto');
     expect(reopened.history.canUndo).toBe(true);
     expect(reopened.history.undoLabel).toBe('Rename Project');
-    expect(readdirSync(join(dir, 'backups')).filter((f) => f.endsWith('.sqlite'))).toHaveLength(1);
+    expect(readdirSync(join(renamed, 'backups')).filter((f) => f.endsWith('.sqlite'))).toHaveLength(
+      1,
+    );
   });
 
   it('accepts the project.sqlite file path as well as the folder', async () => {
@@ -177,6 +188,52 @@ describe('edit history', () => {
   });
 });
 
+describe('the project folder', () => {
+  it('takes the project’s new name, and its old one again on undo', async () => {
+    unwrap(await service.create(join(temp, 'Untitled')));
+    unwrap(await service.applyEdit({ type: 'project.rename', name: 'first-video-pool' }, 'user'));
+    expect(existsSync(join(temp, 'Untitled'))).toBe(false);
+    expect(existsSync(join(temp, 'first-video-pool', 'project.sqlite'))).toBe(true);
+    expect(service.currentTarget()?.dir).toBe(join(temp, 'first-video-pool'));
+    expect(store.listRecents().map((recent) => recent.path)).toEqual([
+      join(temp, 'first-video-pool'),
+    ]);
+    // Edits keep working in the renamed folder.
+    unwrap(await service.applyEdit({ type: 'project.rename', name: 'Lisbon' }, 'user'));
+    unwrap(await service.undo());
+    expect(service.currentTarget()?.dir).toBe(join(temp, 'first-video-pool'));
+    unwrap(await service.undo());
+    expect(service.currentTarget()?.dir).toBe(join(temp, 'Untitled'));
+    unwrap(await service.close());
+    expect(unwrap(await service.open(join(temp, 'Untitled'))).name).toBe('Untitled');
+  });
+
+  it('keeps its name when another folder already has the new one', async () => {
+    mkdirSync(join(temp, 'Taken'));
+    writeFileSync(join(temp, 'Taken', 'other.txt'), 'not ours');
+    unwrap(await service.create(join(temp, 'Mine')));
+    expect(
+      unwrap(await service.applyEdit({ type: 'project.rename', name: 'Taken' }, 'user')).name,
+    ).toBe('Taken');
+    expect(service.currentTarget()?.dir).toBe(join(temp, 'Mine'));
+    expect(readdirSync(join(temp, 'Taken'))).toEqual(['other.txt']);
+  });
+
+  it('closes a project whose folder was moved outside the app, and writes nothing to the old path', async () => {
+    const dir = join(temp, 'Untitled');
+    unwrap(await service.create(dir));
+    expect(unwrap(await service.closeIfMoved())).toBeNull();
+    renameSync(dir, join(temp, 'Renamed in Finder'));
+    expect(service.targetFor(dir)).toBeNull(); // jobs started earlier stop writing
+    expect(unwrap(await service.closeIfMoved())).toBe('Untitled');
+    expect(service.currentTarget()).toBeNull();
+    expect(published[published.length - 1]).toBeNull();
+    expect(existsSync(dir)).toBe(false);
+    expect(store.listRecents()).toEqual([]);
+    expect(unwrap(await service.open(join(temp, 'Renamed in Finder'))).name).toBe('Untitled');
+  });
+});
+
 describe('saveAs', () => {
   it('copies the project to a new folder and switches to it, keeping the original', async () => {
     const original = join(temp, 'Original');
@@ -191,7 +248,8 @@ describe('saveAs', () => {
 
     unwrap(await service.applyEdit({ type: 'project.rename', name: 'Only in copy' }, 'user'));
     unwrap(await service.close());
-    expect(unwrap(await service.open(original)).name).toBe('Edited');
+    // The original's folder took its new name; the copy's (chosen by the user) kept "Copy".
+    expect(unwrap(await service.open(join(temp, 'Edited'))).name).toBe('Edited');
   });
 });
 

@@ -329,6 +329,12 @@ void app.whenReady().then(async () => {
   // they can offer to reopen it, instead of looking connected.
   let lastBridge = '';
   const bridgeWatch = setInterval(() => {
+    // A project whose folder was moved or renamed outside the app is closed, not written to.
+    void projects.closeIfMoved().then((moved) => {
+      if (moved.ok && moved.value !== null) {
+        broadcast('project:moved', { folder: moved.value });
+      }
+    });
     const status = bridgeStatus();
     const key = `${String(status.enabled)}/${String(status.listening)}`;
     if (key !== lastBridge) {
