@@ -4,7 +4,7 @@
  * approves them in the app. Started by Claude Code with --socket <assistant.sock> --token <file>.
  * (stdout carries the MCP protocol, so nothing else is printed there.)
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 
@@ -78,11 +78,7 @@ async function ask(
   try {
     connection ??= await open(socketPath);
   } catch {
-    return {
-      ok: false,
-      message:
-        'Can’t reach AI Video Editor. Open the app, then turn on Settings › Claude Code › “Allow Claude Code to connect”.',
-    };
+    return { ok: false, message: unreachable() };
   }
   let token: string;
   try {
@@ -116,6 +112,19 @@ async function tool(
 }> {
   const reply = await ask(method, params);
   return reply.ok ? text(reply.value) : { ...text(reply.message ?? 'Failed'), isError: true };
+}
+
+/**
+ * Why the app can't be reached, as plainly as the bridge can tell. (Claude Code lists this bridge
+ * as connected whenever the bridge itself runs, even if the app is closed.)
+ */
+function unreachable(): string {
+  const steps =
+    'Ask the user to open AI Video Editor and check Settings › Claude Code › “Allow Claude Code to connect” (or click Reopen in the Assistant panel), then try again. Don’t work around it by reading or writing the project’s files.';
+  if (socketPath !== undefined && existsSync(socketPath)) {
+    return `AI Video Editor isn’t answering — it may have quit or crashed. ${steps}`;
+  }
+  return `AI Video Editor isn’t open, or its Claude Code connection is off or closed. ${steps}`;
 }
 
 const server = new McpServer({ name: 'ai-video-editor', version: '1.0.0' });

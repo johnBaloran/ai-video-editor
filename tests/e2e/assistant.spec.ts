@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -353,8 +354,59 @@ test('Claude Code proposes through the bridge; nothing changes until approved; a
       await client.request('tools/call', { name: 'get_project', arguments: {} }),
     ).text;
     expect(after).toContain('"name": "Beach morning"');
+
+    // The connection's file disappears under the running app: the panel says so and reopens it.
+    rmSync(socket);
+    const panel = page.getByTestId('assistant-panel');
+    await expect(panel).toContainText('Connection closed');
+    await panel.getByRole('button', { name: 'Reopen' }).click();
+    await expect(panel).toContainText('Connected.');
+    const again = toolText(
+      await client.request('tools/call', { name: 'get_project', arguments: {} }),
+    );
+    expect(again.isError).toBe(false);
+
+    // Switched off: Claude is told plainly that it can't reach the app.
+    await sendMenuAction(app, 'app.settings');
+    await settings.getByRole('checkbox', { name: 'Allow Claude Code to connect' }).uncheck();
+    await expect(settings.getByTestId('bridge-status')).toContainText('Off.');
+    await settings.getByRole('button', { name: 'Done' }).click();
+    const off = toolText(
+      await client.request('tools/call', { name: 'get_project', arguments: {} }),
+    );
+    expect(off.isError).toBe(true);
+    expect(off.text).toMatch(/isn’t open, or its Claude Code connection is off/);
   } finally {
     bridge.kill();
+    await app.close();
+  }
+});
+
+test('a second copy of the app on the same data quits and leaves the first one’s connection alone', async () => {
+  test.setTimeout(60_000);
+  const userData = makeTempDir('ave-e2e-userdata-');
+  const app = await launchApp(userData);
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Twice'));
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await expect(page.getByTestId('assistant-panel')).toBeVisible();
+  await sendMenuAction(app, 'app.settings');
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('checkbox', { name: 'Allow Claude Code to connect' }).check();
+  await expect(settings.getByTestId('bridge-status')).toContainText('Listening');
+  try {
+    const electronPath = await app.evaluate(() => process.execPath);
+    const second = spawn(electronPath, ['.', '--use-mock-keychain'], {
+      env: { ...process.env, AVE_USER_DATA_DIR: userData },
+    });
+    const code = await new Promise<number | null>((resolve) => {
+      second.once('exit', resolve);
+    });
+    expect(code).toBe(0);
+    await page.waitForTimeout(2500); // a status check runs every 2 s
+    await expect(settings.getByTestId('bridge-status')).toContainText('Listening');
+  } finally {
     await app.close();
   }
 });

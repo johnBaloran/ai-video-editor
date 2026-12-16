@@ -101,7 +101,37 @@ app.on('web-contents-created', (_event, contents) => {
   hardenWebContents(contents, devServerUrl);
 });
 
-void app.whenReady().then(() => {
+/**
+ * One copy of the app per data folder: a second copy would share the project database and the
+ * Claude Code connection (and remove the first one's when it quits). A second launch focuses the
+ * first window instead. It retries for a few seconds, so a copy restarted while the old one is
+ * still quitting (the dev server does this) waits rather than closing.
+ */
+async function singleInstance(): Promise<boolean> {
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    if (app.requestSingleInstanceLock()) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
+app.on('second-instance', () => {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window !== undefined) {
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.focus();
+  }
+});
+
+void app.whenReady().then(async () => {
+  if (!(await singleInstance())) {
+    app.quit();
+    return;
+  }
   const appStore = AppStore.open(join(app.getPath('userData'), 'app.sqlite'));
   const ffmpeg = new FfmpegTools(() => appStore.getPreference('ffmpegDir') ?? null);
   const apiKeys = new ApiKeyStore(
@@ -242,8 +272,19 @@ void app.whenReady().then(() => {
     ),
   });
   if (appStore.getPreference('claudeCodeBridge') === true) {
-    void assistantSocket.start().catch(() => undefined);
+    void assistantSocket.start();
   }
+  // The connection can close underneath the app (its socket file removed): tell the panels, so
+  // they can offer to reopen it, instead of looking connected.
+  let lastBridge = '';
+  const bridgeWatch = setInterval(() => {
+    const status = bridgeStatus();
+    const key = `${String(status.enabled)}/${String(status.listening)}`;
+    if (key !== lastBridge) {
+      lastBridge = key;
+      broadcast('assistant:bridgeChanged', status);
+    }
+  }, 2000);
 
   handleMediaScheme((request) => mediaService.resolveAsset(request.asset, request.mediaId));
   registerInvokeHandlers(
@@ -270,12 +311,17 @@ void app.whenReady().then(() => {
         status: bridgeStatus,
         set: async (enabled) => {
           appStore.setPreference('claudeCodeBridge', enabled);
-          try {
-            await (enabled ? assistantSocket.start() : assistantSocket.stop());
-          } catch {
-            return err(appError('INTERNAL', 'Couldn’t open the connection for Claude Code'));
+          if (!enabled) {
+            await assistantSocket.stop();
+          } else {
+            const started = await assistantSocket.start();
+            if (!started.ok) {
+              return started;
+            }
           }
-          return ok(bridgeStatus());
+          const status = bridgeStatus();
+          broadcast('assistant:bridgeChanged', status);
+          return ok(status);
         },
       },
       ai: new AiService({
@@ -310,6 +356,7 @@ void app.whenReady().then(() => {
   });
 
   app.on('will-quit', () => {
+    clearInterval(bridgeWatch);
     void assistantSocket.stop();
     jobs.cancelAll();
     projects.shutdown();

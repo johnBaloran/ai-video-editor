@@ -21,7 +21,7 @@ const STATE_TEXT: Readonly<Record<ProposalItem['state'], string>> = {
  */
 export function AssistantPanel(): ReactElement {
   const [proposals, setProposals] = useState<readonly Proposal[]>([]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [bridge, setBridge] = useState<{ enabled: boolean; listening: boolean } | null>(null);
   const preview = useAppState((state) => state.assistantPreview);
   const settingsOpen = useAppState((state) => state.settingsOpen);
 
@@ -40,11 +40,13 @@ export function AssistantPanel(): ReactElement {
     let live = true;
     void call('assistant:bridgeStatus', {}).then((result) => {
       if (live && result.ok) {
-        setConnected(result.value.listening);
+        setBridge(result.value);
       }
     });
+    const stopWatching = window.api.on('assistant:bridgeChanged', setBridge);
     return () => {
       live = false;
+      stopWatching();
     };
   }, [settingsOpen]);
 
@@ -72,10 +74,27 @@ export function AssistantPanel(): ReactElement {
       ) : null}
       {pending.length === 0 ? (
         <div className="text-neutral-500">
-          {connected === true ? (
+          {bridge?.listening === true ? (
             <p>
               Connected. Ask Claude Code for edits — its proposals appear here for you to approve.
             </p>
+          ) : bridge?.enabled === true ? (
+            <div role="status" className="text-amber-300">
+              <p>Connection closed — Claude Code can’t reach the app right now.</p>
+              <button
+                type="button"
+                className={`${button} mt-1.5`}
+                onClick={() => {
+                  void call('assistant:setBridge', { enabled: true }).then((result) => {
+                    if (result.ok) {
+                      setBridge(result.value);
+                    }
+                  });
+                }}
+              >
+                Reopen
+              </button>
+            </div>
           ) : (
             <>
               <p>

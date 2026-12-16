@@ -409,6 +409,8 @@ export const EVENT_CHANNELS = {
   /** A clip's notes changed (e.g. new or edited shot descriptions). */
   'footage:notesChanged': z.object({ mediaId: z.uuid() }).readonly(),
   'assistant:changed': z.array(ProposalSchema).readonly(),
+  /** The Claude Code connection opened, closed or was switched on or off. */
+  'assistant:bridgeChanged': BridgeStatusSchema,
   /** A batch of frames for the renderer's person-mask worker (RGBA, width × height). */
   'masks:process': z
     .object({

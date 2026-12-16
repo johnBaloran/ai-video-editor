@@ -4,20 +4,33 @@
  * access token (compared in constant time) and pass validation before anything runs.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { connect, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { BridgeRequestSchema, MAX_LINE_BYTES } from '../../shared/ai/bridge-protocol';
 import type { BridgeRequest, BridgeResponse } from '../../shared/ai/bridge-protocol';
+import { appError } from '../../shared/errors';
+import { err, ok } from '../../shared/result';
 import type { Result } from '../../shared/result';
 
 export type BridgeHandler = (request: BridgeRequest) => Promise<Result<unknown>>;
 
 export class AssistantSocket {
   private server: Server | null = null;
+  /** The socket file this app made (its inode): only that one is ever removed. */
+  private inode: number | null = null;
   private readonly sockets = new Set<Socket>();
 
   constructor(
@@ -42,8 +55,20 @@ export class AssistantSocket {
     return join(this.dir, 'token');
   }
 
+  /**
+   * Whether Claude Code can reach the app: the server is open and its socket file is still the one
+   * it made (another copy of the app, or anything else, may have removed or replaced it).
+   */
   listening(): boolean {
-    return this.server !== null;
+    return this.server !== null && this.ownsFile();
+  }
+
+  private ownsFile(): boolean {
+    try {
+      return this.inode !== null && statSync(this.socketPath).ino === this.inode;
+    } catch {
+      return false;
+    }
   }
 
   /** The access token, made on first use (only this user can read it). */
@@ -61,14 +86,31 @@ export class AssistantSocket {
     this.token();
   }
 
-  async start(): Promise<void> {
+  /**
+   * Opens the socket — or reopens it if its file has gone. Refuses to take over a socket another
+   * copy of the app is still answering on.
+   */
+  async start(): Promise<Result<null>> {
     if (this.server !== null) {
-      return;
+      if (this.ownsFile()) {
+        return ok(null);
+      }
+      await this.closeServer(); // its file was removed underneath it: open a fresh one
     }
     const token = Buffer.from(this.token());
     mkdirSync(dirname(this.socketPath), { recursive: true, mode: 0o700 });
     chmodSync(dirname(this.socketPath), 0o700);
-    rmSync(this.socketPath, { force: true }); // a stale socket from a crash
+    if (existsSync(this.socketPath)) {
+      if (await answers(this.socketPath)) {
+        return err(
+          appError(
+            'IO',
+            'Another copy of the app is using the Claude Code connection — close it first',
+          ),
+        );
+      }
+      rmSync(this.socketPath, { force: true }); // a stale socket from a crash
+    }
     const server = createServer((socket) => {
       this.sockets.add(socket);
       socket.on('close', () => this.sockets.delete(socket));
@@ -93,27 +135,42 @@ export class AssistantSocket {
       });
       socket.on('error', () => undefined);
     });
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(this.socketPath, () => {
-        server.off('error', reject);
-        resolve();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(this.socketPath, () => {
+          server.off('error', reject);
+          resolve();
+        });
       });
-    });
+    } catch {
+      return err(appError('INTERNAL', 'Couldn’t open the connection for Claude Code'));
+    }
     chmodSync(this.socketPath, 0o600);
+    this.inode = statSync(this.socketPath).ino;
     this.server = server;
+    return ok(null);
   }
 
   async stop(): Promise<void> {
+    // Files first, synchronously: this also runs as the app quits. Only this app's own socket
+    // file is removed — never one another copy of the app has made since.
+    if (this.ownsFile()) {
+      rmSync(this.socketPath, { force: true });
+    }
+    const folder = dirname(this.socketPath);
+    if (folder !== this.dir && existsSync(folder) && readdirSync(folder).length === 0) {
+      rmSync(folder, { recursive: true, force: true }); // the short-path folder, once empty
+    }
+    await this.closeServer();
+  }
+
+  private async closeServer(): Promise<void> {
     const server = this.server;
     this.server = null;
+    this.inode = null;
     for (const socket of this.sockets) {
       socket.destroy();
-    }
-    // Files first, synchronously: this also runs as the app quits.
-    rmSync(this.socketPath, { force: true });
-    if (dirname(this.socketPath) !== this.dir) {
-      rmSync(dirname(this.socketPath), { recursive: true, force: true }); // the short-path folder
     }
     if (server !== null) {
       await new Promise<void>((resolve) => {
@@ -170,6 +227,26 @@ export class AssistantSocket {
       };
     }
   }
+}
+
+/** Whether something is answering on a socket file (another copy of the app). */
+function answers(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(path);
+    const done = (value: boolean): void => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.setTimeout(1000, () => {
+      done(false);
+    });
+    socket.once('connect', () => {
+      done(true);
+    });
+    socket.once('error', () => {
+      done(false);
+    });
+  });
 }
 
 /** The command that registers the bridge with Claude Code (the app's Electron runs it as Node). */

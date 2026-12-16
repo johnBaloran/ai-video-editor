@@ -11,6 +11,8 @@ const button =
 export function ClaudeCodeSettings(): ReactElement | null {
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [preferences, setPreferences] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => window.api.on('assistant:bridgeChanged', setStatus), []);
   useEffect(() => {
     let live = true;
     void call('assistant:bridgeStatus', {}).then((result) => {
@@ -42,9 +44,16 @@ export function ClaudeCodeSettings(): ReactElement | null {
           onChange={(event) => {
             const enabled = event.target.checked;
             setStatus({ ...status, enabled });
-            void call('assistant:setBridge', { enabled }).then((result) => {
+            setProblem(null);
+            void call('assistant:setBridge', { enabled }).then(async (result) => {
               if (result.ok) {
                 setStatus(result.value);
+                return;
+              }
+              setProblem(result.error.message);
+              const current = await call('assistant:bridgeStatus', {});
+              if (current.ok) {
+                setStatus(current.value);
               }
             });
           }}
@@ -54,8 +63,15 @@ export function ClaudeCodeSettings(): ReactElement | null {
       <p className="mt-0.5 text-neutral-500" data-testid="bridge-status">
         {status.listening
           ? 'Listening on a private connection only this Mac account can use. Claude Code can read this project and propose edits; nothing changes until you approve them in the Assistant panel.'
-          : 'Off. Claude Code can’t see or change anything.'}
+          : status.enabled
+            ? 'Allowed, but the connection is closed — Claude Code can’t reach the app. Untick and tick the box to reopen it.'
+            : 'Off. Claude Code can’t see or change anything.'}
       </p>
+      {problem === null ? null : (
+        <p role="alert" className="mt-0.5 text-amber-400">
+          {problem}
+        </p>
+      )}
       {status.enabled ? (
         <div className="mt-1.5">
           <p className="text-neutral-400">Register it with Claude Code once, in a terminal:</p>

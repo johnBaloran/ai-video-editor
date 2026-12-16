@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -39,6 +39,20 @@ function exchange(path: string, lines: readonly string[]): Promise<unknown[]> {
     });
     socket.on('close', () => {
       resolve(replies);
+    });
+  });
+}
+
+/** Whether anything answers on a socket path. */
+function reachable(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(path);
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => {
+      resolve(false);
     });
   });
 }
@@ -103,6 +117,49 @@ describe('the Claude Code bridge socket', () => {
     expect(replies).toEqual([{ id: 9, ok: true, value: null }]);
     await socket.stop();
     expect(existsSync(dirname(socket.socketPath))).toBe(false); // nothing left in the temp folder
+  });
+
+  it('a second copy of the app can neither take over nor remove the first one’s connection', async () => {
+    const dir = join(temp, 'twice');
+    const first = new AssistantSocket(dir, () => Promise.resolve(ok(null)));
+    const second = new AssistantSocket(dir, () => Promise.resolve(ok(null)));
+    expect((await first.start()).ok).toBe(true);
+    const refused = await second.start();
+    expect(refused.ok ? '' : refused.error.message).toMatch(/Another copy/);
+    await second.stop(); // the second copy quitting
+    expect(await reachable(first.socketPath)).toBe(true);
+    expect(first.listening()).toBe(true);
+    await first.stop();
+    expect(existsSync(first.socketPath)).toBe(false);
+  });
+
+  it('notices its socket file has gone, and reopens it when switched on again', async () => {
+    const socket = new AssistantSocket(join(temp, 'gone'), () => Promise.resolve(ok(null)));
+    await socket.start();
+    rmSync(socket.socketPath);
+    expect(socket.listening()).toBe(false);
+    expect(await reachable(socket.socketPath)).toBe(false);
+    expect((await socket.start()).ok).toBe(true);
+    expect(socket.listening()).toBe(true);
+    expect(await reachable(socket.socketPath)).toBe(true);
+    await socket.stop();
+  });
+
+  it('replaces a stale socket file left by a crash', async () => {
+    const dir = join(temp, 'stale');
+    const crashed = new AssistantSocket(dir, () => Promise.resolve(ok(null)));
+    await crashed.start();
+    const path = crashed.socketPath;
+    // Simulate a crash: the server goes away without removing its file.
+    const copy = `${path}.kept`;
+    renameSync(path, copy);
+    await crashed.stop();
+    renameSync(copy, path);
+    expect(existsSync(path)).toBe(true);
+    const next = new AssistantSocket(dir, () => Promise.resolve(ok(null)));
+    expect((await next.start()).ok).toBe(true);
+    expect(await reachable(path)).toBe(true);
+    await next.stop();
   });
 
   it('builds a registration command with every path quoted', () => {
