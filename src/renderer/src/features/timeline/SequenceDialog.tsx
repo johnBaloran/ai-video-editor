@@ -30,6 +30,8 @@ interface SequenceDialogProps {
   readonly sequenceCount: number;
   /** Starting values for a new sequence. */
   readonly defaults: { readonly name: string; readonly frameRate: Rational };
+  /** The rate most of the footage was shot at, if known. */
+  readonly footageLabel: FrameRateLabel | null;
   readonly onClose: () => void;
   /** After deleting, the sequence to show instead. */
   readonly fallbackId: string | undefined;
@@ -40,6 +42,7 @@ export function SequenceDialog({
   editing,
   sequenceCount,
   defaults,
+  footageLabel,
   onClose,
   fallbackId,
 }: SequenceDialogProps): ReactElement {
@@ -205,11 +208,17 @@ export function SequenceDialog({
           >
             {RATE_LABELS.map((label) => (
               <option key={label} value={label}>
-                {label} fps
+                {label} fps{label === footageLabel ? ' — matches your footage' : ''}
               </option>
             ))}
           </select>
         </label>
+        {footageLabel !== null && rate !== footageLabel && !rateLocked ? (
+          <p role="alert" className="mb-1 text-[11px] text-amber-300">
+            Most of your footage is {footageLabel} fps — at {rate} fps clips will drop or repeat
+            frames.
+          </p>
+        ) : null}
         <p className="mb-4 text-[11px] text-neutral-500">
           {rateLocked
             ? 'The frame rate is fixed once a sequence has clips.'

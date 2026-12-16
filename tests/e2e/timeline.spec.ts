@@ -276,18 +276,33 @@ test('sequences: create a 9:16 sequence, switch between sequences, change settin
   const timeline = page.getByTestId('timeline');
   const summary = page.getByTestId('sequence-summary');
   await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
+  // The footage is 29.97 (like DJI cameras), the sequence 30: flagged, matchable while empty.
+  const mismatch = timeline.getByTestId('rate-mismatch');
+  await expect(mismatch).toHaveText('⚠ 30 fps · footage 29.97 — Match');
+  await mismatch.click();
+  await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 29.97 fps');
+  await expect(mismatch).toHaveCount(0);
+  await sendMenuAction(app, 'edit.undo'); // undoable, like every edit
+  await expect(summary).toHaveText('Sequence 1 · 1920×1080 · 30 fps');
   await waitForBackgroundTasks(page);
   await dropMedia(page, 'DJI_0001.MP4', 'lane-V1', { x: 4, y: 20 });
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(2);
+  await expect(mismatch).toBeDisabled(); // its rate is fixed once clips are on it
 
   // New 9:16 sequence at 29.97: the timeline switches to it, empty.
   await timeline.getByRole('button', { name: 'New sequence' }).click();
   const dialog = page.getByRole('dialog', { name: 'New sequence' });
   await dialog.getByLabel('Name').fill('Reel');
   await dialog.getByLabel('Format').selectOption({ label: '9:16 vertical — 1080×1920' });
+  // New sequences start at the footage's rate; another rate is warned about.
+  await expect(dialog.getByLabel('Frame rate')).toHaveValue('29.97');
+  await dialog.getByLabel('Frame rate').selectOption('30');
+  await expect(dialog.getByRole('alert')).toContainText('Most of your footage is 29.97 fps');
   await dialog.getByLabel('Frame rate').selectOption('29.97');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(summary).toHaveText('Reel · 1080×1920 · 29.97 fps');
+  await expect(mismatch).toHaveCount(0);
   await expect(timeline.getByTestId('timeline-clip')).toHaveCount(0);
   await expect(timeline.getByRole('combobox', { name: 'Sequence' })).toHaveValue(/.+/);
 

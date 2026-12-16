@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 
+import { footageRate, supportedRate } from '../../../../shared/footage-rate';
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
+import { FRAME_RATES } from '../../../../shared/time';
+import { applyEdit } from '../../state/actions';
 import {
   setActiveSequence,
   setRecipeDialog,
@@ -16,6 +19,10 @@ import { SequenceDialog } from './SequenceDialog';
 export function SequenceBar({ active }: { readonly active: SequenceTimeline }): ReactElement {
   const sequences = useAppState((state) => state.timeline.sequences);
   const projectRate = useAppState((state) => state.project?.settings.frameRate);
+  const media = useAppState((state) => state.library.media);
+  const footage = footageRate(media);
+  const activeLabel = supportedRate(active.sequence.frameRate.num / active.sequence.frameRate.den);
+  const mismatch = footage !== null && footage.share >= 0.5 && activeLabel !== footage.label;
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null);
   const fallback = sequences.find((s) => s.sequence.id !== active.sequence.id);
 
@@ -46,6 +53,29 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
       >
         ⚙
       </button>
+      {mismatch ? (
+        <button
+          type="button"
+          data-testid="rate-mismatch"
+          className="h-6 rounded border border-amber-700 px-1.5 text-xs text-amber-300 hover:bg-amber-950 disabled:opacity-70"
+          disabled={active.clips.length > 0}
+          title={
+            active.clips.length > 0
+              ? `This sequence is ${activeLabel ?? 'another rate'} fps but most of your footage is ${footage.label} — clips will drop or repeat frames. Its rate can’t change once clips are on it: make a new sequence at ${footage.label}.`
+              : `Most of your footage is ${footage.label} fps. Click to match it.`
+          }
+          onClick={() => {
+            void applyEdit({
+              type: 'sequence.update',
+              sequenceId: active.sequence.id,
+              frameRate: FRAME_RATES[footage.label],
+            });
+          }}
+        >
+          ⚠ {activeLabel ?? '?'} fps · footage {footage.label}
+          {active.clips.length > 0 ? '' : ' — Match'}
+        </button>
+      ) : null}
       <button
         type="button"
         aria-label="New sequence"
@@ -105,8 +135,12 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
           sequenceCount={sequences.length}
           defaults={{
             name: `Sequence ${String(sequences.length + 1)}`,
-            frameRate: projectRate ?? active.sequence.frameRate,
+            frameRate:
+              footage === null
+                ? (projectRate ?? active.sequence.frameRate)
+                : FRAME_RATES[footage.label],
           }}
+          footageLabel={footage?.label ?? null}
           fallbackId={fallback?.sequence.id}
           onClose={() => {
             setDialog(null);
