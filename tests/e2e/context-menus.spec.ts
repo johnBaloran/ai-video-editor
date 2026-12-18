@@ -63,9 +63,9 @@ test('right-click a clip → Split at playhead → undo; the blade cuts where cl
   await expect(clips).toHaveCount(2);
   expect((await lastContextMenu(app)).map((entry) => entry.label)).toContain('Fade in (1 s)');
 
-  // Empty space: paste needs something copied first, and says so.
+  // A track (header or empty space): paste needs something copied first, and says so.
   await stubContextMenu(app, null);
-  await timeline.getByTestId('lane-V2').click({ button: 'right', position: { x: 300, y: 10 } });
+  await timeline.getByRole('group', { name: 'Track V2' }).click({ button: 'right' });
   expect((await lastContextMenu(app)).find((entry) => entry.label === 'Paste')).toMatchObject({
     enabled: false,
     toolTip: 'Copy clips first (⌘C)',
