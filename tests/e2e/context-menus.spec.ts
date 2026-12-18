@@ -22,6 +22,8 @@ async function projectWithClip(): Promise<{ app: ElectronApplication; page: Page
   makeCard(card);
   const app = await launchApp(makeTempDir('ave-e2e-userdata-'));
   const page = await app.firstWindow();
+  // The same window size everywhere: on a small screen the timeline scrolls, and lanes move.
+  await page.setViewportSize({ width: 1600, height: 1100 });
   await stubSaveDialog(app, join(makeTempDir('ave-e2e-projects-'), 'Menus'));
   await page.getByRole('button', { name: 'New Project…' }).click();
   await stubOpenDialog(app, [card]);
@@ -63,7 +65,7 @@ test('right-click a clip → Split at playhead → undo; the blade cuts where cl
 
   // Empty space: paste needs something copied first, and says so.
   await stubContextMenu(app, null);
-  await timeline.getByTestId('lane-V2').click({ button: 'right', position: { x: 400, y: 10 } });
+  await timeline.getByTestId('lane-V2').click({ button: 'right', position: { x: 300, y: 10 } });
   expect((await lastContextMenu(app)).find((entry) => entry.label === 'Paste')).toMatchObject({
     enabled: false,
     toolTip: 'Copy clips first (⌘C)',
