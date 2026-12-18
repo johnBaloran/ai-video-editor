@@ -72,7 +72,7 @@ test('right-click a clip → Split at playhead → undo; the blade cuts where cl
   // Blade (B): a click cuts the clip and its linked sound where clicked (frame 20).
   await timeline.focus();
   await page.keyboard.press('b');
-  await expect(timeline.getByRole('button', { name: /^Blade tool/ })).toHaveAttribute(
+  await expect(timeline.getByRole('button', { name: /^Blade \(B\)/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -86,9 +86,9 @@ test('right-click a clip → Split at playhead → undo; the blade cuts where cl
   await expect(timeline.getByRole('button', { name: 'Video clip DJI_0001.MP4' })).toHaveCount(1);
   await timeline.focus();
   await page.keyboard.press('v');
-  await expect(timeline.getByRole('button', { name: 'Select tool (V)' })).toHaveAttribute(
+  await expect(timeline.getByRole('button', { name: /^Blade \(B\)/ })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   );
 
   await app.close();

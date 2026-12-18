@@ -76,30 +76,20 @@ function ShortcutList(): ReactElement {
 export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
   const [showShortcuts, setShowShortcuts] = useState(false);
   return (
-    <div className="relative flex h-8 shrink-0 items-center gap-1 border-b border-neutral-800 px-2">
+    <div className="relative flex min-h-8 shrink-0 flex-wrap items-center gap-1 border-b border-neutral-800 px-2 py-1">
       {props.leading}
       <span data-testid="timeline-timecode" className="mr-2 font-mono text-xs text-neutral-200">
         {props.timecode}
       </span>
       <Tool
-        label="Select tool (V)"
-        pressed={props.tool === 'select'}
-        onClick={() => {
-          props.onTool('select');
-        }}
-      >
-        Select
-      </Tool>
-      <Tool
-        label="Blade tool (B): click a clip to cut it there; ⌥-click cuts only that track"
+        label="Blade (B): click a clip to cut it there; ⌥-click cuts only that track. Click again, V or Esc to select"
         pressed={props.tool === 'blade'}
         onClick={() => {
-          props.onTool('blade');
+          props.onTool(props.tool === 'blade' ? 'select' : 'blade');
         }}
       >
-        Blade
+        ✂
       </Tool>
-      <span className="mx-1 h-4 w-px bg-neutral-700" />
       <Tool label="Split at playhead" disabled={!props.canSplit} onClick={props.onSplit}>
         Split
       </Tool>
