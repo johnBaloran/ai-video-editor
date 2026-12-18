@@ -58,6 +58,9 @@ export const BridgeRequestSchema = z.discriminatedUnion('method', [
       method: z.literal('proposeSequence'),
       recipeId: z.uuid(),
       musicMediaId: z.uuid().nullable(),
+      musicStartSeconds: z.number().min(0).max(36_000).nullable().default(null),
+      lengthSeconds: z.number().min(1).max(3600).nullable().default(null),
+      fadeOutSeconds: z.number().min(0).max(30).default(0),
       title: z.string().trim().min(1).max(120),
       why: z.string().trim().max(500),
     })

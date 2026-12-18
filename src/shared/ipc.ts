@@ -25,6 +25,7 @@ import { FfmpegStatusSchema } from './ffmpeg';
 import { ImportReportSchema, JobSummarySchema } from './jobs';
 import { LibrarySnapshotSchema, MediaRoleSchema } from './model/media';
 import { RecipeSchema, StoredRecipeSchema } from './model/recipe';
+import { ContextMenuSchema } from './context-menu';
 import { RhythmSchema } from './model/rhythm';
 import { StyleProfileSchema } from './model/style-profile';
 import { ProjectSnapshotSchema, RecentProjectSchema } from './model/project';
@@ -271,6 +272,11 @@ export const INVOKE_CHANNELS = {
   /** Regenerates thumbnails, filmstrips and waveforms. */
   'media:regenerate': channel(MediaIdsRequest, Nothing),
   'media:reveal': channel(z.object({ mediaId: z.uuid() }).readonly(), Nothing),
+  /** Shows a right-click menu at the pointer; answers the chosen item's id (null: dismissed). */
+  'menu:context': channel(
+    z.object({ items: ContextMenuSchema }).readonly(),
+    z.object({ chosen: z.string().nullable() }).readonly(),
+  ),
   'recipes:list': channel(Empty, z.array(StoredRecipeSchema).readonly()),
   /** Builds a recipe from an analysed reference (one slot per shot) and adds it to the project. */
   'recipes:fromReference': channel(

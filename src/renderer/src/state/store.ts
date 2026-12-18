@@ -36,6 +36,10 @@ export interface TimelineView {
   readonly playing: boolean;
   /** The marker selected on the ruler (edited in the Inspector). */
   readonly selectedMarkerId: string | null;
+  /** Select (click selects, drag moves) or blade (click cuts the clip there). */
+  readonly tool: 'select' | 'blade';
+  /** The audio track heard on its own while previewing (null: all unmuted tracks). */
+  readonly soloTrackId: string | null;
 }
 
 const DEFAULT_TIMELINE_VIEW: TimelineView = {
@@ -45,6 +49,8 @@ const DEFAULT_TIMELINE_VIEW: TimelineView = {
   snapping: true,
   playing: false,
   selectedMarkerId: null,
+  tool: 'select',
+  soloTrackId: null,
 };
 
 export type ViewerMode = 'source' | 'timeline' | 'compare';

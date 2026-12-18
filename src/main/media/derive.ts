@@ -31,6 +31,8 @@ export function automaticKinds(
   info: MediaInfo,
   proxyRecommended: boolean,
   role: MediaRole = 'footage',
+  /** Also find shots in footage (the "Analyse shots on import" setting). */
+  shots = false,
 ): DerivedKind[] {
   const kinds: DerivedKind[] = [];
   if (isStill(info)) {
@@ -47,6 +49,9 @@ export function automaticKinds(
   }
   if (info.video !== null && role === 'reference') {
     kinds.push('analysis');
+  }
+  if (info.video !== null && role === 'footage' && shots) {
+    kinds.push('shots');
   }
   return kinds;
 }

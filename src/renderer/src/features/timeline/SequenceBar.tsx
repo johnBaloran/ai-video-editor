@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { footageRate, supportedRate } from '../../../../shared/footage-rate';
+import { footageRate, footageSize, supportedRate } from '../../../../shared/footage-rate';
+import { outputSize } from '../../../../shared/model/recipe';
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
 import { FRAME_RATES } from '../../../../shared/time';
 import { applyEdit } from '../../state/actions';
@@ -21,6 +22,7 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
   const projectRate = useAppState((state) => state.project?.settings.frameRate);
   const media = useAppState((state) => state.library.media);
   const footage = footageRate(media);
+  const shot = footageSize(media);
   const activeLabel = supportedRate(active.sequence.frameRate.num / active.sequence.frameRate.den);
   const mismatch = footage !== null && footage.share >= 0.5 && activeLabel !== footage.label;
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null);
@@ -139,6 +141,9 @@ export function SequenceBar({ active }: { readonly active: SequenceTimeline }): 
               footage === null
                 ? (projectRate ?? active.sequence.frameRate)
                 : FRAME_RATES[footage.label],
+            // The footage's shape (capped at HD), so a landscape reel starts landscape.
+            size:
+              shot === null ? { width: 1920, height: 1080 } : outputSize(shot.width, shot.height),
           }}
           footageLabel={footage?.label ?? null}
           fallbackId={fallback?.sequence.id}

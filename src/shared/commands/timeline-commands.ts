@@ -266,9 +266,14 @@ export const SplitClipsCommandSchema = z
     type: z.literal('timeline.split'),
     sequenceId: z.uuid(),
     at: FramesSchema,
-    /** Each must span `at`. Linked clips that also span it are split too. */
+    /** Each must span `at`. Linked clips that also span it are split too (unless `linked` is false). */
     clipIds: ClipIds,
     newIds: NewIds,
+    /**
+     * False: split only the named clips, not their linked partners (cutting picture or sound
+     * alone); the right halves are then unlinked. Absent: true.
+     */
+    linked: z.boolean().optional(),
   })
   .readonly();
 

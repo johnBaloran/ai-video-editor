@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 
-import { CAMERA_HINTS, RecipeSchema, slotSeconds } from '../../../../shared/model/recipe';
+import {
+  CAMERA_HINTS,
+  RECIPE_SHAPES,
+  RecipeSchema,
+  slotSeconds,
+} from '../../../../shared/model/recipe';
 import type { Recipe, RecipeSlot, StoredRecipe } from '../../../../shared/model/recipe';
 import { applyEdit } from '../../state/actions';
 import { ShotListDialog } from './ShotListDialog';
@@ -13,6 +18,7 @@ import {
   setViewerMode,
   useAppState,
 } from '../../state/store';
+import { mediaName } from '../../../../shared/model/media';
 
 const field =
   'rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-100';
@@ -109,10 +115,32 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
               </button>
             ))}
           </div>
-          <span className="text-xs text-neutral-500">
-            {draft.width}×{draft.height}
-            {bpm === null ? '' : ` · reference ${bpm.toFixed(1)} BPM`}
-          </span>
+          <div
+            role="radiogroup"
+            aria-label="Shape"
+            className="flex overflow-hidden rounded border border-neutral-700 text-xs"
+            title="Sequences made from this recipe: your footage's shape (a landscape reel stays landscape), or the reference's."
+          >
+            {RECIPE_SHAPES.map((shape) => (
+              <button
+                key={shape}
+                type="button"
+                role="radio"
+                aria-checked={draft.shape === shape}
+                className={`px-2 py-0.5 ${draft.shape === shape ? 'bg-sky-700 text-white' : 'text-neutral-300 hover:bg-neutral-800'}`}
+                onClick={() => {
+                  setDraft({ ...draft, shape });
+                }}
+              >
+                {shape === 'footage'
+                  ? 'Footage shape'
+                  : `Reference ${String(draft.width)}×${String(draft.height)}`}
+              </button>
+            ))}
+          </div>
+          {bpm === null ? null : (
+            <span className="text-xs text-neutral-500">reference {bpm.toFixed(1)} BPM</span>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto p-3">
@@ -274,7 +302,7 @@ export function RecipeEditor({ stored }: { readonly stored: StoredRecipe }): Rea
             >
               {music.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.fileName}
+                  {mediaName(item)}
                   {item.tempo === null
                     ? ''
                     : item.tempo.bpm === null

@@ -44,11 +44,12 @@ const MediaRow = z.object({
   favourite: z.union([z.literal(0), z.literal(1)]),
   role: z.enum(MEDIA_ROLES),
   language: TranscriptionLanguageSchema,
+  display_name: z.string().nullable(),
 });
 type MediaRowData = z.infer<typeof MediaRow>;
 
 const MEDIA_COLUMNS =
-  'id, path, file_name, size_bytes, mtime_ms, content_hash, kind, status, info_json, probe_json, recorded_at, imported_at, favourite, role, language';
+  'id, path, file_name, size_bytes, mtime_ms, content_hash, kind, status, info_json, probe_json, recorded_at, imported_at, favourite, role, language, display_name';
 
 function toRecord(row: MediaRowData): MediaRecord {
   return {
@@ -67,12 +68,13 @@ function toRecord(row: MediaRowData): MediaRecord {
     favourite: row.favourite === 1,
     role: row.role,
     language: row.language,
+    displayName: row.display_name,
   };
 }
 
 export function insertMedia(db: Db, record: MediaRecord): void {
   db.prepare(
-    `INSERT INTO media (${MEDIA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO media (${MEDIA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     record.id,
     record.path,
@@ -89,6 +91,7 @@ export function insertMedia(db: Db, record: MediaRecord): void {
     record.favourite ? 1 : 0,
     record.role,
     record.language,
+    record.displayName,
   );
 }
 
@@ -134,6 +137,10 @@ export function relinkMedia(db: Db, id: string, path: string, mtimeMs: number): 
 
 export function deleteMedia(db: Db, id: string): void {
   db.prepare('DELETE FROM media WHERE id = ?').run(id);
+}
+
+export function setDisplayName(db: Db, id: string, name: string | null): void {
+  db.prepare('UPDATE media SET display_name = ? WHERE id = ?').run(name, id);
 }
 
 export function setLanguage(db: Db, id: string, language: TranscriptionLanguage): void {
@@ -357,6 +364,7 @@ export function listMediaItems(db: Db): MediaItem[] {
       importedAt: record.importedAt,
       favourite: record.favourite,
       language: record.language,
+      displayName: record.displayName,
       role: record.role,
       tags: tags.filter((tag) => tag.media_id === record.id).map((tag) => tag.tag),
       proxyRecommended: isProxyRecommended(record.info.video),

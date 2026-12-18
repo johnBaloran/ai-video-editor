@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { CSSProperties, DragEvent, MouseEvent, ReactElement } from 'react';
 
 import { mediaUrl } from '../../../../shared/media-urls';
-import { displaySize, FILMSTRIP_FRAMES } from '../../../../shared/model/media';
+import { displaySize, FILMSTRIP_FRAMES, mediaName } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
 import { formatDuration } from '../../lib/format';
 
@@ -12,6 +12,7 @@ interface MediaTileProps {
   readonly width: number;
   readonly onSelect: (event: MouseEvent) => void;
   readonly onOpen: () => void;
+  readonly onMenu: () => void;
   /** How many sequences use this item. */
   readonly usedIn: number;
   readonly dragProps: {
@@ -48,6 +49,7 @@ export function MediaTile({
   width,
   onSelect,
   onOpen,
+  onMenu,
   dragProps,
   usedIn,
 }: MediaTileProps): ReactElement {
@@ -68,12 +70,16 @@ export function MediaTile({
     <div
       role="option"
       aria-selected={selected}
-      aria-label={item.fileName}
+      aria-label={mediaName(item)}
       data-testid="media-tile"
       className={`group cursor-default rounded-md p-1 ${selected ? 'bg-sky-900/60 ring-1 ring-sky-500' : 'hover:bg-neutral-800/60'}`}
       style={{ width }}
       onClick={onSelect}
       onDoubleClick={onOpen}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu();
+      }}
       {...dragProps}
       onMouseMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
@@ -150,7 +156,7 @@ export function MediaTile({
         </span>
       </div>
       <p className="mt-1 truncate px-0.5 text-xs text-neutral-300" title={item.path}>
-        {item.fileName}
+        {mediaName(item)}
       </p>
     </div>
   );

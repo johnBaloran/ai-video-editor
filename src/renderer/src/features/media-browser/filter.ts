@@ -1,4 +1,5 @@
 /** Pure search/filter/sort for the media browser (unit-tested in tests/unit/media-filter.test.ts). */
+import { mediaName } from '../../../../shared/model/media';
 import type { Collection, MediaItem } from '../../../../shared/model/media';
 import type { SequenceTimeline } from '../../../../shared/model/timeline';
 
@@ -134,6 +135,7 @@ function matchesSearch(item: MediaItem, search: string): boolean {
     return true;
   }
   const haystack = [
+    item.displayName ?? '',
     item.fileName,
     item.folder,
     ...item.tags,
@@ -148,7 +150,7 @@ function matchesSearch(item: MediaItem, search: string): boolean {
 function compare(a: MediaItem, b: MediaItem, key: SortKey): number {
   switch (key) {
     case 'name':
-      return a.fileName.localeCompare(b.fileName, undefined, { numeric: true });
+      return mediaName(a).localeCompare(mediaName(b), undefined, { numeric: true });
     case 'duration':
       return a.info.durationUs - b.info.durationUs;
     case 'imported':

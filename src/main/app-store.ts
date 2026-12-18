@@ -70,6 +70,7 @@ const PREFERENCE_SCHEMAS = {
   ffmpegDir: z.string().min(1).nullable(),
   proxyHeight: ProxyHeightSchema,
   aiEnabled: z.boolean(),
+  analyseOnImport: z.boolean(),
   /** The Claude API key, encrypted by safeStorage (base64 ciphertext; never the key). */
   claudeKeyCipher: z.string().min(1),
   claudeKeyHint: z.string().max(4),
@@ -249,6 +250,8 @@ export class AppStore {
     return {
       proxyHeight: this.getPreference('proxyHeight') ?? DEFAULT_APP_SETTINGS.proxyHeight,
       aiEnabled: this.getPreference('aiEnabled') ?? DEFAULT_APP_SETTINGS.aiEnabled,
+      analyseOnImport:
+        this.getPreference('analyseOnImport') ?? DEFAULT_APP_SETTINGS.analyseOnImport,
     };
   }
 
@@ -258,6 +261,9 @@ export class AppStore {
     }
     if (update.aiEnabled !== undefined) {
       this.setPreference('aiEnabled', update.aiEnabled);
+    }
+    if (update.analyseOnImport !== undefined) {
+      this.setPreference('analyseOnImport', update.analyseOnImport);
     }
     return this.settings();
   }

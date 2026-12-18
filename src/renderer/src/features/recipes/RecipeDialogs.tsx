@@ -8,7 +8,7 @@ import { RecipeEditor } from './RecipeEditor';
 
 function slotSummary(stored: StoredRecipe): string {
   const { recipe } = stored;
-  return `${String(recipe.slots.length)} slots · ${String(recipe.width)}×${String(recipe.height)}`;
+  return `${String(recipe.slots.length)} slots · ${recipe.shape === 'footage' ? 'footage shape' : `${String(recipe.width)}×${String(recipe.height)}`}`;
 }
 
 /** This project's recipes, plus templates saved for every project. */

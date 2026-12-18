@@ -29,7 +29,11 @@ interface SequenceDialogProps {
   readonly editing: SequenceTimeline | undefined;
   readonly sequenceCount: number;
   /** Starting values for a new sequence. */
-  readonly defaults: { readonly name: string; readonly frameRate: Rational };
+  readonly defaults: {
+    readonly name: string;
+    readonly frameRate: Rational;
+    readonly size: { readonly width: number; readonly height: number };
+  };
   /** The rate most of the footage was shot at, if known. */
   readonly footageLabel: FrameRateLabel | null;
   readonly onClose: () => void;
@@ -48,8 +52,8 @@ export function SequenceDialog({
 }: SequenceDialogProps): ReactElement {
   const start = editing?.sequence;
   const [name, setName] = useState(start?.name ?? defaults.name);
-  const [width, setWidth] = useState(start?.width ?? 1080);
-  const [height, setHeight] = useState(start?.height ?? 1920);
+  const [width, setWidth] = useState(start?.width ?? defaults.size.width);
+  const [height, setHeight] = useState(start?.height ?? defaults.size.height);
   const [rate, setRate] = useState<FrameRateLabel>(
     rateLabel(start?.frameRate ?? defaults.frameRate),
   );

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { _electron as electron, expect } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { z } from 'zod';
 
 import type { MenuAction } from '../../src/shared/ipc';
 
@@ -79,6 +80,60 @@ export async function sendMenuAction(app: ElectronApplication, action: MenuActio
   await app.evaluate(({ BrowserWindow }, menuAction) => {
     BrowserWindow.getAllWindows()[0]?.webContents.send('menu:action', menuAction);
   }, action);
+}
+
+/**
+ * Makes the next right-click menu choose the item labelled `choose` ("Volume › +3 dB" for a
+ * submenu item; null dismisses it). Native menus can't be clicked from Playwright, so this swaps
+ * in a menu whose popup clicks that item — through the same handler a real click runs.
+ */
+export async function stubContextMenu(
+  app: ElectronApplication,
+  choose: string | null,
+): Promise<void> {
+  await app.evaluate(({ Menu }, wanted) => {
+    const original = Menu.buildFromTemplate.bind(Menu);
+    Menu.buildFromTemplate = (template) => {
+      Menu.buildFromTemplate = original;
+      const menu = original(template);
+      const offered: { label: string; enabled: boolean; toolTip: string }[] = [];
+      // Submenus are null at run time where the types say undefined, so go by the item type.
+      const children = (entry: Electron.MenuItem): Electron.MenuItem[] =>
+        entry.type === 'submenu' ? (entry.submenu?.items ?? []) : [];
+      const all = menu.items
+        .filter((entry) => entry.type !== 'separator')
+        .flatMap((entry) =>
+          entry.type === 'submenu'
+            ? children(entry)
+                .filter((child) => child.type !== 'separator')
+                .map((child) => ({ label: `${entry.label} › ${child.label}`, item: child }))
+            : [{ label: entry.label, item: entry }],
+        );
+      for (const { label, item } of all) {
+        offered.push({ label, enabled: item.enabled, toolTip: item.toolTip });
+      }
+      Reflect.set(globalThis, 'aveLastContextMenu', offered);
+      menu.popup = (options) => {
+        const target = all.find((candidate) => candidate.label === wanted)?.item;
+        if (target?.enabled === true) {
+          // MenuItem.click is typed loosely; this runs the item's own click handler.
+          Reflect.apply(target.click, target, []);
+        }
+        options?.callback?.();
+      };
+      return menu;
+    };
+  }, choose);
+}
+
+/** The items the last right-click menu offered (after stubContextMenu). */
+export async function lastContextMenu(
+  app: ElectronApplication,
+): Promise<{ label: string; enabled: boolean; toolTip: string }[]> {
+  const raw = await app.evaluate((): unknown => Reflect.get(globalThis, 'aveLastContextMenu'));
+  return z
+    .array(z.object({ label: z.string(), enabled: z.boolean(), toolTip: z.string() }))
+    .parse(raw);
 }
 
 export async function menuAccelerator(

@@ -350,9 +350,15 @@ export class MediaService {
         importedAt: new Date().toISOString(),
         favourite: false,
         language: 'auto',
+        displayName: null,
         role,
       };
-      const kinds = automaticKinds(record.info, probe.value.proxyRecommended, role);
+      const kinds = automaticKinds(
+        record.info,
+        probe.value.proxyRecommended,
+        role,
+        this.deps.settings().analyseOnImport,
+      );
       transaction(target.db, () => {
         insertMedia(target.db, record);
         for (const kind of kinds) {

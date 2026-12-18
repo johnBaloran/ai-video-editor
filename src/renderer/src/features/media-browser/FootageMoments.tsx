@@ -6,6 +6,7 @@ import { toFrames } from '../../../../shared/brand';
 import type { MediaItem } from '../../../../shared/model/media';
 import { formatTimecode } from '../../../../shared/time';
 import { call, showInSource } from '../../state/store';
+import { mediaName } from '../../../../shared/model/media';
 
 const SHOWN = 20;
 const DEBOUNCE_MS = 250;
@@ -74,7 +75,9 @@ export function FootageMoments({
                   showInSource(hit.mediaId, hit.from);
                 }}
               >
-                <span className="min-w-0 flex-1 truncate text-neutral-200">{item?.fileName}</span>
+                <span className="min-w-0 flex-1 truncate text-neutral-200">
+                  {item === undefined ? null : mediaName(item)}
+                </span>
                 <span className="shrink-0 font-mono text-neutral-400">
                   {rate === undefined ? '' : formatTimecode(toFrames(hit.from), rate)}
                 </span>

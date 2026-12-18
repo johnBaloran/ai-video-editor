@@ -12,6 +12,10 @@ export type TimelineAction =
   | { readonly type: 'previousEdit' }
   | { readonly type: 'nextEdit' }
   | { readonly type: 'split' }
+  | { readonly type: 'copy' }
+  | { readonly type: 'paste' }
+  /** Switch between the select tool and the blade (click a clip to cut it there). */
+  | { readonly type: 'tool'; readonly tool: 'select' | 'blade' }
   | { readonly type: 'delete'; readonly ripple: boolean }
   | { readonly type: 'nudge'; readonly frames: number }
   | { readonly type: 'selectAll' }
@@ -65,6 +69,10 @@ export function timelineAction(input: KeyInput): TimelineAction | null {
         return { type: 'split' };
       case 'a':
         return { type: 'selectAll' };
+      case 'c':
+        return { type: 'copy' };
+      case 'v':
+        return { type: 'paste' };
       default:
         return null;
     }
@@ -105,6 +113,10 @@ export function timelineAction(input: KeyInput): TimelineAction | null {
       return { type: 'deselect' };
     case 's':
       return { type: 'toggleSnapping' };
+    case 'b':
+      return { type: 'tool', tool: 'blade' };
+    case 'v':
+      return { type: 'tool', tool: 'select' };
     case '=':
     case '+':
       return { type: 'zoom', factor: 1.5 };
@@ -127,7 +139,10 @@ export const SHORTCUTS: readonly { readonly keys: string; readonly action: strin
   { keys: '← →', action: 'Step one frame (⇧ ten)' },
   { keys: '↑ ↓', action: 'Previous / next edit point' },
   { keys: 'Home / End', action: 'Start / end of sequence' },
-  { keys: '⌘K or ⌘B', action: 'Split at playhead (blade)' },
+  { keys: '⌘K or ⌘B', action: 'Split at playhead' },
+  { keys: 'B / V', action: 'Blade tool (click a clip to cut it; ⌥ cuts one track) / select tool' },
+  { keys: '⌘C / ⌘V', action: 'Copy clips / paste them at the playhead' },
+  { keys: 'Right-click', action: 'Clip, track and media actions' },
   { keys: 'Delete', action: 'Delete selected clips (or the selected marker)' },
   { keys: '⇧Delete', action: 'Ripple delete selected clips' },
   { keys: '⌥← ⌥→', action: 'Nudge selected clips one frame (⇧ ten)' },

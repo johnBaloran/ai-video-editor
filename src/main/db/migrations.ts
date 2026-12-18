@@ -440,6 +440,15 @@ export const PROJECT_MIGRATIONS: readonly Migration[] = [
         CHECK (language IN ('auto', 'en', 'tl', 'taglish'));
     `,
   },
+  {
+    version: 26,
+    name: 'media display names',
+    sql: `
+      -- A name shown in the app instead of the file name (the file itself is never renamed).
+      ALTER TABLE media ADD COLUMN display_name TEXT
+        CHECK (display_name IS NULL OR length(display_name) BETWEEN 1 AND 200);
+    `,
+  },
 ];
 
 /** app.sqlite in Electron's userData folder: app-wide state only. */

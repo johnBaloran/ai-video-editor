@@ -10,6 +10,8 @@ interface TimelineToolbarProps {
   readonly canSplit: boolean;
   readonly hasSelection: boolean;
   readonly snapping: boolean;
+  readonly tool: 'select' | 'blade';
+  readonly onTool: (tool: 'select' | 'blade') => void;
   readonly onSplit: () => void;
   readonly onDelete: (ripple: boolean) => void;
   readonly onToggleSnapping: () => void;
@@ -79,6 +81,25 @@ export function TimelineToolbar(props: TimelineToolbarProps): ReactElement {
       <span data-testid="timeline-timecode" className="mr-2 font-mono text-xs text-neutral-200">
         {props.timecode}
       </span>
+      <Tool
+        label="Select tool (V)"
+        pressed={props.tool === 'select'}
+        onClick={() => {
+          props.onTool('select');
+        }}
+      >
+        Select
+      </Tool>
+      <Tool
+        label="Blade tool (B): click a clip to cut it there; ⌥-click cuts only that track"
+        pressed={props.tool === 'blade'}
+        onClick={() => {
+          props.onTool('blade');
+        }}
+      >
+        Blade
+      </Tool>
+      <span className="mx-1 h-4 w-px bg-neutral-700" />
       <Tool label="Split at playhead" disabled={!props.canSplit} onClick={props.onSplit}>
         Split
       </Tool>

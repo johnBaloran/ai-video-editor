@@ -290,8 +290,8 @@ void app.whenReady().then(async () => {
       proposals,
       jobs: jobRequests,
       autoApply: () => appStore.getPreference('assistantApply') === 'auto',
-      generate: (recipeId, musicMediaId) =>
-        generateCommand(projects, mediaService, recipeId, musicMediaId),
+      generate: (recipeId, musicMediaId, timing) =>
+        generateCommand(projects, mediaService, recipeId, musicMediaId, timing),
       stills: async (mediaId, at, count) => {
         const target = projects.currentTarget();
         const record = target === null ? undefined : getMediaRecord(target.db, mediaId);

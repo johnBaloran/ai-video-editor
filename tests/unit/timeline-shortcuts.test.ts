@@ -95,6 +95,7 @@ describe('source ranges from marks', () => {
     favourite: false,
     role: 'footage',
     language: 'auto',
+    displayName: null,
     tags: [],
     proxyRecommended: false,
     tempo: null,

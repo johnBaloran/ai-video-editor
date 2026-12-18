@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
-import type { PointerEvent, ReactElement } from 'react';
+import type { MouseEvent, PointerEvent, ReactElement } from 'react';
 
 import { mediaUrl } from '../../../../shared/media-urls';
-import { displaySize, FILMSTRIP_FRAMES } from '../../../../shared/model/media';
+import { displaySize, FILMSTRIP_FRAMES, mediaName } from '../../../../shared/model/media';
 import type { MediaItem } from '../../../../shared/model/media';
 import { playedFrames } from '../../../../shared/timeline/speed';
 import { framesBeforeCut } from '../../../../shared/timeline/transitions';
@@ -30,6 +30,9 @@ interface TimelineClipProps {
   readonly linkedSelected: boolean;
   readonly locked: boolean;
   readonly onPointerDown: (event: PointerEvent, clip: Clip, part: ClipPart) => void;
+  readonly onContextMenu: (event: MouseEvent, clip: Clip) => void;
+  /** The blade tool is on: clicking cuts, so there are no trim handles. */
+  readonly blade: boolean;
 }
 
 /** Seconds into the source at x pixels from the clip's left edge (display only). */
@@ -190,7 +193,8 @@ function Waveform(
 }
 
 export function TimelineClip(props: TimelineClipProps): ReactElement {
-  const { clip, item, kind, pxPerFrame, selected, linkedSelected, locked, onPointerDown } = props;
+  const { clip, item, kind, pxPerFrame, selected, linkedSelected, locked, onPointerDown, blade } =
+    props;
   const left = clip.start * pxPerFrame;
   const width = Math.max(1, clip.duration * pxPerFrame);
   const missing = item === undefined || item.status === 'missing';
@@ -201,8 +205,8 @@ export function TimelineClip(props: TimelineClipProps): ReactElement {
     : linkedSelected
       ? 'ring-1 ring-amber-300/60'
       : '';
-  const name = item?.fileName ?? 'Missing media';
-  const handles = !locked && width > HANDLE_WIDTH * 3;
+  const name = item === undefined ? 'Missing media' : mediaName(item);
+  const handles = !locked && !blade && width > HANDLE_WIDTH * 3;
 
   const transition = clip.transition;
   const marker =
@@ -232,6 +236,9 @@ export function TimelineClip(props: TimelineClipProps): ReactElement {
         style={{ left, width, height: props.laneHeight - 4 }}
         onPointerDown={(event) => {
           onPointerDown(event, clip, 'body');
+        }}
+        onContextMenu={(event) => {
+          props.onContextMenu(event, clip);
         }}
       >
         <div

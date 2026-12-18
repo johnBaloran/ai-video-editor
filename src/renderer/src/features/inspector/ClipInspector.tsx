@@ -21,6 +21,7 @@ import { sourceUnits } from '../../../../shared/timeline/speed';
 import { libraryLookup } from '../timeline/edits';
 import { TransformControls } from './TransformControls';
 import { sendTimelineCommand } from '../timeline/run-action';
+import { mediaName } from '../../../../shared/model/media';
 
 function Row({
   label,
@@ -186,7 +187,7 @@ function ClipDetails({
   return (
     <div className="p-3" data-testid="clip-inspector">
       <p className="mb-2 truncate text-sm text-neutral-100" title={item?.path}>
-        {item?.fileName ?? 'Missing media'}
+        {item === undefined ? 'Missing media' : mediaName(item)}
       </p>
       <Row label="Track">{track?.name ?? '—'}</Row>
       <Row label="Start">{formatTimecode(clip.start, rate)}</Row>

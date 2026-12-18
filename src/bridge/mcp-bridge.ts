@@ -339,10 +339,33 @@ server.registerTool(
   'propose_sequence_from_recipe',
   {
     description:
-      'Proposes generating a new sequence from a recipe, on the beats of a song (musicMediaId, or null for timing in seconds): the reel’s shape with every slot marked. The user approves it in the app; then fill the slots with propose_edits (timeline.place).',
+      'Proposes generating a new sequence from a recipe, on the beats of a song (musicMediaId, or null for timing in seconds): every slot marked, at the footage’s frame rate and shape (or the reference’s, when the recipe’s shape is "reference"). Optionally start partway into the song and set the reel’s length — one proposal instead of generating and trimming. The user approves it in the app; then fill the slots with propose_edits (timeline.place).',
     inputSchema: z.object({
       recipeId: z.uuid(),
       musicMediaId: z.uuid().nullable(),
+      musicStartSeconds: z
+        .number()
+        .min(0)
+        .nullable()
+        .optional()
+        .describe(
+          'Where in the song to start, in seconds (moved to the nearest beat; that beat becomes 0:00). Omit for the first beat',
+        ),
+      lengthSeconds: z
+        .number()
+        .min(1)
+        .max(3600)
+        .nullable()
+        .optional()
+        .describe(
+          'Reel length in seconds; the end is cut back to a whole beat. Close recipes stop early if their slots run out — use a loose recipe (it repeats the pattern) to fill a length',
+        ),
+      fadeOutSeconds: z
+        .number()
+        .min(0)
+        .max(30)
+        .optional()
+        .describe('Fade the music out over its last N seconds (default 0)'),
       title: z.string().min(1).max(120),
       why: z.string().max(500),
     }),

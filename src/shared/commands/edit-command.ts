@@ -10,6 +10,7 @@ import {
   CollectionNameSchema,
   DERIVED_KINDS,
   DERIVED_STATUSES,
+  DisplayNameSchema,
   MediaRecordSchema,
   TagSchema,
 } from '../model/media';
@@ -52,6 +53,15 @@ export const SetLanguageCommandSchema = z
       .min(1)
       .max(MAX_BATCH)
       .readonly(),
+  })
+  .readonly();
+
+/** Names an item in the app (null: back to its file name). The file is never renamed. */
+export const RenameMediaCommandSchema = z
+  .object({
+    type: z.literal('media.rename'),
+    mediaId: z.uuid(),
+    name: DisplayNameSchema.nullable(),
   })
   .readonly();
 
@@ -170,6 +180,7 @@ const USER_COMMAND_SCHEMAS = [
   RenameProjectCommandSchema,
   SetFavouriteCommandSchema,
   SetLanguageCommandSchema,
+  RenameMediaCommandSchema,
   SetTagsCommandSchema,
   CreateCollectionCommandSchema,
   DeleteCollectionCommandSchema,
@@ -212,6 +223,7 @@ const COMMAND_LABELS: Readonly<Record<EditCommandType, string>> = {
   'project.rename': 'Rename Project',
   'media.setFavourite': 'Favourite',
   'media.setLanguage': 'Transcription Language',
+  'media.rename': 'Rename Media',
   'media.setTags': 'Edit Tags',
   'collection.create': 'New Collection',
   'collection.delete': 'Delete Collection',

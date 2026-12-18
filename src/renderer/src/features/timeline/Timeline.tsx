@@ -1,10 +1,21 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
+import type {
+  DragEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+} from 'react';
 
 import { toFrames } from '../../../../shared/brand';
 import type { TimelineCommand } from '../../../../shared/commands/timeline-commands';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Clip, Marker, SequenceTimeline, TrackKind } from '../../../../shared/model/timeline';
+import type {
+  Clip,
+  Marker,
+  SequenceTimeline,
+  Track,
+  TrackKind,
+} from '../../../../shared/model/timeline';
 import { sequenceDuration } from '../../../../shared/timeline/invariants';
 import { formatTimecode } from '../../../../shared/time';
 import { EmptyState } from '../../components/Panel';
@@ -18,6 +29,9 @@ import {
   setTrimFrames,
 } from '../../state/store';
 import { isTypingTarget } from '../../lib/hooks';
+import { showMenu } from '../../lib/context-menu';
+import { clipMenu, trackMenu } from './timeline-menus';
+import { menuContext, runTimelineMenuAction } from './timeline-menu-actions';
 import { keyInput, timelineAction } from './keymap';
 import { runTimelineAction, sendTimelineCommand, splitAtPlayhead } from './run-action';
 import type { TimelineView } from '../../state/store';
@@ -38,6 +52,7 @@ import {
   rollCommand,
   slipCommand,
   trimFramesFor,
+  splitCommand,
 } from './edits';
 import {
   clampDelta,
@@ -275,11 +290,51 @@ function TimelineEditor({
     window.addEventListener('pointercancel', onUp);
   }
 
+  /** Blade: cut the clip at the frame clicked (snapping to the playhead); ⌥ cuts this track only. */
+  const blade = (event: ReactPointerEvent, clip: Clip): void => {
+    const track = sequence.tracks.find((candidate) => candidate.id === clip.trackId);
+    if (track === undefined || track.locked) {
+      return;
+    }
+    const raw = xToBoundary(contentX(event.clientX), pxPerFrame);
+    const at = snapping && Math.abs(raw - playhead) <= SNAP_PIXELS / pxPerFrame ? playhead : raw;
+    const alone = event.altKey;
+    const command = splitCommand(sequence, [clip.id], at, !alone);
+    if (command !== null) {
+      send(command);
+    }
+  };
+
+  /** Right-click: the menu acts on the selection when the clip is in it, else on the clip. */
+  const openMenu = (clip: Clip | null, track: Track | null): void => {
+    if (clip !== null && !selectedGroup.has(clip.id)) {
+      updateTimelineView({ selection: [clip.id] });
+    }
+    const context = menuContext(sequence);
+    void showMenu(clip === null ? trackMenu(context, track) : clipMenu(context, clip)).then(
+      (action) => {
+        const current = activeSequence(getState());
+        if (action !== null && current !== undefined) {
+          runTimelineMenuAction(action, current, clip, track, fit);
+        }
+      },
+    );
+  };
+  const onClipContextMenu = (event: ReactMouseEvent, clip: Clip): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    openMenu(clip, sequence.tracks.find((track) => track.id === clip.trackId) ?? null);
+  };
+
   const onClipPointerDown = (event: ReactPointerEvent, clip: Clip, part: ClipPart): void => {
     if (event.button !== 0) {
       return;
     }
     event.stopPropagation();
+    if (view.tool === 'blade') {
+      blade(event, clip);
+      return;
+    }
     // ⇧ on an edit point between two clips rolls the cut; ⌥ on a clip slips its footage.
     const cut = part === 'start' ? clip.start : clip.start + clip.duration;
     const butted =
@@ -512,6 +567,10 @@ function TimelineEditor({
         canSplit={split !== null}
         hasSelection={view.selection.length > 0}
         snapping={snapping}
+        tool={view.tool}
+        onTool={(tool) => {
+          updateTimelineView({ tool });
+        }}
         onSplit={() => {
           if (split !== null) {
             send(split);
@@ -575,6 +634,16 @@ function TimelineEditor({
                   key={lane.track.id}
                   track={lane.track}
                   height={lane.height}
+                  soloed={view.soloTrackId === lane.track.id}
+                  onSolo={() => {
+                    updateTimelineView({
+                      soloTrackId: view.soloTrackId === lane.track.id ? null : lane.track.id,
+                    });
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(null, lane.track);
+                  }}
                   onUpdate={(changes) => {
                     send({
                       type: 'track.update',
@@ -596,7 +665,7 @@ function TimelineEditor({
             <div
               ref={lanesRef}
               aria-label="Timeline tracks"
-              className="relative"
+              className={`relative ${view.tool === 'blade' ? 'cursor-crosshair' : ''}`}
               style={{ width: contentWidth, height: lanesHeight(lanes) }}
               onPointerDown={(event) => {
                 if (event.button === 0 && !event.shiftKey && !event.metaKey) {
@@ -636,6 +705,10 @@ function TimelineEditor({
                   data-testid={`lane-${lane.track.name}`}
                   className={`absolute right-0 left-0 border-b border-neutral-800 ${lane.track.kind === 'video' ? 'bg-neutral-950/40' : 'bg-neutral-950/70'}`}
                   style={{ top: lane.top, height: lane.height }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(null, lane.track);
+                  }}
                 >
                   {shown.clips
                     .filter(
@@ -659,6 +732,8 @@ function TimelineEditor({
                         linkedSelected={selectedGroup.has(clip.id)}
                         locked={lane.track.locked}
                         onPointerDown={onClipPointerDown}
+                        onContextMenu={onClipContextMenu}
+                        blade={view.tool === 'blade'}
                       />
                     ))}
                   {shown.texts

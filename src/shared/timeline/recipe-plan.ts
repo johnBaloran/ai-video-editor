@@ -1,6 +1,6 @@
 /**
- * Lays a recipe onto music: a new sequence in the recipe's format with the music on
- * A1 (starting on its first beat) and one range marker per slot, snapped to the beat grid. Pure,
+ * Lays a recipe onto music: a new sequence with the music on A1 (from its first beat, or a chosen
+ * beat) and one range marker per slot, snapped to the beat grid. Pure,
  * so the result can be previewed, unit-tested, and applied as one exact, undoable edit.
  */
 import { cameraWords } from '../model/recipe';
@@ -8,7 +8,7 @@ import { toFrames } from '../brand';
 import type { Recipe, RecipeSlot } from '../model/recipe';
 import type { Rhythm } from '../model/rhythm';
 import type { Clip, Marker, MarkerColour, SequenceTimeline, Track } from '../model/timeline';
-import { DEFAULT_TRACKS } from '../model/timeline';
+import { DEFAULT_TRACKS, NEUTRAL_AUDIO } from '../model/timeline';
 import { convertFrames, microsToFrames } from '../time';
 import type { Rational } from '../time';
 import type { MediaFacts } from './media-facts';
@@ -21,10 +21,29 @@ export interface MusicInput {
   readonly rhythm: Rhythm | null;
 }
 
+/** Which part of the song to use. */
+export interface MusicTiming {
+  /** Where in the song to start, in seconds — moved to the nearest beat. Null: its first beat. */
+  readonly startSeconds: number | null;
+  /** How long the reel should be, in seconds — cut back to a whole beat. Null: as long as it runs. */
+  readonly lengthSeconds: number | null;
+  /** Fade the music out over its last this-many seconds (0: no fade). */
+  readonly fadeOutSeconds: number;
+}
+
+export const WHOLE_SONG: MusicTiming = {
+  startSeconds: null,
+  lengthSeconds: null,
+  fadeOutSeconds: 0,
+};
+
 export interface PlanInput {
   readonly recipe: Recipe;
   readonly music: MusicInput | null;
+  readonly timing: MusicTiming;
   readonly frameRate: Rational;
+  /** The sequence's picture size. */
+  readonly size: { readonly width: number; readonly height: number };
   readonly createdAt: string;
   /** Makes a fresh id (the number needed depends on the music in loose mode). */
   readonly newId: () => string;
@@ -58,8 +77,60 @@ function frameAtBeat(grid: readonly number[], beat: number): number {
   return Math.round(from + (beat - lower) * (to - from));
 }
 
+/** Index of the beat nearest to `us` (0 without beats). */
+function nearestBeat(beatsUs: readonly number[], us: number): number {
+  let best = 0;
+  beatsUs.forEach((beat, index) => {
+    if (Math.abs(beat - us) < Math.abs((beatsUs[best] ?? 0) - us)) {
+      best = index;
+    }
+  });
+  return best;
+}
+
+/**
+ * Keeps slots until `seconds` is used up, shortening the last one: to whole beats with a tempo
+ * (so the end lands on a beat), otherwise to the second.
+ */
+export function fitSlots(
+  slots: readonly RecipeSlot[],
+  bpm: number | null,
+  seconds: number,
+): RecipeSlot[] {
+  const out: RecipeSlot[] = [];
+  if (bpm !== null) {
+    const available = Math.floor((seconds * bpm) / 60);
+    let at = 0;
+    for (const slot of slots) {
+      const beats = slot.beats ?? (slot.seconds * bpm) / 60;
+      const kept = Math.min(beats, available - at);
+      if (kept < 0.5) {
+        break;
+      }
+      const whole = kept < beats ? Math.floor(kept * 2) / 2 : beats;
+      out.push(
+        whole === beats && slot.beats !== null
+          ? slot
+          : { ...slot, beats: whole, seconds: Number(((whole * 60) / bpm).toFixed(3)) },
+      );
+      at += whole;
+    }
+    return out;
+  }
+  let used = 0;
+  for (const slot of slots) {
+    const kept = Math.min(slot.seconds, seconds - used);
+    if (kept < 0.1) {
+      break;
+    }
+    out.push(kept === slot.seconds ? slot : { ...slot, seconds: Number(kept.toFixed(3)) });
+    used += kept;
+  }
+  return out;
+}
+
 export function planSequence(input: PlanInput): SequenceTimeline {
-  const { recipe, music, frameRate } = input;
+  const { recipe, music, frameRate, timing } = input;
   const take = input.newId;
 
   const sequenceId = take();
@@ -77,21 +148,41 @@ export function planSequence(input: PlanInput): SequenceTimeline {
   const musicClipId = take();
   const fps = frameRate.num / frameRate.den;
 
-  // Slot boundaries: on the beat grid when the music has a beat, otherwise by seconds.
-  const rhythm = music?.rhythm ?? null;
+  // Slot boundaries: on the beat grid when the music has a beat, otherwise by seconds. A chosen
+  // start moves to its nearest beat, and the grid starts there.
+  const songSeconds =
+    music === null ? null : music.facts.length / (music.facts.rate.num / music.facts.rate.den);
+  const wantedUs = Math.max(0, (timing.startSeconds ?? 0) * 1_000_000);
+  const measured = music?.rhythm ?? null;
+  const fromBeat =
+    measured === null || timing.startSeconds === null ? 0 : nearestBeat(measured.beatsUs, wantedUs);
+  const rhythm =
+    measured === null ? null : { ...measured, beatsUs: measured.beatsUs.slice(fromBeat) };
   const onBeats = rhythm !== null && rhythm.bpm !== null && rhythm.beatsUs.length >= 2;
+  const startUs = onBeats
+    ? (rhythm.beatsUs[0] ?? 0)
+    : Math.min(wantedUs, Math.max(0, ((songSeconds ?? 0) - 1) * 1_000_000));
+  const remaining = songSeconds === null ? null : Math.max(0, songSeconds - startUs / 1_000_000);
   const secondsOfMusic =
-    music === null
-      ? null
-      : music.facts.length / (music.facts.rate.num / music.facts.rate.den) -
-        (onBeats ? (rhythm.beatsUs[0] ?? 0) / 1_000_000 : 0);
-  const slots =
+    remaining === null || timing.lengthSeconds === null
+      ? remaining
+      : Math.min(remaining, timing.lengthSeconds);
+  const bpm = onBeats ? rhythm.bpm : null;
+  const pattern =
     recipe.match === 'loose' && secondsOfMusic !== null
-      ? looseSlots(recipe.slots, onBeats ? rhythm.bpm : null, secondsOfMusic)
+      ? looseSlots(recipe.slots, bpm, secondsOfMusic)
       : recipe.slots;
+  // A target length (without music: the length alone) cuts the pattern back to fit.
+  const limit = secondsOfMusic !== null && timing.lengthSeconds !== null ? secondsOfMusic : null;
+  const slots =
+    limit !== null
+      ? fitSlots(pattern, bpm, limit)
+      : music === null && timing.lengthSeconds !== null
+        ? fitSlots(pattern, null, timing.lengthSeconds)
+        : pattern;
   const totalBeats = slots.reduce((sum, slot) => sum + (slot.beats ?? 0), 0);
   const grid = onBeats ? beatGrid(rhythm, frameRate, Math.ceil(totalBeats) + 1) : [];
-  const secondsPerBeat = onBeats ? 60 / rhythm.bpm : null;
+  const secondsPerBeat = bpm === null ? null : 60 / bpm;
 
   const markers: Marker[] = [];
   let beat = 0;
@@ -129,9 +220,8 @@ export function planSequence(input: PlanInput): SequenceTimeline {
   const clips: Clip[] = [];
   const audioTrack = tracks.find((track) => track.kind === 'audio' && track.index === 0);
   if (music !== null && music.facts.hasAudio && audioTrack !== undefined && total > 0) {
-    // Start the music on its first beat, so the downbeat lands on frame 0.
-    const firstBeatUs = onBeats ? (rhythm.beatsUs[0] ?? 0) : 0;
-    const sourceIn = microsToFrames(firstBeatUs, music.facts.rate, 'round');
+    // Start the music on its first (or chosen) beat, so that beat lands on frame 0.
+    const sourceIn = microsToFrames(startUs, music.facts.rate, 'round');
     const available = convertFrames(
       toFrames(Math.max(0, music.facts.length - sourceIn)),
       music.facts.rate,
@@ -139,6 +229,7 @@ export function planSequence(input: PlanInput): SequenceTimeline {
       'floor',
     );
     const duration = Math.min(total, available);
+    const fadeOut = Math.min(duration, Math.round(Math.max(0, timing.fadeOutSeconds) * fps));
     if (duration >= 1) {
       clips.push({
         id: musicClipId,
@@ -148,6 +239,7 @@ export function planSequence(input: PlanInput): SequenceTimeline {
         duration: toFrames(duration),
         sourceIn,
         linkId: null,
+        ...(fadeOut > 0 ? { audio: { ...NEUTRAL_AUDIO, fadeOut: toFrames(fadeOut) } } : {}),
       });
     }
   }
@@ -157,8 +249,8 @@ export function planSequence(input: PlanInput): SequenceTimeline {
       id: sequenceId,
       name: music === null ? recipe.name : `${recipe.name} — ${music.fileName}`.slice(0, 200),
       frameRate,
-      width: recipe.width,
-      height: recipe.height,
+      width: input.size.width,
+      height: input.size.height,
       sampleRate: 48_000,
       createdAt: input.createdAt,
     },

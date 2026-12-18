@@ -1,9 +1,8 @@
 import { FootageMoments } from './FootageMoments';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, MouseEvent, ReactElement } from 'react';
 
-import type { MediaItem } from '../../../../shared/model/media';
 import { EmptyState } from '../../components/Panel';
 import {
   formatCodec,
@@ -32,6 +31,12 @@ import {
 import type { SortKey } from './filter';
 import { endMediaDrag, startMediaDrag } from './drag';
 import { MediaTile } from './MediaTile';
+import { mediaMenu } from './media-menu';
+import { runMediaMenuAction } from './media-menu-actions';
+import { RenameDialog } from './RenameDialog';
+import { showMenu } from '../../lib/context-menu';
+import { mediaName } from '../../../../shared/model/media';
+import type { MediaItem } from '../../../../shared/model/media';
 
 const SORT_LABELS: Readonly<Record<SortKey, string>> = {
   recorded: 'Date recorded',
@@ -97,6 +102,24 @@ export function MediaBrowser(): ReactElement {
   const open = (id: string): void => {
     setSelection([id]);
     setViewerMedia(id);
+  };
+  const [renaming, setRenaming] = useState<MediaItem | null>(null);
+  const hasSequence = useAppState((state) => state.timeline.sequences.length > 0);
+  /** Right-click: acts on the selection when the item is part of it, else on the item alone. */
+  const menu = (id: string): void => {
+    const targets = selection.includes(id) ? selection : [id];
+    if (!selection.includes(id)) {
+      setSelection([id]);
+    }
+    const chosen = targets.flatMap((target) => {
+      const found = library.media.find((candidate) => candidate.id === target);
+      return found === undefined ? [] : [found];
+    });
+    void showMenu(mediaMenu(chosen, { hasSequence })).then((action) => {
+      if (action !== null) {
+        runMediaMenuAction(action, chosen, setRenaming);
+      }
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -279,6 +302,7 @@ export function MediaBrowser(): ReactElement {
           selected={selected}
           onSelect={select}
           onOpen={open}
+          onMenu={menu}
           dragProps={dragProps}
           uses={uses}
         />
@@ -288,8 +312,17 @@ export function MediaBrowser(): ReactElement {
           selected={selected}
           onSelect={select}
           onOpen={open}
+          onMenu={menu}
           dragProps={dragProps}
           uses={uses}
+        />
+      )}
+      {renaming === null ? null : (
+        <RenameDialog
+          item={renaming}
+          onClose={() => {
+            setRenaming(null);
+          }}
         />
       )}
     </div>
@@ -310,6 +343,7 @@ interface ViewProps {
   readonly selected: ReadonlySet<string>;
   readonly onSelect: (id: string, event: MouseEvent) => void;
   readonly onOpen: (id: string) => void;
+  readonly onMenu: (id: string) => void;
 }
 
 function MediaGrid({
@@ -317,6 +351,7 @@ function MediaGrid({
   selected,
   onSelect,
   onOpen,
+  onMenu,
   dragProps,
   uses,
 }: ViewProps): ReactElement {
@@ -372,6 +407,9 @@ function MediaGrid({
                     onOpen={() => {
                       onOpen(item.id);
                     }}
+                    onMenu={() => {
+                      onMenu(item.id);
+                    }}
                     dragProps={dragProps(item.id)}
                   />
                 ))}
@@ -389,6 +427,7 @@ function MediaList({
   selected,
   onSelect,
   onOpen,
+  onMenu,
   dragProps,
   uses,
 }: ViewProps): ReactElement {
@@ -436,7 +475,7 @@ function MediaList({
                 key={item.id}
                 role="option"
                 aria-selected={selected.has(item.id)}
-                aria-label={item.fileName}
+                aria-label={mediaName(item)}
                 className={`absolute left-0 grid w-full ${LIST_COLUMNS} items-center gap-2 px-2 text-xs ${
                   selected.has(item.id) ? 'bg-sky-900/60' : 'hover:bg-neutral-800/60'
                 } ${item.status === 'missing' ? 'text-red-400' : 'text-neutral-300'}`}
@@ -447,11 +486,15 @@ function MediaList({
                 onDoubleClick={() => {
                   onOpen(item.id);
                 }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onMenu(item.id);
+                }}
                 {...dragProps(item.id)}
               >
                 <span className="truncate" title={item.path}>
                   {item.favourite ? <span className="mr-1 text-amber-400">★</span> : null}
-                  {item.fileName}
+                  {mediaName(item)}
                 </span>
                 <span className="font-mono tabular-nums">
                   {formatDuration(item.info.durationUs)}

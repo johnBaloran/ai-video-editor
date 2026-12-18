@@ -5,7 +5,12 @@ import type { Recipe } from '../../src/shared/model/recipe';
 import type { Rhythm } from '../../src/shared/model/rhythm';
 import { checkTimeline } from '../../src/shared/timeline/invariants';
 import type { MediaFacts } from '../../src/shared/timeline/media-facts';
-import { looseSlots, planSequence } from '../../src/shared/timeline/recipe-plan';
+import {
+  fitSlots,
+  looseSlots,
+  planSequence,
+  WHOLE_SONG,
+} from '../../src/shared/timeline/recipe-plan';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 /** A fresh, predictable id generator for each plan. */
@@ -43,6 +48,7 @@ const recipe = (slots: Recipe['slots']): Recipe => ({
   name: 'Woods',
   width: 1080,
   height: 1920,
+  shape: 'footage',
   sourceBpm: 120,
   match: 'close',
   slots,
@@ -57,6 +63,8 @@ describe('planSequence', () => {
       recipe: recipe([slot(2, 1, 'wide'), slot(1, 0.5), slot(4, 2, 'drop')]),
       music,
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
@@ -84,6 +92,8 @@ describe('planSequence', () => {
       recipe: recipe([slot(2, 1.2), slot(1, 0.4)]),
       music: { ...music, rhythm: { ...rhythm, bpm: null, beatsUs: [] } },
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
@@ -97,6 +107,8 @@ describe('planSequence', () => {
       recipe: recipe([slot(null, 1), slot(null, 2)]),
       music: null,
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
@@ -114,6 +126,8 @@ describe('planSequence', () => {
       recipe: recipe([slot(0.5, 0.25), slot(1.5, 0.75)]),
       music: { ...music, facts: short },
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
@@ -144,6 +158,8 @@ describe('planSequence', () => {
       recipe: recipe([slot(2, 1), slot(1, 0.5)]),
       music,
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
@@ -152,11 +168,59 @@ describe('planSequence', () => {
       recipe: { ...recipe([slot(2, 1), slot(1, 0.5)]), match: 'loose' },
       music,
       frameRate: at30,
+      timing: WHOLE_SONG,
+      size: { width: 1080, height: 1920 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: ids(),
     });
     // 60 s of music after the 0.3 s lead-in ≈ 119 beats, filled by repeating 2 + 1 (snapped to bars).
     expect(loose.markers.length).toBeGreaterThan(40);
     expect(loose.markers.at(-1)?.start).toBeGreaterThan(1700);
+  });
+});
+
+describe('song start and length', () => {
+  const plan = (timing: Partial<typeof WHOLE_SONG>, match: 'close' | 'loose' = 'loose') =>
+    planSequence({
+      recipe: { ...recipe([slot(2, 1), slot(1, 0.5)]), match },
+      music,
+      frameRate: at30,
+      timing: { ...WHOLE_SONG, ...timing },
+      size: { width: 1920, height: 1080 },
+      createdAt: '2026-12-09T12:00:00.000Z',
+      newId: ids(),
+    });
+
+  it('starts the music on the beat nearest the chosen time', () => {
+    // Beats at 0.3, 0.8, … s: 10 s is nearest the beat at 9.8 s (= 470,400 samples).
+    const made = plan({ startSeconds: 10 });
+    expect(made.clips[0]).toMatchObject({ start: 0, sourceIn: 470_400 });
+    expect(made.markers[0]?.start).toBe(0);
+  });
+
+  it('cuts the reel back to whole beats of the chosen length, and fades out', () => {
+    // 17.2 s at 120 BPM → 34 whole beats = 17 s = 510 frames.
+    const made = plan({ startSeconds: 10, lengthSeconds: 17.2, fadeOutSeconds: 2 });
+    const end = Math.max(...made.markers.map((m) => m.start + m.duration));
+    expect(end).toBe(510);
+    expect(made.clips[0]).toMatchObject({ duration: 510 });
+    expect(made.clips[0]?.audio?.fadeOut).toBe(60);
+  });
+
+  it('a close recipe stops when its slots run out, or earlier at the length', () => {
+    expect(plan({ lengthSeconds: 60 }, 'close').markers).toHaveLength(2);
+    const short = plan({ lengthSeconds: 1.2 }, 'close');
+    expect(short.markers.map((m) => [m.start, m.duration])).toEqual([[0, 30]]);
+  });
+
+  it('uses the size it is given, whatever the recipe’s shape', () => {
+    expect(plan({}).sequence).toMatchObject({ width: 1920, height: 1080 });
+  });
+});
+
+describe('fitSlots', () => {
+  it('trims the last slot to whole half beats, and drops what does not fit', () => {
+    expect(fitSlots([slot(4, 2), slot(4, 2)], 120, 3.2).map((s) => s.beats)).toEqual([4, 2]);
+    expect(fitSlots([slot(null, 2), slot(null, 2)], null, 3).map((s) => s.seconds)).toEqual([2, 1]);
   });
 });

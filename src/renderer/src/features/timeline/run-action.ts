@@ -6,7 +6,8 @@
 import { matchSlots } from '../../../../shared/analysis/slot-match';
 import type { Footage } from '../../../../shared/analysis/slot-match';
 import type { MediaItem } from '../../../../shared/model/media';
-import type { Marker } from '../../../../shared/model/timeline';
+import type { Clip, Marker } from '../../../../shared/model/timeline';
+import { sourceUnits } from '../../../../shared/timeline/speed';
 import type { Rational } from '../../../../shared/time';
 import { loadAnalysis } from '../inspector/analysis-data';
 import { toFrames } from '../../../../shared/brand';
@@ -68,20 +69,85 @@ export function splitAtPlayhead(
   return splitCommand(sequence, targets, playhead);
 }
 
+/** Clips taken by Copy (⌘C), for Paste (UI state; never saved). */
+let copiedClips: readonly Clip[] = [];
+
+export function hasCopiedClips(): boolean {
+  return copiedClips.length > 0;
+}
+
+/**
+ * Paste: the copied clips at the playhead, back to back in time order, on the tracks they came
+ * from (a picture and its linked sound go together). Grade, speed and mix stay behind — Paste
+ * grade carries a look.
+ */
+function pasteCommand(sequence: SequenceTimeline, state: AppState): TimelineCommand | null {
+  const lookup = libraryLookup(state.library.media);
+  const rate = sequence.sequence.frameRate;
+  const usable = new Set(sequence.tracks.filter((track) => !track.locked).map((track) => track.id));
+  const kindOf = new Map(sequence.tracks.map((track) => [track.id, track.kind]));
+  const ordered = [...copiedClips].sort((a, b) => a.start - b.start);
+  const used = new Set<string>();
+  const items = ordered.flatMap((clip) => {
+    const facts = lookup(clip.mediaId);
+    if (used.has(clip.id) || facts === undefined) {
+      return [];
+    }
+    const partner = ordered.find(
+      (other) =>
+        other.id !== clip.id &&
+        clip.linkId !== null &&
+        other.linkId === clip.linkId &&
+        other.mediaId === clip.mediaId &&
+        kindOf.get(other.trackId) !== kindOf.get(clip.trackId),
+    );
+    used.add(clip.id);
+    if (partner !== undefined) {
+      used.add(partner.id);
+    }
+    const pair = [clip, partner].filter((part) => part !== undefined);
+    const on = (kind: 'video' | 'audio'): string | null => {
+      const part = pair.find((candidate) => kindOf.get(candidate.trackId) === kind);
+      return part !== undefined && usable.has(part.trackId) ? part.trackId : null;
+    };
+    const videoTrackId = on('video');
+    const audioTrackId = on('audio');
+    if (videoTrackId === null && audioTrackId === null) {
+      return [];
+    }
+    return [
+      {
+        mediaId: clip.mediaId,
+        sourceIn: clip.sourceIn,
+        sourceOut: toFrames(
+          clip.sourceIn + sourceUnits(clip, clip.duration, rate, facts.rate, 'ceil'),
+        ),
+        videoTrackId,
+        audioTrackId,
+      },
+    ];
+  });
+  return items.length === 0
+    ? null
+    : {
+        type: 'timeline.addClips',
+        sequenceId: sequence.sequence.id,
+        mode: 'overwrite',
+        at: toFrames(state.timelineView.playhead),
+        items,
+        newIds: freshIds(items.length * 8 + 8),
+      };
+}
+
 function seek(frame: number, limit: number): void {
   showSequenceInViewer();
   updateTimelineView({ playing: false, playhead: Math.min(Math.max(0, frame), limit) });
 }
 
 /** Inserts or overwrites the source viewer's item (its marked range) at the playhead on V1/A1. */
-function placeSource(
-  sequence: SequenceTimeline,
-  state: AppState,
-  mode: 'insert' | 'overwrite',
-): void {
+function placeSource(state: AppState, mode: 'insert' | 'overwrite'): void {
   const item = state.library.media.find((candidate) => candidate.id === state.viewerMediaId);
-  const projectRate = state.project?.settings.frameRate;
-  if (item === undefined || projectRate === undefined) {
+  if (item === undefined) {
     inform('Open a clip in the Source viewer first (double-click it in Media).');
     return;
   }
@@ -89,35 +155,52 @@ function placeSource(
     inform("That's a reference — it's for viewing and comparing, and can't go on the timeline.");
     return;
   }
+  placeMedia([item], mode);
+}
+
+/**
+ * Puts media (each its marked range, or all of it) at the playhead on V1/A1, back to back, and
+ * moves the playhead to the end of what was placed — like other editors.
+ */
+export function placeMedia(
+  items: readonly MediaItem[],
+  mode: 'insert' | 'overwrite' = 'overwrite',
+): void {
+  const state = getState();
+  const sequence = activeSequence(state);
+  const projectRate = state.project?.settings.frameRate;
+  if (sequence === undefined || projectRate === undefined || items.length === 0) {
+    return;
+  }
   const lookup = libraryLookup(state.library.media);
-  const marks = state.sourceMarks[item.id];
   const at = state.timelineView.playhead;
   const command = dropCommand(
     sequence,
-    [item],
+    items,
     at,
     undefined,
     mode,
     lookup,
-    freshIds(16),
-    (it, facts) => sourceRange(it, facts, marks, projectRate),
+    freshIds(items.length * 8 + 8),
+    (it, facts) => sourceRange(it, facts, state.sourceMarks[it.id], projectRate),
   );
-  const facts = lookup(item.id);
-  if (command === null || facts === undefined) {
+  if (command === null) {
     return;
   }
   sendTimelineCommand(command);
-  const placed = command.items[0];
-  if (placed !== undefined) {
-    // Like other editors, the playhead moves to the end of what was placed.
-    const length = convertFrames(
-      toFrames(placed.sourceOut - placed.sourceIn),
-      facts.rate,
-      sequence.sequence.frameRate,
-      'floor',
-    );
-    updateTimelineView({ playhead: at + length });
-  }
+  const length = command.items.reduce((sum, placed) => {
+    const facts = lookup(placed.mediaId);
+    return facts === undefined
+      ? sum
+      : sum +
+          convertFrames(
+            toFrames(placed.sourceOut - placed.sourceIn),
+            facts.rate,
+            sequence.sequence.frameRate,
+            'floor',
+          );
+  }, 0);
+  updateTimelineView({ playhead: at + length });
 }
 
 /**
@@ -330,6 +413,29 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       }
       return;
     }
+    case 'copy': {
+      const group = withLinked(sequence.clips, view.selection);
+      if (group.size > 0) {
+        copiedClips = sequence.clips.filter((clip) => group.has(clip.id));
+      }
+      return;
+    }
+    case 'paste': {
+      const command = copiedClips.length === 0 ? null : pasteCommand(sequence, state);
+      if (command === null) {
+        inform(
+          copiedClips.length === 0
+            ? 'Copy clips first (⌘C).'
+            : 'Nothing to paste here — the tracks are locked or gone.',
+        );
+        return;
+      }
+      sendTimelineCommand(command);
+      return;
+    }
+    case 'tool':
+      updateTimelineView({ tool: action.tool });
+      return;
     case 'delete':
       if (view.selection.length === 0 && view.selectedMarkerId !== null) {
         sendTimelineCommand({
@@ -408,7 +514,7 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       return;
     }
     case 'deselect':
-      updateTimelineView({ selection: [], selectedMarkerId: null });
+      updateTimelineView({ selection: [], selectedMarkerId: null, tool: 'select' });
       return;
     case 'addMarker':
       addMarker(sequence, state, action.range);
@@ -437,7 +543,7 @@ export function runTimelineAction(action: TimelineAction, fit: () => void): void
       fit();
       return;
     case 'placeSource':
-      placeSource(sequence, state, action.mode);
+      placeSource(state, action.mode);
       return;
     case 'fillSlots':
       fillSlots(sequence, state);

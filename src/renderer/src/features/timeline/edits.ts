@@ -259,6 +259,8 @@ export function splitCommand(
   state: SequenceTimeline,
   clipIds: readonly string[],
   at: number,
+  /** False: only these clips, not their linked partners. */
+  linked = true,
 ): TimelineCommandOf<'timeline.split'> | null {
   const spanning = state.clips.filter(
     (clip) => clipIds.includes(clip.id) && clip.start < at && clip.start + clip.duration > at,
@@ -271,6 +273,7 @@ export function splitCommand(
         at: toFrames(at),
         clipIds: spanning.map((clip) => clip.id),
         newIds: freshIds(spanning.length * 4 + 4),
+        ...(linked ? {} : { linked: false }),
       };
 }
 

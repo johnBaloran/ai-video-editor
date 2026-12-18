@@ -6,6 +6,7 @@ import type { StyleProfile } from '../../../../shared/model/style-profile';
 import { EmptyState } from '../../components/Panel';
 import { activeSequence, call, useAppState } from '../../state/store';
 import { referencePosition, slotsOf } from './sync';
+import { mediaName } from '../../../../shared/model/media';
 
 /** The reference, following the timeline playhead slot by slot (muted). */
 export function ReferencePane(): ReactElement {
@@ -62,7 +63,7 @@ export function ReferencePane(): ReactElement {
         >
           {references.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.fileName}
+              {mediaName(item)}
             </option>
           ))}
         </select>

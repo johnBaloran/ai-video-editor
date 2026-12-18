@@ -72,6 +72,7 @@ function asTimelineCommand(command: EditCommand): TimelineCommand | null {
     case 'project.rename':
     case 'media.setFavourite':
     case 'media.setLanguage':
+    case 'media.rename':
     case 'media.setTags':
     case 'collection.create':
     case 'collection.delete':

@@ -117,6 +117,8 @@ export const MediaItemSchema = z
     role: MediaRoleSchema,
     /** The language it's spoken in, for transcription. */
     language: TranscriptionLanguageSchema,
+    /** A name given in the app, shown instead of the file name (null: the file name). */
+    displayName: z.string().nullable(),
     tags: z.array(z.string()).readonly(),
     /** Whether the source likely needs a proxy to play in the preview (unsupported codec or VFR). */
     proxyRecommended: z.boolean(),
@@ -155,6 +157,8 @@ export const MediaRecordSchema = z
     role: MediaRoleSchema,
     /** Absent in records saved before languages existed. */
     language: TranscriptionLanguageSchema.default('auto'),
+    /** Absent in records saved before display names existed. */
+    displayName: z.string().nullable().default(null),
   })
   .readonly();
 export type MediaRecord = z.infer<typeof MediaRecordSchema>;
@@ -178,6 +182,16 @@ export const CollectionNameSchema = z
   .trim()
   .min(1, 'Collection name cannot be empty')
   .max(100, 'Collection name must be 100 characters or fewer');
+
+export const DisplayNameSchema = z.string().trim().min(1, 'Type a name').max(200);
+
+/** What the app calls an item: the name given to it, or its file name. */
+export function mediaName(item: {
+  readonly displayName: string | null;
+  readonly fileName: string;
+}): string {
+  return item.displayName ?? item.fileName;
+}
 
 /** Display size after applying rotation (a 1920×1080 clip rotated 90° displays as 1080×1920). */
 export function displaySize(video: VideoInfo): { readonly width: number; readonly height: number } {

@@ -1,5 +1,6 @@
 import type { JobRequestService } from '../ai/job-requests';
 import { generateCommand } from '../recipes/generate';
+import { popupContextMenu } from '../context-menu';
 import type { Result } from '../../shared/result';
 import type { BridgeStatus } from '../../shared/ai/status';
 import type { ProposalService } from '../ai/proposals';
@@ -595,6 +596,10 @@ export function createInvokeHandlers({
       return Promise.resolve(result.ok ? ok(null) : result);
     },
 
+    'menu:context': async (request, event) => {
+      const chosen = await popupContextMenu(event.sender, request.items);
+      return ok({ chosen });
+    },
     'media:reveal': (request) => {
       const path = media.mediaPath(request.mediaId);
       if (path === null) {

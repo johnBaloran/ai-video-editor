@@ -758,11 +758,12 @@ function splitClips(
   if (clips.some((clip) => named.has(clip.id) && !spans(clip))) {
     return fail('Move the playhead inside the clip to split it');
   }
-  const group = withLinked(clips, command.clipIds);
+  const alone = command.linked === false;
+  const group = alone ? named : withLinked(clips, command.clipIds);
   const remap = linkRemapper(pool);
   return clips.flatMap((clip): Clip[] =>
     group.has(clip.id) && spans(clip)
-      ? splitClip(context, clip, command.at, pool.take(), remap(clip.linkId))
+      ? splitClip(context, clip, command.at, pool.take(), alone ? null : remap(clip.linkId))
       : [clip],
   );
 }

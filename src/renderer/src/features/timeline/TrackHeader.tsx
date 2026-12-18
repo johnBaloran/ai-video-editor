@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { MouseEvent, ReactElement } from 'react';
 
 import type { Track } from '../../../../shared/model/timeline';
 
@@ -7,6 +7,10 @@ interface TrackHeaderProps {
   readonly height: number;
   readonly onUpdate: (changes: { locked?: boolean; hidden?: boolean; muted?: boolean }) => void;
   readonly onRemove: () => void;
+  /** Heard on its own while previewing (audio tracks). */
+  readonly soloed: boolean;
+  readonly onSolo: () => void;
+  readonly onContextMenu: (event: MouseEvent) => void;
 }
 
 function Toggle({
@@ -34,13 +38,22 @@ function Toggle({
   );
 }
 
-export function TrackHeader({ track, height, onUpdate, onRemove }: TrackHeaderProps): ReactElement {
+export function TrackHeader({
+  track,
+  height,
+  onUpdate,
+  onRemove,
+  soloed,
+  onSolo,
+  onContextMenu,
+}: TrackHeaderProps): ReactElement {
   return (
     <div
       role="group"
       aria-label={`Track ${track.name}`}
       className="flex items-center gap-1 border-b border-neutral-800 bg-neutral-900 px-2"
       style={{ height }}
+      onContextMenu={onContextMenu}
     >
       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-neutral-300">
         {track.name}
@@ -72,6 +85,14 @@ export function TrackHeader({ track, height, onUpdate, onRemove }: TrackHeaderPr
           }}
         />
       )}
+      {track.kind === 'audio' ? (
+        <Toggle
+          label={soloed ? `Unsolo ${track.name}` : `Solo ${track.name} (preview only)`}
+          active={soloed}
+          text="S"
+          onClick={onSolo}
+        />
+      ) : null}
       <button
         type="button"
         aria-label={`Remove ${track.name}`}

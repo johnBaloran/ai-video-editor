@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { footageRate, supportedRate } from '../../src/shared/footage-rate';
+import { footageRate, footageSize, supportedRate } from '../../src/shared/footage-rate';
 import type { MediaItem } from '../../src/shared/model/media';
 
 let counter = 0;
@@ -48,6 +48,7 @@ function clip(
     favourite: false,
     role: 'footage',
     language: 'auto',
+    displayName: null,
     tags: [],
     proxyRecommended: false,
     tempo: null,
@@ -79,6 +80,31 @@ describe('footage frame rate', () => {
     expect(footageRate([clip(osmo, 10), clip({ num: 120, den: 1 }, 30)])).toEqual({
       label: '29.97',
       share: 0.25,
+    });
+  });
+});
+
+describe('footage size', () => {
+  const sized = (seconds: number, width: number, height: number, rotation: 0 | 90 = 0) => {
+    const item = clip({ num: 30, den: 1 }, seconds);
+    const video = item.info.video;
+    return video === null
+      ? item
+      : { ...item, info: { ...item.info, video: { ...video, width, height, rotation } } };
+  };
+
+  it('is the shape most of the footage has, after rotation, ignoring references', () => {
+    expect(footageSize([])).toBeNull();
+    expect(
+      footageSize([
+        sized(60, 3840, 2160),
+        sized(20, 1920, 1080, 90),
+        { ...sized(500, 1080, 1920), role: 'reference' },
+      ]),
+    ).toEqual({ width: 3840, height: 2160 });
+    expect(footageSize([sized(10, 3840, 2160), sized(30, 1920, 1080, 90)])).toEqual({
+      width: 1080,
+      height: 1920,
     });
   });
 });

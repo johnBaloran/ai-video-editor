@@ -111,7 +111,7 @@ beforeAll(async () => {
     projects,
     jobs,
     tools: () => Promise.resolve(ok(tools)),
-    settings: () => ({ proxyHeight: 540, aiEnabled: false }),
+    settings: () => ({ proxyHeight: 540, aiEnabled: false, analyseOnImport: false }),
     onLibraryChanged: () => undefined,
     onImportFinished: (report) => reports.push(report),
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),
@@ -403,6 +403,28 @@ describe('transcription', () => {
     // Nothing is left in the scratch folder.
     expect(existsSync(join(projectDir, 'cache', 'transcribe', sound.id))).toBe(false);
   }, 60_000);
+});
+
+describe('display names', () => {
+  it('names an item in the app (undoable); the file keeps its name', async () => {
+    const clip = cardClip();
+    unwrap(
+      await projects.applyEdit(
+        { type: 'media.rename', mediaId: clip.id, name: ' Beach walk ' },
+        'user',
+      ),
+    );
+    expect(cardClip().displayName).toBe('Beach walk');
+    expect(cardClip().fileName).toBe(clip.fileName);
+    expect(existsSync(clip.path)).toBe(true);
+    unwrap(await projects.undo());
+    expect(cardClip().displayName).toBeNull();
+    const empty = await projects.applyEdit(
+      { type: 'media.rename', mediaId: clip.id, name: '   ' },
+      'user',
+    );
+    expect(empty.ok).toBe(false);
+  });
 });
 
 describe('transcription language', () => {

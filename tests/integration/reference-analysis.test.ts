@@ -60,7 +60,7 @@ beforeAll(async () => {
     projects,
     jobs,
     tools: () => Promise.resolve(ok(tools)),
-    settings: () => ({ proxyHeight: 540, aiEnabled: false }),
+    settings: () => ({ proxyHeight: 540, aiEnabled: false, analyseOnImport: false }),
     onLibraryChanged: () => undefined,
     onImportFinished: () => undefined,
     analyseBeats: (samples) => Promise.resolve(analyseBeats(samples)),

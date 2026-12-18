@@ -293,6 +293,9 @@ test('sequences: create a 9:16 sequence, switch between sequences, change settin
   await timeline.getByRole('button', { name: 'New sequence' }).click();
   const dialog = page.getByRole('dialog', { name: 'New sequence' });
   await dialog.getByLabel('Name').fill('Reel');
+  // New sequences start in the footage's shape (landscape 640×360 here), not vertical.
+  await expect(dialog.getByLabel('Width')).toHaveValue('640');
+  await expect(dialog.getByLabel('Height')).toHaveValue('360');
   await dialog.getByLabel('Format').selectOption({ label: '9:16 vertical — 1080×1920' });
   // New sequences start at the footage's rate; another rate is warned about.
   await expect(dialog.getByLabel('Frame rate')).toHaveValue('29.97');

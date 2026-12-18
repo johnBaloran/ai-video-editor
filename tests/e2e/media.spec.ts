@@ -208,8 +208,10 @@ test('recipes: reference → Make recipe → edit slots → undo → save as tem
   await recipeDialog.getByLabel('Music').selectOption({ label: 'click-120.wav (120 BPM)' });
   await recipeDialog.getByRole('button', { name: 'Generate sequence' }).click();
 
-  // A new sequence in the reel's shape, the music on A1 and one marked slot per recipe slot.
+  // A new sequence, the music on A1 and one marked slot per recipe slot. It keeps the project's
+  // landscape shape (no footage yet), not the vertical reference's.
   await expect(page.getByTestId('sequence-summary')).toContainText('style-reel — click-120.wav');
+  await expect(page.getByTestId('sequence-summary')).toContainText('1920×1080');
   const timeline = page.getByTestId('timeline');
   await expect(timeline.getByTestId('timeline-marker')).toHaveCount(4);
   await expect(timeline.getByRole('button', { name: 'Audio clip click-120.wav' })).toBeVisible();

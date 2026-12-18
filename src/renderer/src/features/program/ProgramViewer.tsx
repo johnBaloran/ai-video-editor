@@ -21,6 +21,7 @@ import { CornerPinHandles } from './CornerPinHandles';
 import { TwoUpView } from './TwoUpView';
 import { runTimelineAction, sendTimelineCommand } from '../timeline/run-action';
 import { PlaybackEngine } from './engine';
+import { soloed } from './solo';
 
 /** Plays the sequence (the timeline) in the viewer. */
 export function ProgramViewer(): ReactElement {
@@ -46,6 +47,7 @@ function Program({
   const opacityPreview = useAppState((state) => state.opacityPreview);
   const trimFrames = useAppState((state) => state.trimFrames);
   const selection = useAppState((state) => state.timelineView.selection);
+  const solo = useAppState((state) => state.timelineView.soloTrackId);
   /** The selected text, when it's corner-pinned (its handles show over the viewer). */
   const pinned = sequence.texts.find(
     (text) => text.corners !== null && selection.includes(text.id),
@@ -113,8 +115,8 @@ function Program({
   }, []);
 
   useEffect(() => {
-    engineRef.current?.update(sequence, media);
-  }, [sequence, media]);
+    engineRef.current?.update(soloed(sequence, solo), media);
+  }, [sequence, media, solo]);
 
   useEffect(() => {
     const engine = engineRef.current;

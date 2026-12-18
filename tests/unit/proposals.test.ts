@@ -300,6 +300,7 @@ describe('assistant proposals', () => {
       name: 'Beach reel, slower start',
       width: 1080,
       height: 1920,
+      shape: 'footage',
       sourceBpm: 120,
       match: 'close',
       slots: [

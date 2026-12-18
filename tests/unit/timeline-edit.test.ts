@@ -1241,6 +1241,27 @@ describe('timeline.split', () => {
     expect(rightLink).not.toBe(leftLink);
   });
 
+  it('can cut one track alone (the blade with ⌥): the partner stays whole', () => {
+    const base = add(emptySequence(), 0, AV, 0, 100);
+    const state = apply(base, {
+      type: 'timeline.split',
+      sequenceId: SEQ,
+      at: 40,
+      clipIds: [clipAt(base, A1, 0).id],
+      newIds: ids(3000),
+      linked: false,
+    });
+    expect(layout(state, V1)).toEqual([[0, 100, 0]]);
+    expect(layout(state, A1)).toEqual([
+      [0, 40, 0],
+      [40, 60, 40],
+    ]);
+    // The left half stays with the picture; the cut-off piece is on its own.
+    expect(clipAt(state, A1, 0).linkId).toBe(clipAt(state, V1, 0).linkId);
+    expect(clipAt(state, A1, 40).linkId).toBeNull();
+    expect(applyPatch(state, diffTimeline(state, base))).toEqual(base);
+  });
+
   it('needs the playhead inside the clip', () => {
     const base = add(emptySequence(), 0, AV, 0, 100);
     expect(

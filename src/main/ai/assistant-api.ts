@@ -28,6 +28,7 @@ import type { ProjectService } from '../project/project-service';
 import { getRhythm, getStyleProfile } from '../media/media-repository';
 import { listNotes, searchNotes } from '../search/footage-notes';
 import type { AiDecision } from '../app-store';
+import type { MusicTiming } from '../../shared/timeline/recipe-plan';
 import type { Still } from './frames';
 import type { JobRequestService } from './job-requests';
 import type { ProposalService } from './proposals';
@@ -40,7 +41,11 @@ export interface AssistantApiDeps {
   /** The user lets Claude's proposals apply as soon as they're valid (off by default). */
   readonly autoApply: () => boolean;
   /** Builds the command that generates a sequence from a recipe (and a song). */
-  readonly generate: (recipeId: string, musicMediaId: string | null) => Result<unknown>;
+  readonly generate: (
+    recipeId: string,
+    musicMediaId: string | null,
+    timing: MusicTiming,
+  ) => Result<unknown>;
   /** Still frames from a clip (small JPEGs), for Claude to look at. */
   readonly stills: (
     mediaId: string,
@@ -107,6 +112,7 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
         library.media.map((item) => ({
           id: item.id,
           fileName: item.fileName,
+          ...(item.displayName === null ? {} : { name: item.displayName }),
           kind: item.kind,
           role: item.role,
           seconds: Number((item.info.durationUs / 1_000_000).toFixed(2)),
@@ -156,6 +162,7 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
       return ok({
         id: item.id,
         fileName: item.fileName,
+        ...(item.displayName === null ? {} : { name: item.displayName }),
         folder: basename(item.folder),
         recordedAt: item.recordedAt,
         frameRate: rate,
@@ -261,7 +268,7 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
     }
     case 'recipes':
       return ok({
-        note: 'Change a recipe with recipe.update (the whole recipe), or make one with recipe.create (a fresh recipeId). Slot notes are the shot list: what to film or place in each slot. Lengths are in beats of the music (or seconds when beats is null).',
+        note: 'Change a recipe with recipe.update (the whole recipe), or make one with recipe.create (a fresh recipeId). Slot notes are the shot list: what to film or place in each slot. Lengths are in beats of the music (or seconds when beats is null). shape: "footage" (default) makes sequences the footage’s shape; "reference" uses the recipe’s width × height (the reference’s shape) — only when the user asks for it.',
         recipes: deps.projects.recipes(),
       });
     case 'style': {
@@ -313,7 +320,7 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
         timeUnits: TIME_UNITS,
         note: 'Every proposed command must match this schema; new ids (newIds) must be fresh UUIDs.',
         sequences:
-          'sequence.create makes a blank sequence (fresh sequenceId and 4 trackIds: V1, V2, A1, A2); sequence.update changes name or size, and frame rate only while empty. Vertical reels: 1080×1920 (9:16). Match the footage’s frame rate (list_media) — DJI/Osmo footage is usually 29.97, i.e. {num: 30000, den: 1001}, not 30.',
+          'sequence.create makes a blank sequence (fresh sequenceId and 4 trackIds: V1, V2, A1, A2); sequence.update changes name or size, and frame rate only while empty. Keep the footage’s shape: landscape footage makes a landscape sequence (e.g. 1920×1080), even when a reference reel is vertical — change the shape only when the user asks. Match the footage’s frame rate (list_media) — DJI/Osmo footage is usually 29.97, i.e. {num: 30000, den: 1001}, not 30.',
         frameRates: FRAME_RATES,
         schema: z.toJSONSchema(ProposableCommandSchema, { unrepresentable: 'any' }),
       });
@@ -336,7 +343,11 @@ function answer(deps: AssistantApiDeps, request: BridgeRequest): Result<unknown>
       });
     }
     case 'proposeSequence': {
-      const command = deps.generate(request.recipeId, request.musicMediaId);
+      const command = deps.generate(request.recipeId, request.musicMediaId, {
+        startSeconds: request.musicStartSeconds,
+        lengthSeconds: request.lengthSeconds,
+        fadeOutSeconds: request.fadeOutSeconds,
+      });
       if (!command.ok) {
         return command;
       }

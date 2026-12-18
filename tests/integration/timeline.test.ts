@@ -16,7 +16,7 @@ import { ProjectService } from '../../src/main/project/project-service';
 import { DEFAULT_PROJECT_SETTINGS } from '../../src/shared/model/project';
 import type { MediaRecord } from '../../src/shared/model/media';
 import { RecipeSchema } from '../../src/shared/model/recipe';
-import { planSequence } from '../../src/shared/timeline/recipe-plan';
+import { planSequence, WHOLE_SONG } from '../../src/shared/timeline/recipe-plan';
 import { toFrames } from '../../src/shared/brand';
 import type { SequenceTimeline } from '../../src/shared/model/timeline';
 import type { Result } from '../../src/shared/result';
@@ -63,6 +63,7 @@ const RECORD: MediaRecord = {
   favourite: false,
   role: 'footage',
   language: 'auto',
+  displayName: null,
 };
 
 let temp: string;
@@ -675,6 +676,8 @@ describe('recipes and templates', () => {
         },
       },
       frameRate: { num: 30, den: 1 },
+      timing: WHOLE_SONG,
+      size: { width: 1920, height: 1080 },
       createdAt: '2026-12-09T12:00:00.000Z',
       newId: (() => {
         let n = 1000;

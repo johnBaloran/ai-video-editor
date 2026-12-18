@@ -129,6 +129,13 @@ describe('FFmpeg recipes', () => {
     // A still: only a thumbnail (nothing moves, nothing to proxy).
     expect(automaticKinds({ ...info(true, false), durationUs: 0 }, true)).toEqual(['thumbnail']);
     expect(automaticKinds(info(false, true), true)).toEqual(['waveform']);
+    // "Analyse shots on import": footage only — not references, stills or sound.
+    expect(automaticKinds(info(true, true), false, 'footage', true)).toContain('shots');
+    expect(automaticKinds(info(true, true), false, 'reference', true)).not.toContain('shots');
+    expect(automaticKinds({ ...info(true, false), durationUs: 0 }, false, 'footage', true)).toEqual(
+      ['thumbnail'],
+    );
+    expect(automaticKinds(info(false, true), false, 'footage', true)).toEqual(['waveform']);
   });
 });
 

@@ -26,6 +26,9 @@ export function cameraHint(motion: number | undefined): CameraHint | null {
   return motion < 0.015 ? 'steady' : motion < 0.2 ? 'slow' : 'fast';
 }
 
+export const RECIPE_SHAPES = ['footage', 'reference'] as const;
+export type RecipeShape = (typeof RECIPE_SHAPES)[number];
+
 export const RecipeNameSchema = z.string().trim().min(1, 'Name the recipe').max(120);
 
 export const RecipeSlotSchema = z
@@ -61,9 +64,14 @@ export const RecipeSchema = z
   .object({
     version: z.literal(1),
     name: RecipeNameSchema,
-    /** Output format of sequences generated from it (the reference's shape, e.g. 1080×1920). */
+    /** The reference's shape (e.g. 1080×1920), used when `shape` is 'reference'. */
     width: z.number().int().min(16).max(8192),
     height: z.number().int().min(16).max(8192),
+    /**
+     * Shape of generated sequences: the footage's (default — a landscape reel stays landscape even
+     * when the reference was vertical) or the reference's width × height above.
+     */
+    shape: z.enum(RECIPE_SHAPES).default('footage'),
     /** Tempo of the reference, when known (for showing beats as seconds). */
     sourceBpm: z.number().positive().max(400).nullable(),
     /**
@@ -86,8 +94,8 @@ export function toHalfBeats(beats: number): number {
   return Math.max(0.5, Math.round(beats * 2) / 2);
 }
 
-/** Even dimensions no larger than 1920 on the long side, keeping the reference's shape. */
-function outputSize(width: number, height: number): { width: number; height: number } {
+/** Even dimensions no larger than 1920 on the long side, keeping the shape. */
+export function outputSize(width: number, height: number): { width: number; height: number } {
   const scale = Math.min(1, 1920 / Math.max(width, height));
   const even = (value: number): number => Math.max(16, Math.round((value * scale) / 2) * 2);
   return { width: even(width), height: even(height) };
@@ -105,6 +113,7 @@ export function recipeFromProfile(
     version: 1,
     name,
     ...outputSize(profile.width, profile.height),
+    shape: 'footage',
     sourceBpm: bpm,
     match: 'close',
     slots: profile.shots.map((shot) => {

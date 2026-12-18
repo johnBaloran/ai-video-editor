@@ -28,6 +28,7 @@ import {
   normaliseTags,
   removeFromCollection,
   renameCollection,
+  setDisplayName,
   setDerived,
   setFavourite,
   setLanguage,
@@ -101,6 +102,19 @@ export const setLanguageHandler: CommandHandler<'media.setLanguage'> = {
     for (const change of command.changes) {
       setLanguage(db, change.mediaId, change.language);
     }
+  },
+};
+
+export const renameMediaHandler: CommandHandler<'media.rename'> = {
+  validate: (db, command) => requireMedia(db, [command.mediaId]),
+  isNoOp: (db, command) => getMediaRecord(db, command.mediaId)?.displayName === command.name,
+  invert: (db, command) => ({
+    type: 'media.rename',
+    mediaId: command.mediaId,
+    name: getMediaRecord(db, command.mediaId)?.displayName ?? null,
+  }),
+  execute: (db, command) => {
+    setDisplayName(db, command.mediaId, command.name);
   },
 };
 

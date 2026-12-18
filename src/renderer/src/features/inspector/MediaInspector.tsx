@@ -5,7 +5,7 @@ import { ShotsSection } from './ShotsSection';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
-import { CollectionNameSchema, TagSchema } from '../../../../shared/model/media';
+import { CollectionNameSchema, mediaName, TagSchema } from '../../../../shared/model/media';
 import type { Collection, MediaItem } from '../../../../shared/model/media';
 import { PROXY_HEIGHTS } from '../../../../shared/settings';
 import type { AppSettings } from '../../../../shared/settings';
@@ -21,6 +21,7 @@ import { applyEdit, relinkMedia, removeMedia } from '../../state/actions';
 import { call, notify, useAppState } from '../../state/store';
 import { ReferenceAnalysis } from './ReferenceAnalysis';
 import { usage } from '../media-browser/filter';
+import { analysable, transcribable } from '../media-browser/media-menu';
 
 function Row({
   label,
@@ -92,7 +93,14 @@ function SingleMedia({
   return (
     <div className="text-xs">
       <div className="flex items-start gap-2 px-3 py-2">
-        <p className="min-w-0 flex-1 font-medium break-all text-neutral-200">{item.fileName}</p>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium break-all text-neutral-200">{mediaName(item)}</p>
+          {item.displayName === null ? null : (
+            <p className="break-all text-neutral-500" title="The file isn’t renamed">
+              {item.fileName}
+            </p>
+          )}
+        </div>
         <FavouriteButton items={[item]} />
       </div>
       {item.role === 'reference' ? (
@@ -258,6 +266,9 @@ function MultipleMedia({
       <Section title="Transcription">
         <LanguagePicker items={items} />
       </Section>
+      <Section title="Analysis">
+        <BatchJobs items={items} />
+      </Section>
       <Section title="Tags (added to all)">
         <TagEditor items={items} />
       </Section>
@@ -276,6 +287,36 @@ function MultipleMedia({
           Remove {items.length} items from project
         </button>
       </Section>
+    </div>
+  );
+}
+
+/** Transcribe or analyse every selected clip in one go (each runs as its own background job). */
+function BatchJobs({ items }: { readonly items: readonly MediaItem[] }): ReactElement {
+  const speaking = transcribable(items);
+  const footage = analysable(items);
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={speaking.length === 0}
+        title={speaking.length === 0 ? 'None of these has sound' : undefined}
+        onClick={() => void call('media:transcribe', { mediaIds: speaking.map((item) => item.id) })}
+      >
+        Transcribe {speaking.length}
+      </button>
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={footage.length === 0}
+        title={footage.length === 0 ? 'None of these is video footage' : undefined}
+        onClick={() =>
+          void call('media:analyseShots', { mediaIds: footage.map((item) => item.id) })
+        }
+      >
+        Analyse shots on {footage.length}
+      </button>
     </div>
   );
 }

@@ -155,6 +155,7 @@ const item: MediaItem = {
   favourite: false,
   role: 'footage',
   language: 'auto',
+  displayName: null,
   tags: [],
   proxyRecommended: false,
   tempo: null,
